@@ -264,6 +264,15 @@
       "module": "contracts/create-local-release-tag.contract.mjs",
       "mode": "observe",
       "sample": 1
+    },
+    {
+      "id": "C-30",
+      "criterion": "C-30 platformProbeStatus(result): 前処理が成功した翻訳単位は解析を続け、コンパイラが非ゼロで終了した単位だけを字句検査の対象とし、実行不能は検査エラーにする",
+      "symbol": "platformProbeStatus",
+      "file": "src/praesidium/native-platforms.mjs",
+      "module": "contracts/native-platform-probe.contract.mjs",
+      "mode": "observe",
+      "sample": 1
     }
   ]
 }

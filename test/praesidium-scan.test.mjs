@@ -11,7 +11,7 @@ import { sourceFindings } from "../src/praesidium/rules.mjs";
 import { maskNativeCode } from "../src/praesidium/native-lexer.mjs";
 import { scanRepository } from "../src/praesidium/scan.mjs";
 import { analyzeNative, analyzeProcess, declaredLanguages, dependencyList, headerLanguage, headerUnit, headerUnits,
-  nativeInvocation, unanalyzedPlatformUnits } from "../src/praesidium/native.mjs";
+  nativeInvocation, unanalyzedPlatformUnits, validateNativeUnit } from "../src/praesidium/native.mjs";
 import { isCLanguageUnit, isEitherLanguageUnit, isNativeFragment, isNativeHeader, isPolicySource, isTranslationUnit,
   unitLanguage } from "../src/praesidium/languages.mjs";
 import { NATIVE_BASELINE_HEADER, NATIVE_WARNINGS } from "../src/praesidium/native-baseline.mjs";
@@ -27,6 +27,98 @@ function fixture(t) {
   execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
   return root;
 }
+
+test("native units accept distinct supported platforms and reject invalid lists", () => {
+  const unit = { file: "posix/unit.cpp", standard: "c++20" };
+  assert.equal(validateNativeUnit(unit), false);
+  assert.equal(validateNativeUnit({ ...unit, platforms: ["windows", "linux", "macos", "ios", "android"] }), false);
+  for (const platforms of [null, "linux", [], [42], ["win32"], ["Linux"], ["linux", "linux"]]) {
+    assert.throws(() => validateNativeUnit({ ...unit, platforms }), /invalid native unit/);
+  }
+});
+
+async function scanPlatformFixture(t, directory, { preprocess, changedPaths, extraUnit, source } = {}) {
+  const root = fixture(t);
+  const file = `${directory}/unit.cpp`, header = `${directory}/unit.hpp`;
+  const units = [{ file, standard: "c++20", platforms: ["linux"] }];
+  mkdirSync(join(root, directory));
+  writeFileSync(join(root, file), source ?? '#include "unit.hpp"\n');
+  writeFileSync(join(root, header), "#pragma once\n");
+  if (extraUnit) {
+    units.push({ file: `${directory}/fallback.cpp`, standard: "c++17", platforms: extraUnit });
+    writeFileSync(join(root, units[1].file), '#include "unit.hpp"\n');
+  }
+  writeFileSync(join(root, "praesidium.json"), JSON.stringify({ version: 1, native: units }));
+  const calls = [];
+  const report = await scanRepository({ root, platform: "win32", changedPaths: changedPaths ?? [file, header],
+    nativeHost: {}, nativeExecute: async (_command, args) => {
+      calls.push(args);
+      return args.includes("-o") && args.at(-1).endsWith("unit.cpp") && preprocess
+        ? preprocess : { ok: true, exitCode: 0 };
+    } });
+  return { calls, report, file, header };
+}
+
+test("a matching native platform uses ordinary analysis without a probe", async (t) => {
+  const root = fixture(t);
+  writeFileSync(join(root, "unit.c"), "int unit(void) { return 0; }\n");
+  writeFileSync(join(root, "praesidium.json"), JSON.stringify({
+    version: 1, native: [{ file: "unit.c", standard: "c17", platforms: ["macos"] }],
+  }));
+  const calls = [];
+  const report = await scanRepository({ root, platform: "darwin", nativeHost: {},
+    nativeExecute: async (_command, args) => { calls.push(args[0]); return { ok: true, exitCode: 0 }; } });
+  assert.deepEqual(calls, ["-fsyntax-only", "-E", "--analyze"]);
+  assert.equal(report.status, "passed");
+  assert.deepEqual(report.coverage.nativeNotAnalyzed, []);
+});
+
+test("failed off-host preprocessing leaves the unit and its changed header as policy coverage", async (t) => {
+  const { calls, report, file, header } = await scanPlatformFixture(t, "posix", {
+    preprocess: { ok: false, exitCode: 1 },
+  });
+  assert.equal(report.status, "passed");
+  assert.deepEqual(report.checks, []);
+  assert.deepEqual(report.coverage.nativeNotAnalyzed, [file, header]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 4), ["-E", "-P", "-w", "-o"]);
+  assert.ok(calls[0].at(-1).endsWith("unit.cpp"));
+});
+
+test("successful off-host preprocessing still requires ordinary analysis", async (t) => {
+  const { calls, report, file, header } = await scanPlatformFixture(t, "portable");
+  assert.equal(report.status, "passed");
+  assert.deepEqual(report.coverage.nativeNotAnalyzed, []);
+  assert.deepEqual(report.checks.map(check => check.file), [file, header]);
+  assert.equal(calls.filter(args => args[0] === "--analyze").length, 2);
+  assert.equal(calls.filter(args => args.includes("-o")).length, 1);
+  assert.ok(calls[0].includes("-o"));
+});
+
+test("a changed header falls back to another preprocessable unit", async (t) => {
+  const { calls, report, header } = await scanPlatformFixture(t, "mixed", {
+    changedPaths: ["mixed/unit.hpp"], extraUnit: ["macos"], preprocess: { ok: false, exitCode: 1 },
+  });
+  assert.equal(report.status, "passed");
+  assert.deepEqual(report.coverage.nativeNotAnalyzed, []);
+  assert.deepEqual(report.checks.map(check => check.file), [header]);
+  assert.equal(calls.filter(args => args.includes("-o")).length, 2);
+  assert.ok(calls.some(args => args[0] === "--analyze" && args.includes("-std=c++17")));
+});
+
+test("off-host preprocessing preserves policy findings and tool errors", async (t) => {
+  const { report, file } = await scanPlatformFixture(t, "policy", {
+    preprocess: { ok: false, exitCode: 1 }, source: "void f() { strcpy(dst, src); }\n",
+  });
+  assert.equal(report.status, "failed");
+  assert.ok(report.coverage.nativeNotAnalyzed.includes(file));
+  assert.ok(report.findings.some(finding => finding.file === file && finding.rule === "native.unbounded-copy"));
+
+  const interrupted = await scanPlatformFixture(t, "interrupted", { preprocess: { ok: false, exitCode: null } });
+  assert.equal(interrupted.report.status, "error");
+  assert.equal(interrupted.report.checks[0].rule, "native.platform-probe");
+  assert.deepEqual(interrupted.report.coverage.nativeNotAnalyzed, []);
+});
 
 test("syntactic rules identify concrete dangerous calls without reporting literals/comments", () => {
   assert.equal(sourceFindings("a.cpp", "void f() { strcpy(dst, src); }")[0].rule, "native.unbounded-copy");

@@ -1,5 +1,6 @@
 /** Two compiler workers share a bounded budget sized for every configured compiler process. */
 import { NATIVE_WORKERS, nativeSchedulingBudget } from "./native-limits.mjs";
+import { platformProbeStatus } from "./native-platforms.mjs";
 
 // Each invocation runs its passes in order (diagnostics, expansion, analyzer); a pass that
 // does not pass ends the unit, because its status can no longer become "passed". A
@@ -60,6 +61,7 @@ async function passStatus(invocation, args, execute) {
   let result;
   try { result = await execute(invocation.command, args, invocation.cwd); }
   catch { result = { ok: false, exitCode: null }; /* Execution failure is an explicit incomplete check. */ }
+  if (invocation.platformProbe) return platformProbeStatus(result);
   return result?.ok && !result.diagnostics ? "passed" : result?.exitCode == null ? "error" : "failed";
 }
 

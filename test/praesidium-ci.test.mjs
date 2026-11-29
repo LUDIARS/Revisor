@@ -127,13 +127,13 @@ test("real clang: the CLI's --base scope compiles a unit whose PR only changes i
   assert.ok(report.checks.some(check => check.file === "a.cpp" && check.status === "failed"));
 });
 
-test("unanalyzed Objective-C/C++ is an advisory on the board, not a silent pass", async () => {
+test("unanalyzed native files are an advisory on the board", async () => {
   const [result] = await runSecurePlannedTests({ worktreePath: "/fixture" }, {
     scan: async () => ({ status: "passed", coverage: { nativeNotAnalyzed: ["app/capture.mm", "app/url.mm"] } }),
     runTests: async () => [],
   });
   assert.equal(result.status, "passed");
-  assert.match(result.advisory, /Objective-C\/C\+\+ の 2 ファイルは静的解析されていません/);
+  assert.match(result.advisory, /2 ファイルは審査ホストで静的解析できなかったため、字句規則を適用しました/);
   const [plain] = await runSecurePlannedTests({ worktreePath: "/fixture" }, {
     scan: async () => ({ status: "passed", coverage: { nativeNotAnalyzed: [] } }), runTests: async () => [],
   });

@@ -1,7 +1,7 @@
 /** @implements RV-PRAESIDIUM-03 — compiler analysis only; never execute the output. */
 import { execFile } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { containedFile, repositoryFiles } from "./files.mjs";
 import { isCLanguageUnit, isModuleUnit, isNativeFragment, isNativeHeader, isNativeSource, isPlatformUnit,
@@ -13,6 +13,7 @@ import { nativePackageIncludes, readNativeHost } from "./native-host.mjs";
 import { analyzeNativeBatch } from "./native-batch.mjs";
 import { nativeProcessResult } from "./native-process-result.mjs";
 import { NATIVE_COMPILER_TIMEOUT_MS } from "./native-limits.mjs";
+import { requiresPlatformProbe, validateNativePlatforms } from "./native-platforms.mjs";
 import { hostAnalyzerReports, hostDirectories } from "./native-host-reports.mjs";
 import { lineDirectiveFiles } from "./native-line-directives.mjs";
 import { EXPANSION_LIMIT, expandedSuppressions, expansionLexing, holdsObjectiveC } from "./native-expansion.mjs";
@@ -34,10 +35,11 @@ function optionalDependencyList(path) {
 }
 
 export function analyzeProcess(command, args, cwd) {
-  // The expansion pass and the probe print the preprocessed file, which is read, never
-  // shown; the probe's has no linemarkers (`-P`).
+  // Expansion and Objective-C probing read preprocessed text without showing it.
+  // The platform probe discards that text and only needs clang's exit status.
   const preprocessed = args.includes("-E");
-  const probe = preprocessed && args.includes("-P"), expansion = preprocessed && !probe;
+  const probe = preprocessed && args.includes("-P") && !args.includes("-o");
+  const expansion = preprocessed && !args.includes("-P");
   return new Promise((done) => {
     execFile(command, args, { cwd, encoding: preprocessed ? "latin1" : "utf8", windowsHide: true, shell: false,
       timeout: NATIVE_COMPILER_TIMEOUT_MS, maxBuffer: preprocessed ? EXPANSION_LIMIT : 2 * 1024 * 1024 }, (error, stdout, stderr) => {
@@ -78,7 +80,7 @@ function hostOnly(result, output, cwd, args) {
   delete result.output;
 }
 
-const UNIT_KEYS = ["file", "standard", "includes", "defines", "packages"];
+const UNIT_KEYS = ["file", "standard", "includes", "defines", "packages", "platforms"];
 const DEFINE = /^[A-Za-z_][A-Za-z0-9_]*(?:=[A-Za-z0-9_]+)?$/;
 // `cplusplus` (NewDelete, Move, InnerPointer, ...) is also a driver default; naming it keeps
 // it if the defaults change. The two opt-in C++ checkers report fields a constructor
@@ -148,6 +150,7 @@ export class NativeConfigurationError extends Error {}
 /** Validate a unit's declared shape without touching the filesystem or host. */
 export function validateNativeUnit(unit) {
   if (!unit || Object.keys(unit).some(key => !UNIT_KEYS.includes(key))) throw new Error("invalid native unit");
+  validateNativePlatforms(unit.platforms);
   if (!isTranslationUnit(unit.file)) throw new Error("translation unit required");
   const c = isCUnit(unit);
   if (!STANDARDS.has(unit.standard) || C_STANDARDS.includes(unit.standard) !== c) throw new Error("explicit supported standard required");
@@ -213,11 +216,16 @@ export function nativeInvocation(root, unit, host = {}, header = null, options =
   for (const include of nativePackageIncludes(unit.packages ?? [], host)) shared.push("-isystem", include);
   shared.push(...nativeBaselineArguments({ module: header === null && isModuleUnit(unit.file) }));
   const mainLanguage = header === null ? language : `${language}-header`;
+  const command = host.compilers?.[c ? "c" : "cpp"] ?? (c ? "clang" : "clang++");
+  if (options.platformProbe) return {
+    command, cwd: root, file: unit.file, platformProbe: true,
+    passes: [["-E", "-P", "-w", "-o", devNull, "-x", mainLanguage, ...shared, "--", file]],
+  };
   const objectiveC = `objective-${c ? "c" : "c++"}-header`;
   const diagnostics = ["-fsyntax-only", ...NATIVE_WARNINGS, ...(header === null ? [] : ["-Wno-unused-function"]),
     ...(options.dependencies ? ["-MD", "-MF", options.dependencies, "-MT", DEPENDENCY_TARGET] : []), "-x", mainLanguage];
   return {
-    command: host.compilers?.[c ? "c" : "cpp"] ?? (c ? "clang" : "clang++"),
+    command,
     cwd: root,
     ...(options.probe ? { syntax: [["-fsyntax-only", "-w", "-x", mainLanguage, ...shared, "--", file],
       ["-fsyntax-only", "-w", "-fblocks", "-x", objectiveC, ...shared, "--", file]] } : {}),
@@ -1292,10 +1300,10 @@ function pathMatches(parts, lines, directories) {
 // (`#ifdef __OBJC__`) is portable, but when no portable unit can see it, it is handled as
 // Objective-C: compiled with a visible Objective-C unit, else not analyzed. Any other
 // header without a unit (unit null) is a configuration error.
-function headerJobs(sources, units, changed) {
+function headerJobs(sources, units, changed, declared = declaredLanguages(units)) {
   const headers = changed ? sources.filter(({ file }) => isNativeHeader(file) && changed.has(file)) : [];
   if (!headers.length) return [];
-  const includers = includerIndex(sources, sharedIncludeIndex(sources), declaredLanguages(units));
+  const includers = includerIndex(sources, sharedIncludeIndex(sources), declared);
   const visibility = visibilityIndex(units);
   return headers.flatMap(({ file, source }) => {
     const code = maskedHeader(source);
@@ -1365,6 +1373,48 @@ function fragmentJobs(sources, units, changed, selected, room = Infinity) {
     : byFile[position].sort((a, b) => directories.order.get(a) - directories.order.get(b)).map(unit => ({ fragment, unit })));
 }
 
+// A changed header can be visible to several units. If its first choice needs a
+// platform probe, check the other visible candidates too before choosing a fallback.
+function platformProbeUnits(units, selected, jobs, fragments, platform) {
+  const needsProbe = unit => requiresPlatformProbe(unit, platform);
+  const candidates = new Set([...selected, ...fragments.map(job => job.unit)].filter(needsProbe));
+  const headers = new Set(jobs.filter(job => needsProbe(job.unit)).map(job => job.header));
+  if (headers.size > 0) {
+    const visibility = visibilityIndex(units);
+    const seen = new Set();
+    for (const file of headers) {
+      for (const node of visibleNodes(visibility, file)) {
+        if (seen.has(node)) continue;
+        seen.add(node);
+        for (const order of node.units) {
+          const unit = units[order];
+          if (needsProbe(unit)) candidates.add(unit);
+        }
+      }
+    }
+  }
+  return [...candidates];
+}
+
+function applyPlatformCoverage(sources, units, selected, jobs, fragments, skipped) {
+  const skippedFiles = new Set(selected.filter(unit => skipped.has(unit.file)).map(unit => unit.file));
+  const affectedHeaders = new Set(jobs.filter(job => skipped.has(job.unit.file)).map(job => job.header));
+  if (affectedHeaders.size > 0) {
+    const activeUnits = units.filter(unit => !skipped.has(unit.file));
+    const replacements = headerJobs(sources, activeUnits, affectedHeaders, declaredLanguages(units)).filter(job => job.unit);
+    const coveredHeaders = new Set(replacements.map(job => job.header));
+    for (const header of affectedHeaders) if (!coveredHeaders.has(header)) skippedFiles.add(header);
+    jobs = [...jobs.filter(job => !affectedHeaders.has(job.header)), ...replacements];
+  }
+  const activeFragments = fragments.filter(job => !skipped.has(job.unit.file));
+  const activeFragmentFiles = new Set(activeFragments.map(job => job.fragment));
+  for (const { fragment, unit } of fragments) {
+    if (skipped.has(unit.file) && !activeFragmentFiles.has(fragment)) skippedFiles.add(fragment);
+  }
+  return { selected: selected.filter(unit => !skipped.has(unit.file)), jobs, fragments: activeFragments,
+    notAnalyzed: [...skippedFiles].map(file => ({ rule: "native.not-analyzed", file, status: "skipped" })) };
+}
+
 /**
  * `options.changed` (a Set of paths changed by the reviewed PR) scopes configuration and
  * compilation to changed translation units. Without it every tracked unit is in scope,
@@ -1406,14 +1456,24 @@ export async function analyzeNative(root, sources, units = [], execute = analyze
   if (selected.length + jobs.length + fragments.length > UNIT_LIMIT) throw new Error("native analysis unit limit");
   if (!selected.length && !jobs.length && !fragments.length) return [];
   const host = options.host ?? readNativeHost(root, options.env);
+  const probeUnits = platformProbeUnits(units, selected, jobs, fragments, options.platform);
+  if (probeUnits.length > UNIT_LIMIT) throw new Error("native analysis unit limit");
+  const probes = probeUnits.length > 0 ? await analyzeNativeBatch(
+    probeUnits.map(unit => nativeInvocation(root, unit, host, null, { platformProbe: true })), execute, options.now) : [];
+  const probeErrors = probes.filter(item => item.status === "error");
+  if (probeErrors.length) return probeErrors.map(item => ({ ...item, rule: "native.platform-probe" }));
+  const skipped = new Set(probes.filter(item => item.status === "skipped").map(item => item.file));
+  const active = skipped.size ? applyPlatformCoverage(sources, units, selected, jobs, fragments, skipped)
+    : { selected, jobs, fragments, notAnalyzed: [] };
+  if (!active.selected.length && !active.jobs.length && !active.fragments.length) return active.notAnalyzed;
   const workspace = mkdtempSync(join(tmpdir(), "praesidium-native-"));
   try {
-    // Validate every invocation before any compiler starts, so a later invalid unit cannot orphan workers.
+    // Validate each analysis invocation before starting the workers.
     const listed = index => ({ dependencies: join(workspace, `${index}.d`) });
     const invocations = [
-      ...selected.map(unit => ({ unit, file: unit.file })),
-      ...jobs.map(({ header, unit, probe }) => ({ unit, header, probe, file: header })),
-      ...fragments.map(({ fragment, unit }) => ({ unit, file: fragment })),
+      ...active.selected.map(unit => ({ unit, file: unit.file })),
+      ...active.jobs.map(({ header, unit, probe }) => ({ unit, header, probe, file: header })),
+      ...active.fragments.map(({ fragment, unit }) => ({ unit, file: fragment })),
     ].map(({ unit, header = null, probe = false, file }, index) => ({
       ...nativeInvocation(root, unit, host, header, { ...listed(index), probe }), file, probe }));
     const read = new Map(), expanded = new Map();
@@ -1437,7 +1497,7 @@ export async function analyzeNative(root, sources, units = [], execute = analyze
       }
     });
     if (Array.isArray(options.findings)) options.findings.push(...findings.items, ...suppressionFindings(root, invocations, expanded));
-    return outcomes;
+    return [...outcomes, ...active.notAnalyzed];
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }

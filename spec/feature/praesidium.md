@@ -401,7 +401,8 @@ deleted paths are excluded (`changedSourcePaths` in `files.mjs`, wired through `
   Objective-C/C++ (`.m`, `.mm`, `.M`) is the exception: its analysis needs the platform SDK, which an
   inspection host may not have, so an unconfigured changed unit is listed in
   `coverage.nativeNotAnalyzed` (explicitly not analyzed) instead of blocking every change to it.
-  It is still policy-scanned; a configured one is compiled like any other unit. The preflight
+  It is still policy-scanned; a configured one is compiled like any other unit. For configured
+  units restricted to specific operating systems, see RV-PRAESIDIUM-07. The preflight
   result carries the count as an advisory, which the gate shows on the board, so such a change
   never looks like a fully analyzed pass;
 - every changed header is analyzed as the main file with the configuration of a configured unit of
@@ -1021,6 +1022,29 @@ Documented gaps of the native analysis (each found in review and left open on pu
   adds that `praesidium.json` does not list, a symbolic link, the other shapes above): a unit that
   reads the fragment only through such a shape is then compiled for it only when it sees the
   fragment by directory.
+
+## RV-PRAESIDIUM-07: Native units restricted to specific operating systems
+
+Actio reference `actio:33fc8a26-3df6-4802-b4f5-d488271cf57b`.
+
+A `native` entry in `praesidium.json` can declare `platforms`, a nonempty array of distinct
+values from `windows`, `linux`, `macos`, `ios` and `android`. The list names the operating
+systems for which the translation unit is built. An invalid list is an invalid native unit.
+The inspection host uses Node's platform name, with `win32` mapped to `windows` and `darwin`
+to `macos`. Units with no list, units whose list includes the host, and units on an
+unrecognized host go through the ordinary analysis.
+
+For an in-scope unit whose list excludes the host, run clang preprocessing with the unit's
+ordinary language, standard, includes and definitions (`-E -P -w` with output discarded).
+Successful preprocessing continues to the ordinary analysis. A nonzero compiler exit puts the
+unit in `coverage.nativeNotAnalyzed`. A missing compiler, crash or timeout is a check error.
+A changed header gets the same coverage advisory when all suitable configurations that can
+see it are excluded by a failed preprocessing probe. If a suitable configuration remains,
+analyze the header through it. The board displays coverage gaps as advisories. The policy scan
+still reads every collected source under RV-PRAESIDIUM-01.
+
+Regression cases are in the existing registered `test/praesidium-scan.test.mjs` and
+`test/praesidium-ci.test.mjs` suites.
 
 ## RV-PRAESIDIUM-04: Revisor test gate
 

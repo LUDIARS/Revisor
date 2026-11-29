@@ -22,7 +22,8 @@ const findingKey = item => `${item.rule}\0${item.file}\0${item.line}`;
 
 // `changedPaths` scopes native analysis to the reviewed change. Undefined or invalid
 // means the change is unknown, so native analysis keeps its whole-repository scope.
-export async function scanRepository({ root, collect = trackedSources, changedPaths, nativeExecute, nativeHost, env = process.env, now = Date.now }) {
+export async function scanRepository({ root, collect = trackedSources, changedPaths, nativeExecute, nativeHost,
+  platform = process.platform, env = process.env, now = Date.now }) {
   const started = now();
   try {
     const sources = collect(root), config = configuration(root);
@@ -41,11 +42,11 @@ export async function scanRepository({ root, collect = trackedSources, changedPa
     // the analyzer's suppress attribute is also looked for after macro expansion.
     const dependencyFindings = [];
     const outcomes = await analyzeNative(root, sources, config.native, nativeExecute,
-      { host: nativeHost, env, now, changed, findings: dependencyFindings });
+      { host: nativeHost, platform, env, now, changed, findings: dependencyFindings });
     // The expansion pass can report a line a policy rule already reported.
     const reported = new Set(findings.map(findingKey));
     findings.push(...dependencyFindings.filter(item => !reported.has(findingKey(item))).slice(0, Math.max(0, 1000 - findings.length)));
-    // A header the probe showed to need Objective-C was not analyzed; it is coverage, not a check.
+    // Platform coverage gaps are reported separately from compiler checks.
     const native = outcomes.filter(item => item.rule !== "native.not-analyzed");
     const notAnalyzed = outcomes.filter(item => item.rule === "native.not-analyzed").map(item => item.file);
     const web = checkWebContracts(config.web);
@@ -58,8 +59,7 @@ export async function scanRepository({ root, collect = trackedSources, changedPa
         nativeUnits: native.filter(item => item.file).length, nativeScope: changed ? "changed" : "repository",
         // Analyzer reports that end inside host packages: recorded on their checks, not blocking.
         nativeHostReports: native.reduce((total, item) => total + (item.status === "passed" ? item.hostReports?.length ?? 0 : 0), 0),
-        // Objective-C/C++ the host was not configured to compile: policy-scanned, never analyzed.
-        nativeNotAnalyzed: [...unanalyzedPlatformUnits(sources, config.native, changed), ...notAnalyzed],
+        nativeNotAnalyzed: [...new Set([...unanalyzedPlatformUnits(sources, config.native, changed), ...notAnalyzed])],
         webContracts: web.length, webRuntimeWiring: "not-verified", scope: "tracked and nonignored new source files; submodules and unsupported languages are not analyzed" },
       durationMs: Math.max(0, now() - started) };
   } catch (error) {

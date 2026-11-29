@@ -25,7 +25,7 @@ export async function runSecurePlannedTests(options, { scan = scanRepository, ch
   const advisories = [];
   const unanalyzed = report?.coverage?.nativeNotAnalyzed;
   if (Array.isArray(unanalyzed) && unanalyzed.length > 0) {
-    advisories.push(`Praesidium: Objective-C/C++ の ${unanalyzed.length} ファイルは静的解析されていません (検査ホストに SDK が無いため字句規則だけを適用しました)`);
+    advisories.push(`Praesidium: ${unanalyzed.length} ファイルは審査ホストで静的解析できなかったため、字句規則を適用しました`);
   }
   // Analyzer reports inside host package headers are recorded, not blocking (RV-PRAESIDIUM-03).
   const hostReports = report?.coverage?.nativeHostReports;
