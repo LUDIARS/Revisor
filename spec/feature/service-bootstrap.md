@@ -56,7 +56,7 @@ listen後、中断レビューの復旧に続けて、登録済み全repository�
 
 ### SPEC-SERVICE-SITE-BOOTSTRAP: Excubitor site bootstrap hooks
 
-Windows 本社以外の拠点 (GROMAC の macOS、Linux 実行環境) でも Revisor を動かせるよう、
+Windows 本社以外の拠点 (macOS の拠点、Linux 実行環境) でも Revisor を動かせるよう、
 Excubitor の `bootstrap` 操作 (Excubitor `spec/feature/service-bootstrap.md` の
 SPEC-SERVICE-BOOTSTRAP) が要求する root manifest `excubitor.bootstrap.json` と 3 つの入口を持つ。
 Excubitor が clone・操作履歴・起動を、Revisor が依存導入と準備を担う。
