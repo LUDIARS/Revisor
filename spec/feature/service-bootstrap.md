@@ -11,7 +11,7 @@ tags:
 status: implemented
 related:
   - ../architecture.md
-updated: 2026-08-09
+updated: 2026-11-27
 ---
 
 # service-bootstrap — managed listener location resolution
@@ -51,3 +51,34 @@ listen後、中断レビューの復旧に続けて、登録済み全repository�
 
 この確認は best-effort であり、確認自体が失敗しても起動は止めない。状態も書き換えない
 (読めないrepositoryのPRを自動でfailにはしない)。
+
+## 拠点への自動導入
+
+### SPEC-SERVICE-SITE-BOOTSTRAP: Excubitor site bootstrap hooks
+
+Windows 本社以外の拠点 (GROMAC の macOS、Linux 実行環境) でも Revisor を動かせるよう、
+Excubitor の `bootstrap` 操作 (Excubitor `spec/feature/service-bootstrap.md` の
+SPEC-SERVICE-BOOTSTRAP) が要求する root manifest `excubitor.bootstrap.json` と 3 つの入口を持つ。
+Excubitor が clone・操作履歴・起動を、Revisor が依存導入と準備を担う。
+
+- `scripts/site/setup.mjs` (引数なし・非対話・再実行可): 記録済みの `lib/lapilli` submodule を取得し、
+  `npm ci` で依存を入れ、`scripts/check-syntax.mjs` で全モジュールを構文確認する。shell を介さず、
+  npm は実行中 Node に同梱の `npm-cli.js` を Node で起動する (Windows の `.cmd` shim を避ける)。
+  git は Windows では managed Git (`managed-git-runtime.md`) だけを使い、未導入なら導入せず失敗する。
+  他 OS は PATH の `git`。設定ファイル・master key の作成、repository 登録、OS パッケージ導入、
+  サービス起動は行わない。
+- `scripts/site/export-data.mjs` / `import-data.mjs`: Revisor の状態は拠点固有 (その端末の
+  master key で暗号化した秘密、その端末の checkout を指す登録と PR 記録) なので拠点間で移行しない。
+  両入口は空の bundle を成功扱いせず、非 0 で明示的に拒否する。import は既存設定に触れない。
+  移行先の拠点では repository を改めて登録する。
+
+導入の前提:
+
+- Excubitor の bootstrap は catalog の `autostart: false` を要求するため、Revisor catalog は
+  `autostart: false` とする。本社 (Windows) は Excubitor の拠点別上書き
+  `service_prefs.autostart=true` (`PUT /api/v1/services/revisor/autostart-pref`) で常駐させる。
+  上書きは catalog 変更より先に本社へ設定する (2026-11-29 設定済み、neco 承認)。上書きを外すと
+  本社の Revisor は Excubitor 再起動後に自動起動しなくなる。
+- 新しい拠点では setup 完了後に Excubitor の start で起動し、常駐させる拠点だけ同じ上書きを設定する。
+- Windows 以外での `serve`・審査・マージの実機確認は未実施。Codex の sandbox 引数と
+  `REVISOR_RUNTIME=wsl` は OS で分岐済みだが、拠点ごとの CLI 認証は導入時の確認項目とする。

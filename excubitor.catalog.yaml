@@ -12,7 +12,9 @@ services:
     cwd: ${ARS_ROOT}/Revisor
     command: node src/cli.mjs serve
     allow_hot_reload: false
-    autostart: true
+    # Excubitor の拠点自動導入 (bootstrap) は catalog の autostart=false を要求する。
+    # 本社は service_prefs.autostart=true (PUT /api/v1/services/revisor/autostart-pref) で常駐させる。
+    autostart: false
     restart_policy: always
     max_restart: 5
     log_path: ${ARS_ROOT}/logs/revisor
