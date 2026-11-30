@@ -857,21 +857,51 @@ hardening macros are the product build's own choice and are compiled as written,
 `_LIBCPP_HARDENING_MODE=...` and `_MSVC_STL_HARDENING=1`). `_FORTIFY_SOURCE` is accepted and not
 passed on: it acts only in optimized builds, and at `-O0` glibc turns it into a `#warning`.
 Host-installed libraries can be requested by package name
-using `"packages":["tela"]` on a native unit. Only the administrator-owned `praesidium.host.json`
-next to the resolved Revisor config can map these names to absolute include directories:
+using `"packages":["tela"]` on a native unit. The administrator-owned `praesidium.host.json`
+next to the resolved Revisor config maps external package names to absolute include directories
+and takes precedence for any name it lists:
 
 ```json
 {"version":1,"compilers":{"cpp":"C:/Program Files/LLVM/bin/clang++.exe"},"includePackages":{"tela":"C:/installed/tela/include"}}
 ```
 
 The host config must be outside the reviewed repository, has a 64 KiB limit and at most 64
-packages, and all configured locations must exist. Unknown packages fail closed. PR configuration
+packages, and all configured locations must exist. PR configuration
 cannot supply host paths, executable names, install commands or compiler flags. Host libraries
 are trusted toolchain inputs like SDK headers; their source and updates are an operator concern,
 not a claim of inspected third-party code, so they are passed with `-isystem`: their own warnings
 are not the reviewed change's (with `-I`, a vendor header's unused parameter failed the unit), while
 analyzer reports reached from repository code still appear. No repository setup runs before security preflight.
 This supports a cold checkout without running installers or copying unchecked code into it.
+
+For a name absent from the host configuration, Praesidium looks for a Structor package only
+when the name matches `^[a-z][a-z0-9-]{0,50}-[0-9a-f]{12}$`. It reads
+`<name>/manifest.json` and `<name>/include/` under the absolute host directory
+`STRUCTOR_HEADERS_DIR` or, by default, `%LOCALAPPDATA%/Structor/headers`. Package locations
+inside the inspected repository are rejected. Other missing names fail as before.
+
+Structor owns the manifest format in `spec/plan/2026-11-30-structor-design.md` §3.5.
+Praesidium requires schema version 1, a matching package name and 40-digit commit whose first
+12 digits are pinned in the name. It reads Concordia's project-code registry and Revisor's
+repository registry locally in read-only mode, matching the project code and HTTPS origin to
+a registered LUDIARS GitHub repository and checking the checkout's configured origin. The
+Concordia database is resolved from the review host workspace or host `CONCORDIA_DB_PATH`.
+It checks the commit's
+ancestry against `refs/heads/main` in Revisor's isolated merge repository when it exists,
+otherwise in the registered checkout. The manifest's `ancestorOf` field is informational.
+
+The `files` array contains `{path, size, sha256}` records relative to `include/`.
+Praesidium recomputes `treeSha256` in UTF-8 bytewise path order, hashing each path,
+lowercase hexadecimal SHA-256 and decimal size as `path TAB sha256 TAB size LF`.
+It checks every regular file against the inventory and
+rejects links or other special entries anywhere in the package paths it reads. Limits are
+8 MiB for the manifest, 4,096 files, 8,192 tree entries and 32 MiB of files per package, with
+at most 32 Structor packages per scan. The host owns the header store and must keep published
+packages immutable while inspections use them. Failed verification makes the inspection
+incomplete and exposes a fixed `structor.*` reason code. The preflight report records each
+verified package's name, commit and UTC verification time in `coverage.nativeVerifiedPackages`.
+An incomplete report retains evidence for the packages already verified in that scan.
+This change is tracked by `actio:e2fdf7ff-9860-4472-b7e4-4c504ae68111`.
 
 Per-process timeout is 120 seconds / output cap 2 MiB (64 MiB for the preprocessed output of the
 expansion pass and the probe); at most two compiler workers run concurrently,

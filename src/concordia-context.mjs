@@ -70,13 +70,27 @@ function parsePayload(payload) {
   }
 }
 
+export function resolveConcordiaDbPath(workspaceRoot, dbPath) {
+  return resolve(dbPath || join(workspaceRoot, "Concordia", "concordia.db"));
+}
+
+export async function readConcordiaProjectOrigin(path, code) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return database.prepare("SELECT repo_origin FROM project_codes WHERE code = ?").get(code)?.repo_origin ?? null;
+  } finally {
+    database.close();
+  }
+}
+
 export async function loadPersistedConcordiaContext({
   workspaceRoot,
   repository,
   headRef,
   dbPath,
 }) {
-  const path = resolve(dbPath || join(workspaceRoot, "Concordia", "concordia.db"));
+  const path = resolveConcordiaDbPath(workspaceRoot, dbPath);
   try {
     await access(path);
     const { DatabaseSync } = await import("node:sqlite");

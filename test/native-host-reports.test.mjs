@@ -151,6 +151,6 @@ test("scan coverage counts host reports and the preflight shows them as an advis
     scan: async () => ({ status: "passed", coverage: { nativeNotAnalyzed: ["a.mm"], nativeHostReports: 2 } }), runTests: async () => [],
   });
   assert.equal(result.status, "passed");
-  assert.match(result.advisory, /Objective-C\/C\+\+ の 1 ファイル/);
+  assert.match(result.advisory, /1 ファイルは審査ホストで静的解析できなかった/);
   assert.match(result.advisory, /host package ヘッダ内で完結した analyzer report 2 件を記録のみ/);
 });

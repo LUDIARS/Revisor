@@ -40,6 +40,18 @@ export function resolveDbPath(env = process.env) {
   return env[DB_PATH_ENV] ?? join(dirname(resolveConfigPath(env)), "revisor.db");
 }
 
+export function readRegisteredRepository(path, repository) {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    const row = database.prepare(
+      "SELECT record FROM repositories WHERE lower(json_extract(record, '$.repository')) = lower(?)",
+    ).get(repository);
+    return row ? JSON.parse(row.record) : null;
+  } finally {
+    database.close();
+  }
+}
+
 /**
  * `path` に旧 JSON ファイルが居るならパースして返し、ファイルを `.migrated` へ退避する。
  * SQLite file / 不在 / 空なら null。 パースできない内容は呼び出し側の「unreadable」契約へ

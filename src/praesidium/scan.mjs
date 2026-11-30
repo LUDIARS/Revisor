@@ -25,6 +25,7 @@ const findingKey = item => `${item.rule}\0${item.file}\0${item.line}`;
 export async function scanRepository({ root, collect = trackedSources, changedPaths, nativeExecute, nativeHost,
   platform = process.platform, env = process.env, now = Date.now }) {
   const started = now();
+  const verifiedPackages = [];
   try {
     const sources = collect(root), config = configuration(root);
     // A configured `.C` or `.M` is read in the language its standard declares.
@@ -42,7 +43,7 @@ export async function scanRepository({ root, collect = trackedSources, changedPa
     // the analyzer's suppress attribute is also looked for after macro expansion.
     const dependencyFindings = [];
     const outcomes = await analyzeNative(root, sources, config.native, nativeExecute,
-      { host: nativeHost, platform, env, now, changed, findings: dependencyFindings });
+      { host: nativeHost, platform, env, now, changed, findings: dependencyFindings, verifiedPackages });
     // The expansion pass can report a line a policy rule already reported.
     const reported = new Set(findings.map(findingKey));
     findings.push(...dependencyFindings.filter(item => !reported.has(findingKey(item))).slice(0, Math.max(0, 1000 - findings.length)));
@@ -59,6 +60,7 @@ export async function scanRepository({ root, collect = trackedSources, changedPa
         nativeUnits: native.filter(item => item.file).length, nativeScope: changed ? "changed" : "repository",
         // Analyzer reports that end inside host packages: recorded on their checks, not blocking.
         nativeHostReports: native.reduce((total, item) => total + (item.status === "passed" ? item.hostReports?.length ?? 0 : 0), 0),
+        ...(verifiedPackages.length ? { nativeVerifiedPackages: verifiedPackages } : {}),
         nativeNotAnalyzed: [...new Set([...unanalyzedPlatformUnits(sources, config.native, changed), ...notAnalyzed])],
         webContracts: web.length, webRuntimeWiring: "not-verified", scope: "tracked and nonignored new source files; submodules and unsupported languages are not analyzed" },
       durationMs: Math.max(0, now() - started) };
@@ -68,6 +70,7 @@ export async function scanRepository({ root, collect = trackedSources, changedPa
     return { tool: "Praesidium", version: 1, status: "error", findings: [], checks: [],
       reason: "inspection incomplete: check repository files, limits and praesidium.json",
       ...(reasonCode ? { reasonCode } : {}),
+      ...(verifiedPackages.length ? { coverage: { nativeVerifiedPackages: verifiedPackages } } : {}),
       durationMs: Math.max(0, now() - started) };
   }
 }

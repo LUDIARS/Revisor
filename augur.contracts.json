@@ -266,6 +266,15 @@
       "sample": 1
     },
     {
+      "id": "C-31",
+      "criterion": "C-31 nativePackageIncludes(names, host, options): ホスト設定を優先し、自社パッケージは検証した include ディレクトリと版の証拠を返す",
+      "symbol": "nativePackageIncludes",
+      "file": "src/praesidium/native-host.mjs",
+      "module": "contracts/native-package-includes.contract.mjs",
+      "mode": "observe",
+      "sample": 1
+    },
+    {
       "id": "C-30",
       "criterion": "C-30 platformProbeStatus(result): 前処理が成功した翻訳単位は解析を続け、コンパイラが非ゼロで終了した単位だけを字句検査の対象とし、実行不能は検査エラーにする",
       "symbol": "platformProbeStatus",

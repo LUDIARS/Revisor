@@ -9,7 +9,7 @@ import { isCLanguageUnit, isModuleUnit, isNativeFragment, isNativeHeader, isNati
 import { NATIVE_WARNINGS, nativeBaselineArguments } from "./native-baseline.mjs";
 import { NATIVE_REJECTED_APIS } from "./rules.mjs";
 import { maskNativeCode } from "./native-lexer.mjs";
-import { nativePackageIncludes, readNativeHost } from "./native-host.mjs";
+import { configuredPackageIncludes, prepareNativeHost, readNativeHost } from "./native-host.mjs";
 import { analyzeNativeBatch } from "./native-batch.mjs";
 import { nativeProcessResult } from "./native-process-result.mjs";
 import { NATIVE_COMPILER_TIMEOUT_MS } from "./native-limits.mjs";
@@ -213,7 +213,7 @@ export function nativeInvocation(root, unit, host = {}, header = null, options =
   // not the reviewed change's. Analyzer reports that end in repository code, or reach a
   // host header mostly through it, still fail; one that ends and mostly runs inside a host
   // package is recorded only (native-host-reports.mjs).
-  for (const include of nativePackageIncludes(unit.packages ?? [], host)) shared.push("-isystem", include);
+  for (const include of configuredPackageIncludes(unit.packages ?? [], host)) shared.push("-isystem", include);
   shared.push(...nativeBaselineArguments({ module: header === null && isModuleUnit(unit.file) }));
   const mainLanguage = header === null ? language : `${language}-header`;
   const command = host.compilers?.[c ? "c" : "cpp"] ?? (c ? "clang" : "clang++");
@@ -1455,17 +1455,24 @@ export async function analyzeNative(root, sources, units = [], execute = analyze
   }
   if (selected.length + jobs.length + fragments.length > UNIT_LIMIT) throw new Error("native analysis unit limit");
   if (!selected.length && !jobs.length && !fragments.length) return [];
-  const host = options.host ?? readNativeHost(root, options.env);
   const probeUnits = platformProbeUnits(units, selected, jobs, fragments, options.platform);
   if (probeUnits.length > UNIT_LIMIT) throw new Error("native analysis unit limit");
+  const hostOptions = { root, env: options.env, now: options.now };
+  const verified = options.verifiedPackages ?? [];
+  const configuredHost = options.host ?? readNativeHost(root, options.env);
+  const probeHost = await prepareNativeHost(probeUnits, configuredHost, hostOptions, verified);
   const probes = probeUnits.length > 0 ? await analyzeNativeBatch(
-    probeUnits.map(unit => nativeInvocation(root, unit, host, null, { platformProbe: true })), execute, options.now) : [];
+    probeUnits.map(unit => nativeInvocation(root, unit, probeHost, null, { platformProbe: true })), execute, options.now) : [];
   const probeErrors = probes.filter(item => item.status === "error");
   if (probeErrors.length) return probeErrors.map(item => ({ ...item, rule: "native.platform-probe" }));
   const skipped = new Set(probes.filter(item => item.status === "skipped").map(item => item.file));
   const active = skipped.size ? applyPlatformCoverage(sources, units, selected, jobs, fragments, skipped)
     : { selected, jobs, fragments, notAnalyzed: [] };
   if (!active.selected.length && !active.jobs.length && !active.fragments.length) return active.notAnalyzed;
+  const host = await prepareNativeHost(
+    [...active.selected, ...active.jobs.map(job => job.unit), ...active.fragments.map(job => job.unit)],
+    probeHost, hostOptions, verified,
+  );
   const workspace = mkdtempSync(join(tmpdir(), "praesidium-native-"));
   try {
     // Validate each analysis invocation before starting the workers.
