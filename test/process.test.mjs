@@ -14,6 +14,17 @@ const PROBE = "REVISOR_ENV_PROBE";
 const ARGS = ["-p", `process.env.${PROBE}`];
 const TIMEOUT_MS = 60_000;
 
+test("identifies runner timeouts independently of child diagnostics", async () => {
+  const result = await runProcess({
+    command: process.execPath,
+    args: ["-e", "setInterval(() => {}, 1000)"],
+    timeoutMs: 50,
+  });
+  assert.equal(result.timedOut, true);
+  assert.equal(result.ok, false);
+  assert.equal(result.exitCode, null);
+});
+
 test("forwards a caller-supplied environment to the child process", async () => {
   const result = await runNamedCli({
     name: "node",

@@ -1,6 +1,7 @@
 /** @implements SPEC-COMPLETE-DISCORD-REVIEW-REPORT */
 import { existsSync } from "node:fs";
 import { join, resolve, relative } from "node:path";
+import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { isGitCommand } from "./git-runtime.mjs";
 import { runProcess } from "./process.mjs";
 import { selectedTestCases, skippedTestOutcomes } from "./review-plan.mjs";
@@ -11,6 +12,7 @@ import { experienceEvidenceFor } from "./augur-evidence.mjs";
 import { runSetupTestCases, setupTestCases } from "./setup-test-cases.mjs";
 import { runWithSubmoduleRetry } from "./submodule-retry.mjs";
 import { registeredTestEnvironment } from "./test-environment.mjs";
+import augurContract_c75f65cc from '../contracts/augur-block-timeout-outcome.contract.mjs'; /* augur-inject:contract-predicate:08cc204a */
 
 function testCwd(worktreePath, configuredCwd) {
   const path = resolve(worktreePath, configuredCwd);
@@ -114,7 +116,18 @@ function isEmptyBundle(stdout) {
   }
 }
 
-function augurOutcome(domain, result, durationMs) {
+export function augurOutcome(domain, result, durationMs, timeoutMs) {
+  if (result.timedOut) {
+    const name = `動作ブロック (${domain})`;
+    const minutes = new Intl.NumberFormat("ja-JP", { maximumSignificantDigits: 3 }).format(timeoutMs / 60_000);
+    const output = captureFailedTestOutput(result);
+    return {
+      name, domain, status: "error", total: 0, passed: 0, failed: 0,
+      durationMs, runId: null, exitCode: null,
+      reason: `${name} は ${minutes} 分の持ち時間で打ち切られました`,
+      ...(output ? { output } : {}),
+    };
+  }
   const record = parseRunRecord(result.stdout ?? "");
   if (record) {
     const output = record.status === "passed" ? null : captureFailedTestOutput(result);
@@ -145,8 +158,10 @@ function augurOutcome(domain, result, durationMs) {
     ...(output ? { output } : {}),
   };
 }
+// @ts-expect-error augur-inject
+augurOutcome = contract(augurOutcome, { ...augurContract_c75f65cc, contractId: 'C-33', mode: 'observe', sample: 1, where: 'src/ci.mjs:118', rule: 'contract-wrap', id: 'c75f65cc' }); /* augur-inject:contract-wrap:c75f65cc */
 
-async function runAugurDomainBundles({ worktreePath, targetDomains, augurFolder, env, execute, now, headSha }) {
+async function runAugurDomainBundles({ worktreePath, targetDomains, augurFolder, augurBlockTimeoutMs, env, execute, now, headSha }) {
   const cliPath = join(augurFolder, "bin", "augur.mjs");
   const domains = targetDomainNames(targetDomains);
   if (domains.length === 0) {
@@ -169,9 +184,9 @@ async function runAugurDomainBundles({ worktreePath, targetDomains, augurFolder,
       args: [cliPath, "tests", "run", "--repo", worktreePath, "--bundle", `domain:${domain}`, "--for-revisor", "--json"],
       cwd: worktreePath,
       env,
-      timeoutMs: 30 * 60_000,
+      timeoutMs: augurBlockTimeoutMs,
     });
-    return augurOutcome(domain, result, Math.max(0, now() - startedAt));
+    return augurOutcome(domain, result, Math.max(0, now() - startedAt), augurBlockTimeoutMs);
   }));
   const experience = typeof headSha === "string"
     ? experienceEvidenceFor({ worktreePath, headSha, runIds: outcomes.map((item) => item.runId) })
@@ -199,6 +214,7 @@ export async function runPlannedTests({
   targetDomains = [],
   headSha = null,
   augurFolder = "",
+  augurBlockTimeoutMs = DEFAULT_AUGUR_BLOCK_TIMEOUT_MS,
   env = process.env,
   execute = runProcess,
   now = () => Date.now(),
@@ -227,7 +243,9 @@ export async function runPlannedTests({
     if (!setup.ok) return setup.results;
     // 動作ブロックは 1 ドメインずつ並行に走り、返るまで個別の結果を持たない。
     // 返ってから 1 件ずつ返し、検査の粒度を報告に残す。
-    const bundles = await runAugurDomainBundles({ worktreePath, targetDomains, augurFolder, env, execute, now, headSha });
+    const bundles = await runAugurDomainBundles({
+      worktreePath, targetDomains, augurFolder, augurBlockTimeoutMs, env, execute, now, headSha,
+    });
     return [...await reportOutcomes(bundles, onCheckResult), ...setup.results];
   }
   const selected = selectedTestCases(plan, testCases);

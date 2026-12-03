@@ -231,6 +231,8 @@ test("does not compare against a persisted baseline without a function count", a
 
 function verificationFixture({
   ci,
+  runTests = async () => ci,
+  augurBlockTimeoutMs,
   autofixTests,
   commitAutofix,
   analyze,
@@ -252,6 +254,7 @@ function verificationFixture({
       verificationTargets: ["tests"],
       reusedStages,
       testCases,
+      augurBlockTimeoutMs,
       previousReview: {
         reviewedHeadSha: "a".repeat(40),
         intentReviewCompleted: true,
@@ -272,7 +275,7 @@ function verificationFixture({
     runSecurity: runSecurity ?? (async () => ({ status: "passed", totalFindings: 0 })),
     complexityDropThreshold: 10,
     analyze: analyze ?? (async () => passingAnalysis(90)),
-    runTests: async () => ci,
+    runTests,
     runReview: async () => ({ ok: true, stdout: "", stderr: "" }),
     repoPath: "repo",
     autofixTests,
@@ -285,11 +288,16 @@ function verificationFixture({
 test("verification mode repairs failing registered tests with the bounded autofix", async () => {
   const calls = [];
   const result = await verificationFixture({
-    ci: [{ name: "unit", status: "failed" }],
-    autofixTests: async ({ initialCi }) => {
+    augurBlockTimeoutMs: 3_600_000,
+    runTests: async ({ augurBlockTimeoutMs }) => {
+      calls.push("tests");
+      assert.equal(augurBlockTimeoutMs, 3_600_000);
+      return [{ name: "unit", status: calls.includes("autofix") ? "passed" : "failed" }];
+    },
+    autofixTests: async ({ initialCi, runTests }) => {
       calls.push("autofix");
       assert.equal(initialCi[0].status, "failed");
-      return { ci: [{ name: "unit", status: "passed" }], status: "passed", reviewer: "codex-sol" };
+      return { ci: await runTests({}), status: "passed", reviewer: "codex-sol" };
     },
     commitAutofix: async () => {
       calls.push("commit");
@@ -301,7 +309,7 @@ test("verification mode repairs failing registered tests with the bounded autofi
     },
     reusedStages: ["anatomia", "review", "security"],
   });
-  assert.deepEqual(calls.slice(0, 2), ["autofix", "commit"]);
+  assert.deepEqual(calls.slice(0, 4), ["tests", "autofix", "tests", "commit"]);
   assert.ok(calls.includes("analyze:head-worktree"), "anatomia is re-run on the repaired head");
   assert.equal(result.reviewedHeadSha, "c".repeat(40));
   assert.match(result.contextSource, /^partial-verification-after-test-autofix:/);

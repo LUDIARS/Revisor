@@ -214,7 +214,8 @@ test("rechecks the front gate after registered-test autofix changes the diff", a
         project: { id: "product" },
         analysis: { files: 1, functions: 1, cacheHit: false },
       }),
-      runTests: async () => {
+      runTests: async ({ augurBlockTimeoutMs }) => {
+        assert.equal(augurBlockTimeoutMs, 3_600_000);
         testRuns += 1;
         return testRuns === 1
           ? [{ name: "unit", status: "failed", exitCode: 1, output: "expected fix" }]
@@ -238,6 +239,7 @@ test("rechecks the front gate after registered-test autofix changes the diff", a
       baseRef: "main",
       headSha: fixture.headSha,
       reviewMode: "full",
+      augurBlockTimeoutMs: 3_600_000,
       testCases: [{
         name: "unit",
         command: "node",

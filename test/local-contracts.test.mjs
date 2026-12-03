@@ -39,6 +39,21 @@ test("requires test cases at repository registration", () => {
   }), /At least one test case/);
 });
 
+test("accepts only integer Augur block timeouts in range and defaults to thirty minutes", () => {
+  const body = {
+    repository: "LUDIARS/Revisor",
+    root_path: ROOT_PATH,
+    test_cases: [{ name: "unit", command: "npm", args: ["test"] }],
+  };
+  assert.equal(validateRepositoryRegistration(body).augurBlockTimeoutMs, 1_800_000);
+  for (const value of [1, 3_600_000, 14_400_000]) {
+    assert.equal(validateRepositoryRegistration({ ...body, augur_block_timeout_ms: value }).augurBlockTimeoutMs, value);
+  }
+  for (const value of [-1, 0, 14_400_001, 1.5, "3600000", null, NaN, Infinity]) {
+    assert.throws(() => validateRepositoryRegistration({ ...body, augur_block_timeout_ms: value }), /augur_block_timeout_ms/);
+  }
+});
+
 test("rejects repository paths containing Git-config control characters", () => {
   assert.throws(() => validateRepositoryRegistration({
     repository: "LUDIARS/Revisor",

@@ -3,9 +3,50 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { validateRepositoryRegistration } from "../src/local-contracts.mjs";
+import { runLocalPrCommand } from "../src/local-pr-commands.mjs";
+import { readRegisteredRepository } from "../src/revisor-db.mjs";
 import { LocalPrStore } from "../src/state-store.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
+
+test("persists a registered Augur timeout and lists the default for older records", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "revisor-augur-registration-"));
+  const path = join(directory, "state.db");
+  const store = new LocalPrStore({ path });
+  const reloaded = new LocalPrStore({ path });
+  t.after(() => {
+    reloaded.close();
+    store.close();
+    removeFixture(directory);
+  });
+  const registration = {
+    repository: "LUDIARS/Current",
+    root_path: directory,
+    test_cases: [{ name: "unit", command: "node", args: ["--test"] }],
+  };
+  store.registerRepository(validateRepositoryRegistration({ ...registration, augur_block_timeout_ms: 3_600_000 }));
+  const database = new DatabaseSync(path);
+  try {
+    database.prepare("INSERT INTO repositories (id, record) VALUES (?, ?)").run("legacy", JSON.stringify({
+      id: "legacy", repository: "LUDIARS/Legacy", rootPath: directory, baseRef: "main", testCases: [],
+    }));
+  } finally {
+    database.close();
+  }
+  const writes = [];
+  await runLocalPrCommand(["repo", "list", "--json"], {
+    stdout: { write: (value) => writes.push(value) },
+    createContext: () => ({ store: reloaded }),
+  });
+  const timeouts = JSON.parse(writes.join(""))
+    .map(({ repository, augurBlockTimeoutMs }) => [repository, augurBlockTimeoutMs]);
+  assert.deepEqual(timeouts, [["LUDIARS/Current", 3_600_000], ["LUDIARS/Legacy", 1_800_000]]);
+  assert.equal(readRegisteredRepository(path, "LUDIARS/Legacy").augurBlockTimeoutMs, 1_800_000);
+  reloaded.registerRepository(validateRepositoryRegistration(registration));
+  assert.equal(store.getRepository("LUDIARS/Current").augurBlockTimeoutMs, 1_800_000);
+});
 
 test("projects an open PR for early QA while review is queued", () => {
   const directory = mkdtempSync(join(tmpdir(), "revisor-state-"));

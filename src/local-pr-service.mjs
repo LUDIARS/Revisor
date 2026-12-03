@@ -86,6 +86,7 @@ function reviewRequest(repository, reviewRepository, pullRequest, options = {}) 
     rootPath: repository.rootPath,
     reviewRootPath: reviewRepository.rootPath,
     testCases: repository.testCases,
+    augurBlockTimeoutMs: repository.augurBlockTimeoutMs,
     riskReassessment: options.riskReassessment === true,
     ...(options.riskReassessment === true ? { riskReassessmentContext: {
       score: pullRequest.riskReassessment?.initialScore,

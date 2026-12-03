@@ -275,6 +275,24 @@
       "sample": 1
     },
     {
+      "id": "C-32",
+      "criterion": "C-32 validateRepositoryRegistration(body): リポ登録の整数ミリ秒を保持し、省略時は30分を返す",
+      "symbol": "validateRepositoryRegistration",
+      "file": "src/local-contracts.mjs",
+      "module": "contracts/augur-block-timeout-registration.contract.mjs",
+      "mode": "observe",
+      "sample": 1
+    },
+    {
+      "id": "C-33",
+      "criterion": "C-33 augurOutcome(domain, result, durationMs, timeoutMs): 持ち時間に達した動作ブロックをエラーとして記録し、設定された時間を報告する",
+      "symbol": "augurOutcome",
+      "file": "src/ci.mjs",
+      "module": "contracts/augur-block-timeout-outcome.contract.mjs",
+      "mode": "observe",
+      "sample": 1
+    },
+    {
       "id": "C-30",
       "criterion": "C-30 platformProbeStatus(result): 前処理が成功した翻訳単位は解析を続け、コンパイラが非ゼロで終了した単位だけを字句検査の対象とし、実行不能は検査エラーにする",
       "symbol": "platformProbeStatus",

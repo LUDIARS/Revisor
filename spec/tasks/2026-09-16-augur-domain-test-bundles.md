@@ -33,3 +33,14 @@ Augur 台帳が整備された対象リポジトリでは、Revisor の `registe
 - `node --test test/review-plan.test.mjs test/review-gate.test.mjs test/ci.test.mjs test/review-report.test.mjs`: 69 passed
 - `git diff | anatomia verify --repo <worktree>`: PASS（5 gates）
 - `C-9`: covered 6 / observed 6 / violations 0
+
+## リポ登録ごとの持ち時間
+
+Actio: `actio:8f724fd8-852a-41b8-92a3-bc0008896f35`
+
+2026-12-03 に Sonus #4465 の `build-system` と `dsp` が、固定の
+1800 秒で打ち切られた。審査ホストのリポ登録で `augur_block_timeout_ms` に
+1〜14,400,000 の整数ミリ秒を指定できる。既定値は 1,800,000。SQLite の
+既存の登録 JSON に `augurBlockTimeoutMs` として保存し、キーのない旧レコードは
+読み込み時に既定値を補う。審査、部分再検証、自動修正後の再実行で各ドメインに
+同じ値を渡す。打ち切り時はエラー行の理由にドメイン名と設定された持ち時間を残す。

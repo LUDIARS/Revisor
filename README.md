@@ -277,12 +277,21 @@ Repository registration includes test cases as argv, never a shell string:
   "repository": "LUDIARS/Revisor",
   "root_path": "E:/Document/Ars/Revisor",
   "base_ref": "main",
+  "augur_block_timeout_ms": 3600000,
   "test_cases": [
     { "name": "unit", "command": "npm", "args": ["test"], "cwd": "." },
     { "name": "check", "command": "npm", "args": ["run", "check"], "cwd": "." }
   ]
 }
 ```
+
+`augur_block_timeout_ms` is an optional per-repository registration setting for
+each Augur domain bundle. It accepts integer milliseconds from 1 through
+14,400,000 (four hours) and defaults to 1,800,000 (30 minutes), including for
+existing registrations. Set it on the review host with `revisor repo register
+--json-file`. `revisor repo list --json` shows the effective value as
+`augurBlockTimeoutMs`. Files in the checkout under review have no effect on this
+limit.
 
 A local PR contains the same author-facing metadata as a hosted PR, while SHAs
 are resolved by Revisor from local refs:

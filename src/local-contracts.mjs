@@ -1,7 +1,10 @@
 import { isAbsolute, relative, resolve } from "node:path";
+import { validateAugurBlockTimeout } from "./augur-block-timeout.mjs";
 import { CHANGE_KINDS } from "./change-classification.mjs";
 import { reviewLaneFromOptIn, REVIEW_LANES } from "./review-lane.mjs";
 import { assertRepositoryWorkflow } from "./repository-workflow.mjs";
+import { contract } from './contract-runtime.mjs'; /* augur-inject:import:4b85a0b6 */
+import augurContract_8e921199 from '../contracts/augur-block-timeout-registration.contract.mjs'; /* augur-inject:contract-predicate:e25dec88 */
 
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SAFE_REF = /^(?!\/)(?!.*(?:\.\.|@\{|\/\/))[A-Za-z0-9._/-]+(?<!\/)$/;
@@ -250,10 +253,13 @@ export function validateRepositoryRegistration(body) {
     rootPath,
     baseRef,
     testCases,
+    augurBlockTimeoutMs: validateAugurBlockTimeout(body.augur_block_timeout_ms),
     ...(workflow ? { workflow } : {}),
     ...(notify ? { notify } : {}),
   };
 }
+// @ts-expect-error augur-inject
+validateRepositoryRegistration = contract(validateRepositoryRegistration, { ...augurContract_8e921199, contractId: 'C-32', mode: 'observe', sample: 1, where: 'src/local-contracts.mjs:225', rule: 'contract-wrap', id: '8e921199' }); /* augur-inject:contract-wrap:8e921199 */
 
 const NOTIFY_EVENTS = ["release", "merged"];
 const NOTIFY_TARGET = /^(?:(?:discord|slack):[A-Za-z0-9_.-]+|concordia)$/;

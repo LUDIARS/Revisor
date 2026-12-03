@@ -56,6 +56,7 @@ export async function runProcess({
         stdout,
         stderr: `${stderr}\nprocess timed out`,
         exitCode: null,
+        timedOut: true,
       });
     }, timeoutMs);
     child.stdout.on("data", (chunk) => {

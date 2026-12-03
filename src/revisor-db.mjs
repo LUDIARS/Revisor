@@ -13,6 +13,7 @@ import {
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { resolveConfigPath } from "./config.mjs";
+import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 
 // PR 記録と審査キューの正本を 1 つの SQLite database に置く。
 // JSON ファイル + rename だった頃は、外部の読み手が state を開いているだけで
@@ -40,13 +41,18 @@ export function resolveDbPath(env = process.env) {
   return env[DB_PATH_ENV] ?? join(dirname(resolveConfigPath(env)), "revisor.db");
 }
 
+export function parseRepositoryRecord(record) {
+  // Older registrations lack this key in the existing JSON column.
+  return { augurBlockTimeoutMs: DEFAULT_AUGUR_BLOCK_TIMEOUT_MS, ...JSON.parse(record) };
+}
+
 export function readRegisteredRepository(path, repository) {
   const database = new DatabaseSync(path, { readOnly: true });
   try {
     const row = database.prepare(
       "SELECT record FROM repositories WHERE lower(json_extract(record, '$.repository')) = lower(?)",
     ).get(repository);
-    return row ? JSON.parse(row.record) : null;
+    return row ? parseRepositoryRecord(row.record) : null;
   } finally {
     database.close();
   }

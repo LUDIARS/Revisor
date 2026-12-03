@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { resolveConfigPath } from "./config.mjs";
+import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { RevisorError } from "./errors.mjs";
 import { ensurePrListRevision, readPrListRevision } from "./pr-list-revision.mjs";
 import {
@@ -9,6 +10,7 @@ import {
   displaceLegacyJson,
   getMeta,
   openRevisorDatabase,
+  parseRepositoryRecord,
   resolveDbPath,
   setMeta,
   takeCounter,
@@ -89,10 +91,6 @@ function validateLegacyState(value) {
     throw new Error("invalid schema");
   }
   return value;
-}
-
-function parseRecords(rows) {
-  return rows.map((row) => JSON.parse(row.record));
 }
 
 // Legacy JSON and databases predate external verification. Normalize that
@@ -238,7 +236,8 @@ export class LocalPrStore {
   }
 
   #allRepositories(database) {
-    return parseRecords(database.prepare("SELECT record FROM repositories").all());
+    return database.prepare("SELECT record FROM repositories").all()
+      .map((row) => parseRepositoryRecord(row.record));
   }
 
   #findRepositoryRecord(database, repository) {
@@ -323,6 +322,7 @@ export class LocalPrStore {
       }
       const record = {
         id: this.createId(),
+        augurBlockTimeoutMs: DEFAULT_AUGUR_BLOCK_TIMEOUT_MS,
         ...repository,
         pushGuard: null,
         createdAt: timestamp,

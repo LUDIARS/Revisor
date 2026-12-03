@@ -491,6 +491,7 @@ export async function runPartialVerification({
 }) {
   const previous = request.previousReview;
   const targets = new Set(request.verificationTargets ?? []);
+  const executeTests = (options) => runTests({ ...options, augurBlockTimeoutMs: request.augurBlockTimeoutMs });
   // 載せ替えで SHA だけ変わったヘッドも同一内容として扱う。 判定は提出側が patch-id で
   // 行い、 request で渡ってくる (`local-pr-service.mjs`)。
   const previousReviewedHead = reviewedHeadShaOf(previous);
@@ -525,7 +526,7 @@ export async function runPartialVerification({
     validationMode: settings,
   });
   let ci = targets.has("tests")
-    ? await runTests({
+    ? await executeTests({
         worktreePath: worktrees.head,
         mergeBase: worktrees.mergeBase,
         testCases: request.testCases,
@@ -564,7 +565,7 @@ export async function runPartialVerification({
       anatomiaFolder: settings.anatomiaFolder,
       env,
       runReview,
-      runTests,
+      runTests: executeTests,
       reviewerTimeoutMs,
       forcedReviewModel: settings.forcedReviewModel,
     });
@@ -592,7 +593,7 @@ export async function runPartialVerification({
           augurFolder: settings.augurFolder,
           anatomiaFolder: settings.anatomiaFolder,
           env,
-          runTests,
+          runTests: executeTests,
         });
       }
       if (repoPath) {
@@ -852,7 +853,8 @@ export function createPrReviewRunner({
       // This binding is intentionally per PR. A pool task must always carry
       // the local PR identity that owns it, never an ambient mutable request.
       const executeReview = (options) => runStage(REVIEW_WORK_STAGES.REVIEW, options, 0);
-      const executeTests = (options) => runStage(REVIEW_WORK_STAGES.TEST, options, 1);
+      const runTestStage = (options) => runStage(REVIEW_WORK_STAGES.TEST, options, 1);
+      const executeTests = (options) => runTestStage({ ...options, augurBlockTimeoutMs: request.augurBlockTimeoutMs });
       // Every PR analysis (baseline, front gate, final) goes through here, so the
       // dual-layer enforcement decision is made once from settings.
       const enforceDualLayerDomainGate = settings.anatomiaDualLayerGateMode === "enforced";
@@ -892,7 +894,7 @@ export function createPrReviewRunner({
           runSecurity: executeSecurity,
           complexityDropThreshold,
           analyze: executeAnalysis,
-          runTests: executeTests,
+          runTests: runTestStage,
           checkpoint,
           runReview: executeReview,
           reviewerTimeoutMs,
@@ -1162,6 +1164,8 @@ export function createPrReviewRunner({
             mergeBase: worktrees.mergeBase,
             testCases: request.testCases,
             plan,
+            targetDomains: initial.domain.targetDomains,
+            augurFolder: settings.augurFolder,
             anatomiaFolder: settings.anatomiaFolder,
             env,
             runTests: executeTests,

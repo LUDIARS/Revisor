@@ -169,6 +169,7 @@ test("registers tests, queues a local-only PR, and squash merges it", async () =
       repository: "LUDIARS/Product",
       rootPath: fixture.repoPath,
       baseRef: "main",
+      augurBlockTimeoutMs: 3_600_000,
       testCases: [{
         name: "unit",
         command: "node",
@@ -187,6 +188,7 @@ test("registers tests, queues a local-only PR, and squash merges it", async () =
     assert.equal(queued.headSha, git(fixture.repoPath, "rev-parse", "feat/local"));
     assert.equal(queued.rootPath, fixture.repoPath);
     assert.equal(queued.testCases.length, 1);
+    assert.equal(queued.augurBlockTimeoutMs, 3_600_000);
     assert.deepEqual(queued.pullRequest, {
       title: "Add product feature",
       body: "Two local commits become one.",
