@@ -4,7 +4,7 @@ import { makeScratchDir } from "./scratch-space.mjs";
 import { BaseMovedError, MergeConflictError, StaleReviewError } from "./errors.mjs";
 import { relandHeadOnBase } from "./base-relanding.mjs";
 import { reconcileBaseWithRemote } from "./base-reconcile.mjs";
-import { readBaseDivergence } from "./merge-repository.mjs";
+import { readBaseDivergence, recoverMergeIndexLock } from "./merge-repository.mjs";
 import { assertCommitMessageFreeOfConfidentialTerms } from "./confidential-terms.mjs";
 import { redactSecretLines } from "./leakage.mjs";
 import { runSecurityScan } from "./security-scan.mjs";
@@ -28,10 +28,23 @@ import {
   git,
   gitWithoutLfs,
 } from "./workspace.mjs";
+import { contract } from './contract-runtime.mjs'; /* augur-inject:import:6df9e9bd */
+import augurContract_f810fada from '../contracts/allows-merge-index-lock-recovery.contract.mjs'; /* augur-inject:contract-predicate:70f535fb */
 
 const MAX_MERGE_REFUSAL_REASONS = 5;
 const MAX_MERGE_REFUSAL_REASON_LENGTH = 300;
 const MAX_MERGE_REFUSAL_STATE_LENGTH = 100;
+
+export function allowsMergeIndexLockRecovery({
+  autoMerge, bypass, allowSystemFailureOverride, pullRequest, headSha,
+}) {
+  return autoMerge === true && !bypass && !allowSystemFailureOverride
+    && pullRequest.status === "open" && pullRequest.checkStatus === "test_ok"
+    && typeof pullRequest.reviewedHeadSha === "string"
+    && pullRequest.reviewedHeadSha.toLowerCase() === headSha.toLowerCase();
+}
+// @ts-expect-error augur-inject
+allowsMergeIndexLockRecovery = contract(allowsMergeIndexLockRecovery, { ...augurContract_f810fada, contractId: 'C-35', mode: 'observe', sample: 1, where: 'src/local-merge.mjs:36', rule: 'contract-wrap', id: 'f810fada' }); /* augur-inject:contract-wrap:f810fada */
 
 function mergeRefusalText(value, maximumLength) {
   return redactSecretLines(String(value ?? ""))
@@ -228,6 +241,7 @@ async function attemptSquashMerge({
   publish = publishMergedPullRequest,
   // 明示保留。 CLI の `--defer-push` だけがここを true にする。
   deferPush = false,
+  autoMerge = false,
   allowSystemFailureOverride = false,
   readPublishedBase = readPublishedBaseSha,
   // stdout は CLI のデータ出力なので、マージ経路の診断行は stderr へ出す。
@@ -296,6 +310,9 @@ async function attemptSquashMerge({
     baseRef: pullRequest.baseRef,
     headRef: pullRequest.headRef,
   });
+  if (allowsMergeIndexLockRecovery({ autoMerge, bypass, allowSystemFailureOverride, pullRequest, headSha })) {
+    await recoverMergeIndexLock(repository, { env });
+  }
   // バイパスでは審査済みヘッドが存在しないことすらある (一度も審査が通っていない)。
   // 突き合わせる相手が無い以上、ここは比較そのものを行わない。
   if (

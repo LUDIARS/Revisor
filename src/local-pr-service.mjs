@@ -987,6 +987,7 @@ export class LocalPrService {
         pullRequest: approvedPullRequest,
         env: this.env,
         allowSystemFailureOverride,
+        ...(!humanApproved && !bypass ? { autoMerge: true } : {}),
         ...(deferPush ? { deferPush: true } : {}),
         ...(bypass ? { bypass } : {}),
         ...(this.securityScan ? { scan: this.securityScan } : {}),

@@ -1,17 +1,73 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { access, lstat, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { withFileLock } from "./file-lock.mjs";
+import { runProcess } from "./process.mjs";
 import { assertSafeRef, git } from "./workspace.mjs";
 import { contract } from './contract-runtime.mjs'; /* augur-inject:import:fc2a4ae0 */
 import augurContract_7759205e from '../contracts/catch-up-merge-base-from-source.contract.mjs'; /* augur-inject:contract-predicate:a927f86d */
+import augurContract_5714cc19 from '../contracts/recover-merge-index-lock.contract.mjs'; /* augur-inject:contract-predicate:35a38af2 */
 
 const MERGE_REPOSITORIES_DIRECTORY = "merge-repositories";
 const SOURCE_REMOTE = "revisor-source";
+const STRUCTOR_LOCK_ENV = new Set(["localappdata", "path", "systemroot", "temp", "tmp", "windir"]);
 
 function portableAbsolutePath(path) {
   return resolve(path).replaceAll("\\", "/");
 }
+
+async function indexLockExists(path) {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** Recover a stale index lock on the normal, reviewed automatic merge path. */
+export async function recoverMergeIndexLock(repository, {
+  env = process.env,
+  platform = process.platform,
+  execute = runProcess,
+} = {}) {
+  if (platform !== "win32" || !repository.registeredRootPath) return false;
+  const cwd = resolve(repository.rootPath);
+  if (cwd.toLowerCase() === resolve(repository.registeredRootPath).toLowerCase()) return false;
+  // The persistent merge repository is an independent clone with its own .git.
+  const indexLock = join(cwd, ".git", "index.lock");
+  if (!await indexLockExists(indexLock)) return false;
+  if (!env.LOCALAPPDATA || !isAbsolute(env.LOCALAPPDATA)) {
+    throw new Error("Structor lock clear requires an absolute LOCALAPPDATA path.");
+  }
+  const result = await execute({
+    command: join(env.LOCALAPPDATA, "Structor", "bin", "structor.exe"),
+    args: ["--json", "lock", "clear", cwd],
+    cwd,
+    env: Object.fromEntries(Object.entries(env).filter(([key]) => STRUCTOR_LOCK_ENV.has(key.toLowerCase()))),
+    timeoutMs: 120_000,
+  });
+  let response;
+  try {
+    response = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(`Structor lock clear did not return JSON: ${result.stderr?.trim() || "missing or invalid response"}`);
+  }
+  if (!result.ok || response?.ok !== true || response.operation !== "lock clear"
+      || !Array.isArray(response.result?.removed)) {
+    const reason = response?.error?.code
+      ? `${response.error.code}: ${response.error.message ?? ""}`.trim()
+      : "unexpected lock clear response";
+    throw new Error(`Structor lock clear failed: ${reason}`);
+  }
+  if (await indexLockExists(indexLock)) {
+    throw new Error("Structor lock clear returned successfully, but index.lock is still present.");
+  }
+  return true;
+}
+// @ts-expect-error augur-inject
+recoverMergeIndexLock = contract(recoverMergeIndexLock, { ...augurContract_5714cc19, contractId: 'C-34', mode: 'observe', sample: 1, where: 'src/merge-repository.mjs:28', rule: 'contract-wrap', id: '5714cc19' }); /* augur-inject:contract-wrap:5714cc19 */
 
 async function registeredSourceDirectories(rootPath, runGit) {
   const sourcePath = portableAbsolutePath(rootPath);

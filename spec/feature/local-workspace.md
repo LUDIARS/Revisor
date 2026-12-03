@@ -190,6 +190,17 @@ database を開く。sandbox account が作った source を service account が
 command-scoped `safe.directory` として clone / fetch に渡す。linked worktree の git directory も
 推測で組み立てない。`safe.directory=*` と global Git config の変更は行わない。
 
+### 自動マージ時の index.lock 復旧
+
+関連タスクは `actio:4d4710c6-3d42-40be-a8a5-3251978131a8`。
+
+Windows の通常の自動マージでは、PR が Open / Test OK で現在の head が審査済み SHA と一致するとき、
+永続 merge repository の `.git/index.lock` を確認する。ロックがあればマージを進める前に
+`%LOCALAPPDATA%/Structor/bin/structor.exe --json lock clear <merge-root>` を呼ぶ。
+Git プロセスの不在、排他 open、未更新時間（Structor 既定の 300 秒）と監査ログは Structor が管理する。
+拒否、CLI の起動失敗、応答異常、ロック残存時は理由を残してそのマージを止める。
+手動マージ、審査バイパス、審査済み SHA と異なる head、通常のレビュー準備ではこの復旧を呼ばない。
+
 ## 登録 checkout の base 乖離診断
 
 `revisor repo divergence` は各登録 checkout の `refs/heads/<baseRef>` と、最後に fetch された
