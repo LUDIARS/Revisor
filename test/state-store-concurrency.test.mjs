@@ -19,7 +19,7 @@ test("concurrent CLI processes preserve every PR and allocate unique numbers", a
       WRITER_PATH,
       identifiers.map((identifier) => [statePath, identifier]),
     );
-    const pullRequests = new LocalPrStore({ path: statePath }).listPullRequests();
+    const pullRequests = await new LocalPrStore({ path: statePath }).listPullRequests();
     assert.equal(pullRequests.length, identifiers.length);
     assert.deepEqual(
       pullRequests.map((pullRequest) => pullRequest.number).sort((left, right) => left - right),
@@ -39,7 +39,7 @@ test("concurrent submissions of the same head reuse one PR record", async () => 
       WRITER_PATH,
       identifiers.map((identifier) => [statePath, identifier, "deduplicate"]),
     );
-    const pullRequests = new LocalPrStore({ path: statePath }).listPullRequests();
+    const pullRequests = await new LocalPrStore({ path: statePath }).listPullRequests();
     assert.equal(pullRequests.length, 1);
     assert.equal(pullRequests[0].number, 1);
   } finally {

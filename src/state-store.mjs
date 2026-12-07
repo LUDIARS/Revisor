@@ -5,17 +5,16 @@ import { resolveConfigPath } from "./config.mjs";
 import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { RevisorError } from "./errors.mjs";
 import { ensurePrListRevision, readPrListRevision } from "./pr-list-revision.mjs";
+import { queryOne } from "./db-port.mjs";
 import {
   archiveLegacyJson,
   displaceLegacyJson,
   getMeta,
-  openRevisorDatabase,
+  openRevisorDb,
   parseRepositoryRecord,
   resolveDbPath,
   setMeta,
   takeCounter,
-  withImmediateTransaction,
-  withReadTransaction,
 } from "./revisor-db.mjs";
 import {
   detachAnatomia,
@@ -125,20 +124,38 @@ function detachHeavy(record) {
  * 解析結果と審査レポートを付け戻した完全な記録。 本体に残っている値 (旧コードの書き込み)
  * があればそれを、 無ければ別テーブルの値を使う。 どちらにも無ければキーを作らない。
  */
-function attachHeavy(loaded, database, id) {
-  const anatomia = loaded.inline ? loaded.anatomia : readAnatomia(database, id);
-  const reviewReport = loaded.reportInline ? loaded.reviewReport : readReviewReport(database, id);
+async function attachHeavy(loaded, db, id) {
+  const anatomia = loaded.inline ? loaded.anatomia : await readAnatomia(db, id);
+  const reviewReport = loaded.reportInline ? loaded.reviewReport : await readReviewReport(db, id);
   const record = attachReviewReport(loaded.light, reviewReport);
   return anatomia === undefined ? record : { ...record, anatomia };
 }
 
+function saveRepositoryRow(tx, record) {
+  return tx.exec(
+    "INSERT OR REPLACE INTO repositories (id, record) VALUES (?, ?)",
+    [record.id, JSON.stringify(record)],
+  );
+}
+
+function savePullRequestRow(tx, id, record) {
+  return tx.exec(
+    "INSERT OR REPLACE INTO pull_requests (id, record) VALUES (?, ?)",
+    [id, JSON.stringify(record)],
+  );
+}
+
 export class LocalPrStore {
-  #database = null;
+  #db = null;
+  #opening = null;
 
   /** Release the connection owned by short-lived CLI operations. */
-  close() {
-    this.#database?.close();
-    this.#database = null;
+  async close() {
+    const opening = this.#opening;
+    this.#db = null;
+    this.#opening = null;
+    const db = await opening?.catch(() => null);
+    await db?.close();
   }
 
   constructor({
@@ -157,29 +174,45 @@ export class LocalPrStore {
     this.onEvent = onEvent;
   }
 
-  #db() {
-    if (this.#database) return this.#database;
+  async #database() {
+    if (this.#db) return this.#db;
+    // 同じプロセスの中で同時に初めて呼ばれても、 開くのは 1 回にする。
+    this.#opening ??= this.#open();
+    try {
+      this.#db = await this.#opening;
+    } catch (error) {
+      // 開けなかったら次の呼び出しで開き直す (以前の同期版と同じ)。
+      this.#opening = null;
+      throw error;
+    }
+    return this.#db;
+  }
+
+  async #open() {
+    let db = null;
     try {
       // 同じパスに旧 JSON が居る場合は database を作る前に読む必要がある
       // (JSON の上に SQLite は開けない)。 妥当な JSON だけが退避される。
       const displaced = displaceLegacyJson(this.path);
-      const database = openRevisorDatabase(this.path);
-      ensurePrListRevision(database);
-      this.#importLegacy(database, displaced);
-      this.#splitAnatomia(database);
-      this.#splitReviewReports(database);
-      this.#database = database;
+      db = await openRevisorDb(this.path);
+      await ensurePrListRevision(db);
+      await this.#importLegacy(db, displaced);
+      await this.#splitAnatomia(db);
+      await this.#splitReviewReports(db);
+      return db;
     } catch (error) {
+      await db?.close().catch(() => {
+        // 開いた口の後始末。 元の失敗を優先する。
+      });
       throw new RevisorError(`Revisor state is unreadable: ${this.path}`, { cause: error });
     }
-    return this.#database;
   }
 
   /** 旧 JSON state を一度だけ取り込む。 取り込み済みかは database 自身が記憶する。 */
-  #importLegacy(database, displaced) {
+  async #importLegacy(db, displaced) {
     let renameLegacyAside = false;
-    const imported = withImmediateTransaction(database, () => {
-      if (getMeta(database, STATE_IMPORTED_KEY)) return false;
+    const imported = await db.transaction(async (tx) => {
+      if (await getMeta(tx, STATE_IMPORTED_KEY)) return false;
       let legacy = displaced;
       if (!legacy && this.legacyPath !== this.path && existsSync(this.legacyPath)) {
         legacy = JSON.parse(readFileSync(this.legacyPath, "utf8"));
@@ -187,19 +220,11 @@ export class LocalPrStore {
       }
       if (legacy) {
         const state = validateLegacyState(legacy);
-        const saveRepository = database.prepare(
-          "INSERT OR REPLACE INTO repositories (id, record) VALUES (?, ?)");
-        for (const record of state.repositories) {
-          saveRepository.run(record.id, JSON.stringify(record));
-        }
-        const savePullRequest = database.prepare(
-          "INSERT OR REPLACE INTO pull_requests (id, record) VALUES (?, ?)");
-        for (const record of state.pullRequests) {
-          savePullRequest.run(record.id, JSON.stringify(record));
-        }
-        setMeta(database, NEXT_PR_NUMBER_KEY, state.nextPullRequestNumber);
+        for (const record of state.repositories) await saveRepositoryRow(tx, record);
+        for (const record of state.pullRequests) await savePullRequestRow(tx, record.id, record);
+        await setMeta(tx, NEXT_PR_NUMBER_KEY, state.nextPullRequestNumber);
       }
-      setMeta(database, STATE_IMPORTED_KEY, "1");
+      await setMeta(tx, STATE_IMPORTED_KEY, "1");
       return true;
     });
     if (imported && renameLegacyAside) {
@@ -215,78 +240,70 @@ export class LocalPrStore {
    * 本体に入っている解析結果を別テーブルへ一度だけ移す。 移行済みかは読むだけで判定し、
    * 済んだ database を開くたびに書き込みロックを取らない (審査ワーカーは頻繁に開く)。
    */
-  #splitAnatomia(database) {
-    if (!needsAnatomiaSplit(database)) return;
-    withImmediateTransaction(database, () => splitInlineAnatomia(database));
+  async #splitAnatomia(db) {
+    if (!await needsAnatomiaSplit(db)) return;
+    await db.transaction((tx) => splitInlineAnatomia(tx));
   }
 
   /**
    * 本体に入っている審査レポート本文を別テーブルへ一度だけ移す。 判定は読むだけ。
    * 全件を 1 トランザクションにすると書き込みロックを数十秒握るので、 小分けに移す。
    */
-  #splitReviewReports(database) {
-    if (!needsReviewReportSplit(database)) return;
-    splitInlineReviewReports(database, (batch) => withImmediateTransaction(database, batch));
+  async #splitReviewReports(db) {
+    if (!await needsReviewReportSplit(db)) return;
+    await splitInlineReviewReports(db);
   }
 
-  #mutate(run) {
-    const database = this.#db();
-    const result = withImmediateTransaction(database, () => run(database));
-    return result;
+  /** 読んでから書く処理を 1 つの書き込みトランザクションで行う。 run は DB 以外を待たないこと。 */
+  async #mutate(run) {
+    const db = await this.#database();
+    return db.transaction(run);
   }
 
-  #allRepositories(database) {
-    return database.prepare("SELECT record FROM repositories").all()
+  async #allRepositories(db) {
+    return (await db.query("SELECT record FROM repositories"))
       .map((row) => parseRepositoryRecord(row.record));
   }
 
-  #findRepositoryRecord(database, repository) {
+  async #findRepositoryRecord(db, repository) {
     const key = String(repository).toLowerCase();
-    return this.#allRepositories(database)
+    return (await this.#allRepositories(db))
       .find((candidate) => candidate.repository.toLowerCase() === key) ?? null;
-  }
-
-  #saveRepository(database, record) {
-    database
-      .prepare("INSERT OR REPLACE INTO repositories (id, record) VALUES (?, ?)")
-      .run(record.id, JSON.stringify(record));
   }
 
   /**
    * 一覧用の記録。 解析結果 (`anatomia`) と審査レポート本文 (`reviewReport`) は持たず、
    * レポートは版 (`reviewReportVersion`) だけ — 本文は単一 PR の取得で読む。
    */
-  #allPullRequests(database) {
-    return database.prepare("SELECT record FROM pull_requests").all()
+  async #allPullRequests(db) {
+    return (await db.query("SELECT record FROM pull_requests"))
       .map((row) => detachHeavy(parsePullRequestRecord(row.record)).light);
   }
 
-  #loadPullRequest(database, id) {
-    const row = database.prepare("SELECT record FROM pull_requests WHERE id = ?").get(id);
+  async #loadPullRequest(db, id) {
+    const row = await queryOne(db, "SELECT record FROM pull_requests WHERE id = ?", [id]);
     return row ? detachHeavy(parsePullRequestRecord(row.record)) : null;
   }
 
-  #getPullRequestRecord(database, id) {
-    const loaded = this.#loadPullRequest(database, id);
-    return loaded ? attachHeavy(loaded, database, id) : null;
+  async #getPullRequestRecord(db, id) {
+    const loaded = await this.#loadPullRequest(db, id);
+    return loaded ? attachHeavy(loaded, db, id) : null;
   }
 
   /**
    * 記録を保存する。 解析結果は `anatomiaTouched`、 審査レポートは `reviewReportTouched`
    * のときだけ書き直す — 状態遷移やイベント追記のたびに数 MB を書き直さないため。
    */
-  #savePullRequest(database, record, { anatomiaTouched = true, reviewReportTouched = true } = {}) {
+  async #savePullRequest(tx, record, { anatomiaTouched = true, reviewReportTouched = true } = {}) {
     const { light, anatomia, reviewReport } = detachHeavy(record);
-    database
-      .prepare("INSERT OR REPLACE INTO pull_requests (id, record) VALUES (?, ?)")
-      .run(record.id, JSON.stringify(light));
-    if (anatomiaTouched) writeAnatomia(database, record.id, anatomia);
-    if (reviewReportTouched) writeReviewReport(database, record.id, reviewReport);
+    await savePullRequestRow(tx, record.id, light);
+    if (anatomiaTouched) await writeAnatomia(tx, record.id, anatomia);
+    if (reviewReportTouched) await writeReviewReport(tx, record.id, reviewReport);
   }
 
   /** 一覧の `include=reviewReport` 用。 指定した PR の本文だけを読む。 */
-  readReviewReports(ids) {
-    return readReviewReports(this.#db(), ids);
+  async readReviewReports(ids) {
+    return readReviewReports(await this.#database(), ids);
   }
 
   emitPullRequest(type, record) {
@@ -305,10 +322,10 @@ export class LocalPrStore {
     }
   }
 
-  registerRepository(repository) {
-    return this.#mutate((database) => {
+  async registerRepository(repository) {
+    return this.#mutate(async (tx) => {
       const timestamp = this.now();
-      const existing = this.#findRepositoryRecord(database, repository.repository);
+      const existing = await this.#findRepositoryRecord(tx, repository.repository);
       if (existing) {
         const merged = {
           ...existing,
@@ -317,7 +334,7 @@ export class LocalPrStore {
           createdAt: existing.createdAt,
           updatedAt: timestamp,
         };
-        this.#saveRepository(database, merged);
+        await saveRepositoryRow(tx, merged);
         return merged;
       }
       const record = {
@@ -328,75 +345,75 @@ export class LocalPrStore {
         createdAt: timestamp,
         updatedAt: timestamp,
       };
-      this.#saveRepository(database, record);
+      await saveRepositoryRow(tx, record);
       return record;
     });
   }
 
   // 公開ワークフローだけを差し替える。 再登録 (`repo register`) を通すと test_cases
   // など登録本文の全項目を書き直す必要があり、 属性 1 つの変更には重すぎる。
-  updateRepositoryWorkflow(repository, workflow) {
-    return this.#mutate((database) => {
-      const existing = this.#findRepositoryRecord(database, repository);
+  async updateRepositoryWorkflow(repository, workflow) {
+    return this.#mutate(async (tx) => {
+      const existing = await this.#findRepositoryRecord(tx, repository);
       if (!existing) return null;
       existing.workflow = workflow;
       existing.updatedAt = this.now();
-      this.#saveRepository(database, existing);
+      await saveRepositoryRow(tx, existing);
       return existing;
     });
   }
 
-  updateRepositoryNotify(repository, notify) {
-    return this.#mutate((database) => {
-      const existing = this.#findRepositoryRecord(database, repository);
+  async updateRepositoryNotify(repository, notify) {
+    return this.#mutate(async (tx) => {
+      const existing = await this.#findRepositoryRecord(tx, repository);
       if (!existing) return null;
       existing.notify = notify;
       existing.updatedAt = this.now();
-      this.#saveRepository(database, existing);
+      await saveRepositoryRow(tx, existing);
       return existing;
     });
   }
 
-  getRepository(repository) {
-    return this.#findRepositoryRecord(this.#db(), repository);
+  async getRepository(repository) {
+    return this.#findRepositoryRecord(await this.#database(), repository);
   }
 
-  findRepositoryByPath(rootPath) {
+  async findRepositoryByPath(rootPath) {
     const normalized = String(rootPath).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    return this.#allRepositories(this.#db()).find((candidate) =>
+    return (await this.#allRepositories(await this.#database())).find((candidate) =>
       candidate.rootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
         === normalized) ?? null;
   }
 
-  listRepositories() {
-    return this.#allRepositories(this.#db())
+  async listRepositories() {
+    return (await this.#allRepositories(await this.#database()))
       .sort((left, right) => left.repository.localeCompare(right.repository));
   }
 
-  createPullRequest(pullRequest) {
-    return this.#persistPullRequest(pullRequest, { deduplicate: false }).pullRequest;
+  async createPullRequest(pullRequest) {
+    return (await this.#persistPullRequest(pullRequest, { deduplicate: false })).pullRequest;
   }
 
   /** @implements SPEC-DAEMONLESS-PROCESS-LOCKS */
-  createPullRequestIfAbsent(pullRequest) {
+  async createPullRequestIfAbsent(pullRequest) {
     return this.#persistPullRequest(pullRequest, { deduplicate: true });
   }
 
   /** @implements SPEC-DAEMONLESS-PROCESS-LOCKS */
-  #persistPullRequest(pullRequest, { deduplicate }) {
-    const outcome = this.#mutate((database) => {
+  async #persistPullRequest(pullRequest, { deduplicate }) {
+    const outcome = await this.#mutate(async (tx) => {
       if (deduplicate) {
-        const existing = this.#allPullRequests(database).find((candidate) =>
+        const existing = (await this.#allPullRequests(tx)).find((candidate) =>
           candidate.status === "open"
           && candidate.repository.toLowerCase() === pullRequest.repository.toLowerCase()
           && candidate.headSha.toLowerCase() === pullRequest.headSha.toLowerCase());
         if (existing) {
           // 相乗り先は再投入に使われるので、 引き継ぐ段階の成果まで揃えて返す。
-          return { pullRequest: this.#getPullRequestRecord(database, existing.id), created: false };
+          return { pullRequest: await this.#getPullRequestRecord(tx, existing.id), created: false };
         }
       }
       const timestamp = this.now();
-      const number = takeCounter(database, NEXT_PR_NUMBER_KEY);
+      const number = await takeCounter(tx, NEXT_PR_NUMBER_KEY);
       const record = {
         id: this.createId(),
         number,
@@ -416,53 +433,53 @@ export class LocalPrStore {
         createdAt: timestamp,
         updatedAt: timestamp,
       };
-      this.#savePullRequest(database, record);
+      await this.#savePullRequest(tx, record);
       return { pullRequest: record, created: true };
     });
     if (outcome.created) this.emitPullRequest("pull_request.created", outcome.pullRequest);
     return outcome;
   }
 
-  getPullRequest(id) {
-    return this.#getPullRequestRecord(this.#db(), id);
+  async getPullRequest(id) {
+    return this.#getPullRequestRecord(await this.#database(), id);
   }
 
   /** 1 件の解析結果だけ。 一覧の記録から提案を導くときに使う。 無ければ null。 */
-  getPullRequestAnatomia(id) {
-    const database = this.#db();
-    const loaded = this.#loadPullRequest(database, id);
+  async getPullRequestAnatomia(id) {
+    const db = await this.#database();
+    const loaded = await this.#loadPullRequest(db, id);
     if (!loaded) return null;
-    return (loaded.inline ? loaded.anatomia : readAnatomia(database, id)) ?? null;
+    return (loaded.inline ? loaded.anatomia : await readAnatomia(db, id)) ?? null;
   }
 
   /**
    * 同じリポジトリ・同じ head で既にマージ済みの PR。応答の届かなかった提出の再送が、
    * 先の PR のマージ後に届いても新しい PR を作らないために使う。
    */
-  findMergedPullRequestByHead(repository, headSha) {
-    const database = this.#db();
-    const found = this.#allPullRequests(database).find((candidate) =>
+  async findMergedPullRequestByHead(repository, headSha) {
+    const db = await this.#database();
+    const found = (await this.#allPullRequests(db)).find((candidate) =>
       candidate.status === "merged"
       && candidate.repository.toLowerCase() === repository.toLowerCase()
       && candidate.headSha.toLowerCase() === headSha.toLowerCase());
-    return found ? this.#getPullRequestRecord(database, found.id) : null;
+    return found ? this.#getPullRequestRecord(db, found.id) : null;
   }
 
-  findExactPullRequest(repository, headSha) {
-    const database = this.#db();
-    const found = this.#allPullRequests(database).find((candidate) =>
+  async findExactPullRequest(repository, headSha) {
+    const db = await this.#database();
+    const found = (await this.#allPullRequests(db)).find((candidate) =>
       candidate.status === "open"
       && candidate.repository.toLowerCase() === repository.toLowerCase()
       && candidate.headSha.toLowerCase() === headSha.toLowerCase());
-    return found ? this.#getPullRequestRecord(database, found.id) : null;
+    return found ? this.#getPullRequestRecord(db, found.id) : null;
   }
 
   /**
    * 一覧。 記録は解析結果 (`anatomia`) を持たない。 解析結果が要る処理は
    * {@link getPullRequest} で 1 件ずつ読むこと。
    */
-  listPullRequests() {
-    return this.#allPullRequests(this.#db())
+  async listPullRequests() {
+    return (await this.#allPullRequests(await this.#database()))
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
@@ -470,29 +487,37 @@ export class LocalPrStore {
    * 一覧に関係する永続状態の版。trigger が自/他接続の commit と同時に進める。
    * 同じ database の jobs だけが変わっても、PR 一覧は再構築しない。
    */
-  listVersion() {
-    return readPrListRevision(this.#db());
+  async listVersion() {
+    return readPrListRevision(await this.#database());
   }
 
-  updatePullRequest(id, patch) {
+  async updatePullRequest(id, patch) {
     return this.updatePullRequestWith(id, () => patch);
   }
 
-  /** @implements SPEC-DAEMONLESS-PROCESS-LOCKS */
-  updatePullRequestWith(id, createPatch) {
-    const outcome = this.#mutate((database) => {
-      const loaded = this.#loadPullRequest(database, id);
+  /**
+   * `createPatch` はトランザクションの中で呼ぶ同期の関数。 DB 以外を待たせないため、
+   * Promise を返したら書かずに失敗させる。
+   *
+   * @implements SPEC-DAEMONLESS-PROCESS-LOCKS
+   */
+  async updatePullRequestWith(id, createPatch) {
+    const outcome = await this.#mutate(async (tx) => {
+      const loaded = await this.#loadPullRequest(tx, id);
       if (!loaded) throw new RevisorError(`Local PR '${id}' was not found.`);
-      const record = attachHeavy(loaded, database, id);
+      const record = await attachHeavy(loaded, tx, id);
       // patch 関数へはコピーを渡す。 返り値だけが反映され、引数への直接変更は捨てられる
       // — という契約を JSON ファイル時代から変えない。
       const patch = createPatch(structuredClone(record));
+      if (typeof patch?.then === "function") {
+        throw new TypeError("A pull request patch must be computed synchronously inside the transaction.");
+      }
       if (!patch || Object.keys(patch).length === 0) {
         return { pullRequest: record, updated: false };
       }
       const merged = { ...record, ...patch, id: record.id, updatedAt: this.now() };
       // 本体に残っていた解析結果・レポート本文は、 この書き込みで別テーブルへ移す。
-      this.#savePullRequest(database, merged, {
+      await this.#savePullRequest(tx, merged, {
         anatomiaTouched: loaded.inline || Object.hasOwn(patch, "anatomia"),
         reviewReportTouched: loaded.reportInline || Object.hasOwn(patch, "reviewReport"),
       });
@@ -502,11 +527,11 @@ export class LocalPrStore {
     return outcome.pullRequest;
   }
 
-  appendPullRequestEvent(id, event) {
-    const updated = this.#mutate((database) => {
-      const loaded = this.#loadPullRequest(database, id);
+  async appendPullRequestEvent(id, event) {
+    const updated = await this.#mutate(async (tx) => {
+      const loaded = await this.#loadPullRequest(tx, id);
       if (!loaded) throw new RevisorError(`Local PR '${id}' was not found.`);
-      const record = attachHeavy(loaded, database, id);
+      const record = await attachHeavy(loaded, tx, id);
       const lifecycleEvents = Array.isArray(record.lifecycleEvents)
         ? record.lifecycleEvents
         : [];
@@ -518,7 +543,7 @@ export class LocalPrStore {
       });
       record.lifecycleEvents = lifecycleEvents.slice(-MAX_PULL_REQUEST_EVENTS);
       record.updatedAt = this.now();
-      this.#savePullRequest(database, record, {
+      await this.#savePullRequest(tx, record, {
         anatomiaTouched: loaded.inline,
         reviewReportTouched: loaded.reportInline,
       });
@@ -528,24 +553,24 @@ export class LocalPrStore {
     return updated;
   }
 
-  updatePushGuard(repository, pushGuard) {
-    return this.#mutate((database) => {
-      const record = this.#findRepositoryRecord(database, repository);
+  async updatePushGuard(repository, pushGuard) {
+    return this.#mutate(async (tx) => {
+      const record = await this.#findRepositoryRecord(tx, repository);
       if (!record) throw new RevisorError(`Repository '${repository}' is not registered.`);
       record.pushGuard = pushGuard;
       record.updatedAt = this.now();
-      this.#saveRepository(database, record);
+      await saveRepositoryRow(tx, record);
       return record;
     });
   }
 
-  testWorkflowProducts() {
-    const database = this.#db();
+  async testWorkflowProducts() {
+    const db = await this.#database();
     // リポジトリと PR は別テーブルになったので、同じスナップショットで読む。
-    const { repositories, pullRequests } = withReadTransaction(database, () => ({
-      repositories: this.#allRepositories(database),
-      pullRequests: this.#allPullRequests(database),
-    }));
+    const { repositories, pullRequests } = await db.transaction(async (tx) => ({
+      repositories: await this.#allRepositories(tx),
+      pullRequests: await this.#allPullRequests(tx),
+    }), { mode: "read" });
     return repositories.flatMap((repository) => {
       const latest = pullRequests
         .filter((pullRequest) =>

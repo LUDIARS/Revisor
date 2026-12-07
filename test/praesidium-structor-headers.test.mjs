@@ -63,8 +63,8 @@ async function setup(t) {
   const concordia = await startConcordia(t);
   const registration = { repository: "LUDIARS/Lorica", rootPath: checkout, baseRef: "main" };
   const registry = new LocalPrStore({ path: statePath });
-  try { registry.registerRepository(registration); }
-  finally { registry.close(); }
+  try { await registry.registerRepository(registration); }
+  finally { await registry.close(); }
   const gitRuntime = resolveManagedGitRoot();
   return { concordia, root, checkout, headers, commit, pending, registration, statePath, now: () => 123,
     env: { ...process.env, LOCALAPPDATA: localAppData, REVISOR_CONFIG_PATH: join(temp, "revisor.config.json"),

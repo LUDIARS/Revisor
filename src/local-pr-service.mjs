@@ -9,7 +9,7 @@ import { effectiveMergeRisk } from "./merge-risk.mjs";
 import { autoMergeDecision, autoMergeRecord } from "./auto-merge.mjs";
 import { readSettings } from "./config.mjs";
 import { MergeConflictError, StaleReviewError } from "./errors.mjs";
-import { withFileLock, withFileLockSync } from "./file-lock.mjs";
+import { withFileLock } from "./file-lock.mjs";
 import { serviceLog } from "./service-log.mjs";
 import { installPushGuard, pushGuardNeedsInstall } from "./push-guard.mjs";
 import { repositoryNotify } from "./local-contracts.mjs";
@@ -230,28 +230,28 @@ export class LocalPrService {
   }
 
   async updateRepositoryNotify(repository, notify) {
-    const existing = this.store.getRepository(repository);
+    const existing = await this.store.getRepository(repository);
     if (!existing) return null;
     return this.store.updateRepositoryNotify(repository, repositoryNotify(notify));
   }
 
-  listRepositories() {
+  async listRepositories() {
     return this.#refactoringProposals.project(
-      this.store.listRepositories(),
-      this.#storedPullRequests(),
+      await this.store.listRepositories(),
+      await this.#storedPullRequests(),
     );
   }
 
   // Returned records are shared with later calls. Callers must not mutate them.
-  #storedPullRequests() {
+  async #storedPullRequests() {
     return this.#storedListCache.read({
-      version: this.store.listVersion?.() ?? null,
+      version: await this.store.listVersion?.() ?? null,
       settingsKey: null,
       build: () => this.store.listPullRequests(),
     });
   }
 
-  getRepository(repository) {
+  async getRepository(repository) {
     return this.store.getRepository(repository);
   }
 
@@ -279,11 +279,11 @@ export class LocalPrService {
     };
     let reused;
     if (typeof this.store.updatePullRequestWith === "function") {
-      reused = this.store.updatePullRequestWith(existing.id, submissionPatch);
+      reused = await this.store.updatePullRequestWith(existing.id, submissionPatch);
     } else {
       const patch = submissionPatch(existing);
       reused = patch && Object.keys(patch).length > 0
-        ? this.store.updatePullRequest(existing.id, patch)
+        ? await this.store.updatePullRequest(existing.id, patch)
         : existing;
     }
     // state 作成後・jobId 記録前に提出プロセスが落ちても、再投稿で queue を補修する。
@@ -303,7 +303,7 @@ export class LocalPrService {
 
   async submitPullRequest(submission) {
     if (submission.reviewLane === REVIEW_LANES.FAST) this.#assertFastLaneAvailable();
-    const repository = this.store.getRepository(submission.repository);
+    const repository = await this.store.getRepository(submission.repository);
     if (!repository) {
       throw new Error(`Repository '${submission.repository}' is not registered.`);
     }
@@ -319,7 +319,7 @@ export class LocalPrService {
       baseRef,
     );
     await assertLocalVersionUnchanged(repository.rootPath, refs.baseSha, refs.headSha);
-    const existing = this.store.findExactPullRequest(
+    const existing = await this.store.findExactPullRequest(
       repository.repository,
       refs.headSha,
     );
@@ -327,7 +327,7 @@ export class LocalPrService {
     // 応答の届かなかった提出の再送が、先の PR のマージ後に届くことがある。同じ head は
     // もう取り込まれているので、新しい PR を作らず (審査も走らせず) マージ済みの PR を返す。
     const merged = typeof this.store.findMergedPullRequestByHead === "function"
-      ? this.store.findMergedPullRequestByHead(repository.repository, refs.headSha)
+      ? await this.store.findMergedPullRequestByHead(repository.repository, refs.headSha)
       : null;
     if (merged) return merged;
     const candidate = {
@@ -348,8 +348,8 @@ export class LocalPrService {
       reviewLane: normalizeReviewLane(submission.reviewLane),
     };
     const creation = typeof this.store.createPullRequestIfAbsent === "function"
-      ? this.store.createPullRequestIfAbsent(candidate)
-      : { pullRequest: this.store.createPullRequest(candidate), created: true };
+      ? await this.store.createPullRequestIfAbsent(candidate)
+      : { pullRequest: await this.store.createPullRequest(candidate), created: true };
     if (!creation.created) {
       return this.#reuseSubmittedPullRequest(creation.pullRequest, submission, repository);
     }
@@ -402,7 +402,7 @@ export class LocalPrService {
    * @implements SPEC-MANUAL-STALLED-REVIEW-RECOVERY
    */
   async retryPullRequest(id, { fastLane = false, force = false, noticeSessionId = null } = {}) {
-    const pullRequest = this.store.getPullRequest(id);
+    const pullRequest = await this.store.getPullRequest(id);
     if (!pullRequest) throw new Error(`Local PR '${id}' was not found.`);
     if (pullRequest.status !== "open") {
       throw new Error("Only an open local PR can be reviewed again.");
@@ -421,7 +421,7 @@ export class LocalPrService {
 
   /** @implements SPEC-REVIEW-FAST-LANE-AUTHORITY */
   async promotePullRequest(id, { sessionId = null } = {}) {
-    const pullRequest = this.store.getPullRequest(id);
+    const pullRequest = await this.store.getPullRequest(id);
     if (!pullRequest) throw new Error(`Local PR '${id}' was not found.`);
     if (pullRequest.status !== "open" || pullRequest.checkStatus !== "queued") {
       throw new Error("Only a queued open local PR can be moved to the fast lane.");
@@ -459,13 +459,13 @@ export class LocalPrService {
     if (!closeReason) {
       throw new Error("Closing a local PR requires a reason (it is what makes the withdrawal reviewable).");
     }
-    // 同一プロセスの async merge が lock を持っているとき同期 wait すると、merge の
-    // 継続自体を event loop ごと止める。既存の in-memory guard で即座に拒否する。
+    // 同一プロセスの async merge が lock を持っているとき、 その PR の取り下げを
+    // merge の終わりまで待たせない。既存の in-memory guard で即座に拒否する。
     if (this.#merging.has(id)) {
       throw new Error("A local PR being merged cannot be closed; wait for the merge to finish.");
     }
-    const close = () => {
-      const pullRequest = this.store.getPullRequest(id);
+    const close = async () => {
+      const pullRequest = await this.store.getPullRequest(id);
       if (!pullRequest) throw new Error(`Local PR '${id}' was not found.`);
       if (pullRequest.status !== "open") {
         throw new Error(`Only an open local PR can be closed (it is '${pullRequest.status}').`);
@@ -480,8 +480,8 @@ export class LocalPrService {
       });
     };
     const closed = this.lifecycleLockPath
-      ? withFileLockSync(this.lifecycleLockPath, close, { label: "close-pull-request" })
-      : close();
+      ? await withFileLock(this.lifecycleLockPath, close, { label: "close-pull-request" })
+      : await close();
     await this.#announceLifecycle("closed", closed);
     return closed;
   }
@@ -499,16 +499,20 @@ export class LocalPrService {
    * 人間が retry / 取り下げを判断できる状態にする。
    */
   async recoverInterruptedReviews() {
-    const interrupted = this.store.listPullRequests().filter((pullRequest) =>
-      pullRequest.status === "open"
-      && (pullRequest.checkStatus === "running" || pullRequest.checkStatus === "queued")
-      && !this.#hasActiveReviewJob(pullRequest.id, { unknownIsActive: false }));
+    const interrupted = [];
+    for (const pullRequest of await this.store.listPullRequests()) {
+      if (
+        pullRequest.status === "open"
+        && (pullRequest.checkStatus === "running" || pullRequest.checkStatus === "queued")
+        && !await this.#hasActiveReviewJob(pullRequest.id, { unknownIsActive: false })
+      ) interrupted.push(pullRequest);
+    }
 
     const recovered = [];
     const failed = [];
     for (const candidate of interrupted) {
       // 一覧の記録は解析結果を持たない。 再投入は引き継ぐ段階の成果を読むので全体を読む。
-      const pullRequest = this.store.getPullRequest(candidate.id) ?? candidate;
+      const pullRequest = await this.store.getPullRequest(candidate.id) ?? candidate;
       try {
         // 復旧失敗の通知はここが唯一の担当。 #enqueue に送らせると、直後に上書き
         // する enqueue 側の理由で 1 通出てから復旧理由でもう 1 通出てしまう。
@@ -522,7 +526,7 @@ export class LocalPrService {
         const reason = error instanceof Error ? error.message : String(error);
         // #requeue が enqueue 前に落ちた場合 (repo 未登録 / ブランチ消失) は
         // まだ `running` のままなので、ここで必ず終端状態へ落とす。
-        const record = this.store.updatePullRequest(pullRequest.id, {
+        const record = await this.store.updatePullRequest(pullRequest.id, {
           checkStatus: "failed",
           error: `Revisor restarted while this review was in flight and it could not be resumed: ${reason}`,
         });
@@ -567,13 +571,13 @@ export class LocalPrService {
    * ヘッドが動いた再審査は正当な作業 (autofix コミット等) なので数え直す。
    * 数えるのは「同じヘッドのまま stale が返り続ける」場合だけ。
    */
-  #admitStaleRequeue(id, headSha) {
+  async #admitStaleRequeue(id, headSha) {
     const key = headSha ? String(headSha).toLowerCase() : "unknown";
-    const record = this.store.getPullRequest(id);
+    const record = await this.store.getPullRequest(id);
     const previous = record?.staleReviewRequeue ?? null;
     const count = previous && previous.headSha === key ? previous.count : 0;
     if (count >= STALE_REQUEUE_LIMIT) return false;
-    this.store.updatePullRequest(id, {
+    await this.store.updatePullRequest(id, {
       staleReviewRequeue: { headSha: key, count: count + 1 },
     });
     return true;
@@ -587,7 +591,7 @@ export class LocalPrService {
     reviewLane = normalizeReviewLane(pullRequest.reviewLane),
     reason = forceFullReview ? REVIEW_RESTART_REASONS.RISK_REASSESSMENT : REVIEW_RESTART_REASONS.STALE_CONTENT,
   } = {}) {
-    const repository = this.store.getRepository(pullRequest.repository);
+    const repository = await this.store.getRepository(pullRequest.repository);
     if (!repository) {
       throw new Error(`Repository '${pullRequest.repository}' is not registered.`);
     }
@@ -602,7 +606,7 @@ export class LocalPrService {
       !allowActiveSameHead
       && active
       && refs.headSha === pullRequest.headSha
-      && this.#hasActiveReviewJob(pullRequest.id)
+      && await this.#hasActiveReviewJob(pullRequest.id)
     ) {
       throw new Error(
         "A local PR under review cannot be re-queued at the same head; wait for it to finish.",
@@ -633,7 +637,7 @@ export class LocalPrService {
     const reusedStages = scope.reusedStages ?? [];
     const requeued = await this.#enqueue(
       repository,
-      this.store.updatePullRequest(pullRequest.id, {
+      await this.store.updatePullRequest(pullRequest.id, {
         ...pendingReviewProjection(),
         ...(noticeSessionId ? { noticeSessionId } : {}),
         // 引き継ぐ段階の通過と成果だけは捨てずに残す。 これが無いと、次に落ちた
@@ -661,7 +665,7 @@ export class LocalPrService {
     );
     // Queue admission can fail after the PR projection is prepared. Announce
     // reuse only once a worker can actually consume the retained evidence.
-    this.#announceStageReuse(pullRequest, reusedStages, scope);
+    await this.#announceStageReuse(pullRequest, reusedStages, scope);
     await this.#announceReviewRestart(requeued, reason);
     return requeued;
   }
@@ -690,7 +694,7 @@ export class LocalPrService {
    * 黙って飛ばすと、通っていない段階が通ったように見える事故になる。 何を、どの
    * ヘッドの通過として引き継いだのかを、再投入の時点で読める場所に書く。
    */
-  #announceStageReuse(pullRequest, reusedStages, scope) {
+  async #announceStageReuse(pullRequest, reusedStages, scope) {
     if (reusedStages.length === 0) return;
     if (typeof this.store.appendPullRequestEvent !== "function") return;
     const matchedBy = {
@@ -698,7 +702,7 @@ export class LocalPrService {
       merge_conflict_resolution: "マージ衝突解消後の引き継ぎ",
       head_sha: "head SHA 一致",
     }[scope.reusedReview?.matchedBy] ?? "記録済み段階";
-    this.store.appendPullRequestEvent(pullRequest.id, {
+    await this.store.appendPullRequestEvent(pullRequest.id, {
       event: "review_stage_reuse",
       message: `通過済みの審査段階を引き継ぎます (${reusedStages.join(", ")}): ${matchedBy}。`
         + ` 再実行: ${scope.verificationTargets.join(", ") || "なし"}`,
@@ -721,7 +725,7 @@ export class LocalPrService {
       + " Revisor abandoned the stalled job.";
     // Revoke ownership before touching the durable job. A worker that wakes up
     // during this operation must not project its late result or trigger auto-merge.
-    this.store.updatePullRequest(pullRequest.id, {
+    await this.store.updatePullRequest(pullRequest.id, {
       jobId: null,
       checkStatus: "failed",
       error: reason,
@@ -742,11 +746,11 @@ export class LocalPrService {
     return this.jobs.abandonForLocalPr(pullRequest.id, reason);
   }
 
-  #hasActiveReviewJob(pullRequestId, { unknownIsActive = true } = {}) {
+  async #hasActiveReviewJob(pullRequestId, { unknownIsActive = true } = {}) {
     // 永続ジョブが無い queued / running は、ワーカー死亡後の古い PR 状態でしかない。
     // jobs が渡されない旧来の queue 実装では安全側に倒して従来の再投入拒否を維持する。
     if (!this.jobs || typeof this.jobs.list !== "function") return unknownIsActive;
-    return this.jobs.list().some((job) =>
+    return (await this.jobs.list()).some((job) =>
       (job.localPrId ?? job.request?.localPrId) === pullRequestId
       && (job.status === "queued" || job.status === "running"));
   }
@@ -777,7 +781,7 @@ export class LocalPrService {
         options,
       );
     } catch (error) {
-      const failed = this.store.updatePullRequest(pullRequest.id, {
+      const failed = await this.store.updatePullRequest(pullRequest.id, {
         checkStatus: "failed",
         error: error instanceof Error ? error.message : String(error),
       });
@@ -845,7 +849,7 @@ export class LocalPrService {
   }
   async #announceLifecycle(event, pullRequest) {
     if (typeof this.store.appendPullRequestEvent === "function") {
-      this.store.appendPullRequestEvent(pullRequest.id, {
+      await this.store.appendPullRequestEvent(pullRequest.id, {
         event,
         message: pullRequestLifecycleMessage(event, pullRequest),
         tone: pullRequestLifecycleTone(event),
@@ -859,17 +863,17 @@ export class LocalPrService {
     }
   }
 
-  getPullRequest(id) {
-    const pullRequest = this.store.getPullRequest(id);
+  async getPullRequest(id) {
+    const pullRequest = await this.store.getPullRequest(id);
     return pullRequest ? decidePullRequest(pullRequest, this.loadSettings()) : null;
   }
 
-  getRepository(repository) {
+  async getRepository(repository) {
     return this.store.getRepository(repository);
   }
 
-  recordExternalVerification(id, verification) {
-    const pullRequest = this.store.getPullRequest(id);
+  async recordExternalVerification(id, verification) {
+    const pullRequest = await this.store.getPullRequest(id);
     if (!pullRequest) {
       const error = new Error("Local PR was not found.");
       error.status = 404;
@@ -901,31 +905,31 @@ export class LocalPrService {
     // Status and head are checked inside the write transaction, not against the
     // record read above: a daemon-less retry or close can move either from
     // another process between the lookup and the write.
-    const recorded = this.store.updatePullRequestWith(id, record);
+    const recorded = await this.store.updatePullRequestWith(id, record);
     return decidePullRequest(recorded, this.loadSettings());
   }
 
   // Board order is derived from current mergeability and creation time. Keeping
   // it at read time makes a just-approved PR move immediately without rewriting
   // stored records.
-  listPullRequests() {
+  async listPullRequests() {
     const settings = this.loadSettings();
     // Read the version before records so a concurrent write cannot pair a fresh token with old data.
-    const version = this.store.listVersion?.() ?? null;
+    const version = await this.store.listVersion?.() ?? null;
     return this.#listCache.read({
       version,
       settingsKey: decisionSettingsKey(settings),
-      build: () => decidePullRequests(this.store.listPullRequests(), settings),
+      build: async () => decidePullRequests(await this.store.listPullRequests(), settings),
     });
   }
 
-  testWorkflowProducts() {
+  async testWorkflowProducts() {
     return this.store.testWorkflowProducts();
   }
 
   /** 一覧の `include=reviewReport` 用。 一覧の記録は本文を持たないので別に読む。 */
-  readReviewReports(ids) {
-    return this.store.readReviewReports?.(ids) ?? new Map();
+  async readReviewReports(ids) {
+    return await this.store.readReviewReports?.(ids) ?? new Map();
   }
 
   // squash マージは base ref を前進させる。定期スイープ・レビュー完了時の自動マージ・
@@ -955,14 +959,14 @@ export class LocalPrService {
 
   /** @implements SPEC-MANUAL-STALLED-REVIEW-RECOVERY */
   async #mergeOnce(id, humanApproved, bypass = null, deferPush = false) {
-    const pullRequest = this.store.getPullRequest(id);
+    const pullRequest = await this.store.getPullRequest(id);
     if (!pullRequest) throw new Error(`Local PR '${id}' was not found.`);
     // 終局済み (merged / closed) を再びマージしない。 closed を通すと、 取り下げた
     // 変更が board に出ないまま main へ入る。
     if (pullRequest.status !== "open") {
       throw new Error(`Only an open local PR can be merged (it is '${pullRequest.status}').`);
     }
-    const repository = this.store.getRepository(pullRequest.repository);
+    const repository = await this.store.getRepository(pullRequest.repository);
     if (!repository) {
       throw new Error(`Repository '${pullRequest.repository}' is not registered.`);
     }
@@ -1005,7 +1009,7 @@ export class LocalPrService {
       // `publishedAt` 付きで残すと、 後送 (`revisor publish-pending`) の対象が
       // 記録から辿れなくなる。
       const deferred = isDeferredPublication(publication);
-      const merged = this.store.updatePullRequest(id, {
+      const merged = await this.store.updatePullRequest(id, {
         status: "merged",
         checkStatus: "test_ok",
         // A bypass merge can terminate the PR while its review worker is still
@@ -1108,7 +1112,7 @@ export class LocalPrService {
         const reviewCompleted = completedStagesForHead(pullRequest, {
           headSha: reviewedHeadSha,
         }).has("review");
-        this.store.updatePullRequest(id, {
+        await this.store.updatePullRequest(id, {
           checkStatus: "action_required",
           reasons: [error.message],
           // 審査は通っている。 衝突解消で head が変わっても次の審査はモデルレビューを
@@ -1135,8 +1139,8 @@ export class LocalPrService {
         // policy: they may still throw the older, message-only error shape.
         // `pullRequest` is the record admitted to this merge attempt, so it is
         // the safe fallback rather than sharing a global "unknown" counter.
-        if (!this.#admitStaleRequeue(id, error.headSha ?? pullRequest.headSha)) {
-          const held = this.store.updatePullRequest(id, {
+        if (!await this.#admitStaleRequeue(id, error.headSha ?? pullRequest.headSha)) {
+          const held = await this.store.updatePullRequest(id, {
             checkStatus: "action_required",
             reasons: [
               `${error.message} 同じヘッドで再審査を ${STALE_REQUEUE_LIMIT} 回試しても解消しないため、`
@@ -1152,7 +1156,7 @@ export class LocalPrService {
       // A publication failure carries Git and GitHub API text straight onto the
       // decision board and into notifications, so it obeys the same boundary as
       // any other stored free-form output: locations survive, secrets do not.
-      this.store.updatePullRequest(id, {
+      await this.store.updatePullRequest(id, {
         mergeError: mergeFailureMessage(error),
       });
       throw error;
@@ -1171,14 +1175,14 @@ export class LocalPrService {
     try {
       const settings = this.loadSettings();
       if (!settings.autoMergeEnabled) return summary;
-      const candidates = this.store.listPullRequests().filter((pullRequest) =>
+      const candidates = (await this.store.listPullRequests()).filter((pullRequest) =>
         pullRequest.status === "open"
         && pullRequest.checkStatus === "test_ok");
       for (const candidate of candidates) {
         // 1 件マージするたびに base は進み、レビュー完了や手動マージも並行して状態を
         // 動かす。 候補一覧は周回の開始時点のスナップショットなので、判定は必ず最新の
         // 記録で取り直す (でないと既にマージ済みの PR を再度マージしにいく)。
-        const pullRequest = this.store.getPullRequest(candidate.id);
+        const pullRequest = await this.store.getPullRequest(candidate.id);
         if (
           !pullRequest
           || pullRequest.status !== "open"
@@ -1186,7 +1190,7 @@ export class LocalPrService {
         ) continue;
         if (await handleRiskReassessment({ store: this.store, id: pullRequest.id, enabled: true,
           requeue: (pr) => this.#requeue(pr, { forceFullReview: true }), notify: this.notifyRisk })) continue;
-        const decision = autoMergeDecision(this.store.getPullRequest(pullRequest.id), settings);
+        const decision = autoMergeDecision(await this.store.getPullRequest(pullRequest.id), settings);
         if (!decision.merge) {
           // 見送りは記録に残さない方針だったが、 「Test OK なのに何周しても
           // マージされない」 を説明できるのは、 この理由だけである。 状態は
@@ -1202,7 +1206,7 @@ export class LocalPrService {
         summary.attempted += 1;
         try {
           await this.mergePullRequest(pullRequest.id, { humanApproved: false });
-          this.store.updatePullRequest(pullRequest.id, {
+          await this.store.updatePullRequest(pullRequest.id, {
             autoMerge: autoMergeRecord({ merged: true, reason: decision.reason }),
           });
           summary.merged += 1;
@@ -1211,7 +1215,7 @@ export class LocalPrService {
           // mergePullRequest 側で action_required / 再審査へ落ちた PR はその状態が
           // 既に理由を語っている。 それ以外の失敗だけ autoMerge 記録に残す。
           if (!(error instanceof MergeConflictError) && !(error instanceof StaleReviewError)) {
-            this.store.updatePullRequest(pullRequest.id, {
+            await this.store.updatePullRequest(pullRequest.id, {
               autoMerge: autoMergeRecord({
                 merged: false,
                 reason: `自動マージに失敗しました: ${
@@ -1232,14 +1236,14 @@ export class LocalPrService {
   // refusal, so the dashboard can say why a PR the human expected to disappear is
   // still waiting.
   async autoMergeIfEligible(id) {
-    const pullRequest = this.store.getPullRequest(id);
+    const pullRequest = await this.store.getPullRequest(id);
     if (!pullRequest) return null;
     const settings = this.loadSettings();
     if (await handleRiskReassessment({ store: this.store, id, enabled: settings.autoMergeEnabled,
       requeue: (pr) => this.#requeue(pr, { forceFullReview: true }), notify: this.notifyRisk })) {
       return this.store.getPullRequest(id);
     }
-    const decision = autoMergeDecision(this.store.getPullRequest(id), settings);
+    const decision = autoMergeDecision(await this.store.getPullRequest(id), settings);
     if (!decision.merge) {
       if (!settings.autoMergeEnabled) return pullRequest;
       return this.store.updatePullRequest(id, {

@@ -86,7 +86,7 @@ test("the previous review is held by reference, not inside the job request", asy
     // ワーカーが受け取る job と、 1 件の取得には中身が戻る。
     const claimed = await fixture.store.claimNext();
     assert.deepEqual(claimed.request.previousReview, previous);
-    assert.deepEqual(fixture.store.get(job.id).request.previousReview, previous);
+    assert.deepEqual((await fixture.store.get(job.id)).request.previousReview, previous);
     // 確保で保存し直しても、 中身は request に戻らない。
     assert.equal(Object.hasOwn(rawRecord(fixture.store.path, job.id).request, "previousReview"), false);
   } finally {
@@ -135,7 +135,7 @@ for (const status of ["completed", "failed"]) {
         summarized: true,
       });
       assert.deepEqual(previousReviewRows(fixture.store.path), []);
-      assert.equal(fixture.store.get(job.id).request.previousReview, null);
+      assert.equal((await fixture.store.get(job.id)).request.previousReview, null);
     } finally {
       removeFixture(fixture.directory);
     }
@@ -171,7 +171,7 @@ test("queue state and claiming read the columns, never the record", async () => 
     withRawDatabase(fixture.store.path, (database) => {
       database.prepare("UPDATE jobs SET record = 'not json' WHERE id = ?").run(settled.job.id);
     });
-    const state = fixture.store.state();
+    const state = await fixture.store.state();
     assert.equal(state.queued, 2);
     assert.equal(state.lanes.fast, 1);
     assert.equal(state.lanes.standard, 1);
@@ -192,7 +192,7 @@ test("queue state and claiming read the columns, never the record", async () => 
 test("the queue columns are indexed for the claim order and lookups", async () => {
   const fixture = storeFixture();
   try {
-    fixture.store.state();
+    await fixture.store.state();
     const { columns, indexes, plan } = withRawDatabase(fixture.store.path, (database) => ({
       columns: database.prepare("PRAGMA table_info(jobs)").all().map((column) => column.name),
       indexes: database.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'jobs'")
@@ -218,7 +218,7 @@ test("the queue columns are indexed for the claim order and lookups", async () =
 test("a row written by an older process without columns is picked up", async () => {
   const fixture = storeFixture();
   try {
-    fixture.store.state();
+    await fixture.store.state();
     // 切り替えの途中、 旧コードは (id, record) だけを INSERT OR REPLACE で書く。
     withRawDatabase(fixture.store.path, (database) => {
       database.prepare("INSERT OR REPLACE INTO jobs (id, record) VALUES (?, ?)").run("old-writer", JSON.stringify({
@@ -235,7 +235,7 @@ test("a row written by an older process without columns is picked up", async () 
         updatedAt: "2026-12-07T00:00:00.000Z",
       }));
     });
-    assert.equal(fixture.store.state().queued, 1);
+    assert.equal((await fixture.store.state()).queued, 1);
     const claimed = await fixture.store.claimNext();
     assert.equal(claimed.id, "old-writer");
     // 旧コードが request に埋めた中身はそのまま使う。
@@ -255,7 +255,7 @@ test("trimming old settled jobs also removes their previous review rows", async 
     });
     await fixture.store.enqueue(request({ localPrId: "pr-2", number: 2, headSha: "bbb" }));
     await fixture.store.enqueue(request({ localPrId: "pr-3", number: 3, headSha: "ccc" }));
-    assert.equal(fixture.store.get(first.job.id), null);
+    assert.equal(await fixture.store.get(first.job.id), null);
     assert.deepEqual(previousReviewRows(fixture.store.path), []);
   } finally {
     removeFixture(fixture.directory);

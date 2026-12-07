@@ -40,7 +40,7 @@ export async function collectRepositoryChanges({
   // 範囲内の merged local PR = merge commit が今回の commit 一覧に含まれるもの。
   // 日時や前タグとの比較ではリポ全史の merged PR が混ざるので、 commit sha で絞る。
   const commitShas = new Set(commits.map((commit) => commit.sha));
-  const pullRequests = store.listPullRequests()
+  const pullRequests = (await store.listPullRequests())
     .filter((pullRequest) => pullRequest.repository === repository.repository
       && pullRequest.status === "merged"
       && typeof pullRequest.mergeCommitSha === "string"

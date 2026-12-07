@@ -183,8 +183,8 @@ export class LocalPrReporter {
    * 所有権は `queued` が書く `jobId` が正本。 ヘッド SHA も併せて見るのは、
    * job が別でも同一ヘッドを指す再投入と、ヘッドが動いた再投入を区別するため。
    */
-  #isCurrent(job) {
-    const pullRequest = this.store.getPullRequest(job.request.localPrId);
+  async #isCurrent(job) {
+    const pullRequest = await this.store.getPullRequest(job.request.localPrId);
     if (!pullRequest) return false;
     if (pullRequest.jobId !== job.id) return false;
     return String(pullRequest.headSha).toLowerCase()
@@ -197,7 +197,7 @@ export class LocalPrReporter {
   async #announce(localPrId) {
     if (!this.notifyCompletion) return;
     try {
-      const pullRequest = this.store.getPullRequest(localPrId);
+      const pullRequest = await this.store.getPullRequest(localPrId);
       if (pullRequest) await this.notifyCompletion(pullRequest);
     } catch {
       // 通知は落としてよい。
@@ -205,9 +205,9 @@ export class LocalPrReporter {
   }
 
   async #announceReviewStatus(event, localPrId) {
-    const pullRequest = this.store.getPullRequest(localPrId);
+    const pullRequest = await this.store.getPullRequest(localPrId);
     if (pullRequest && typeof this.store.appendPullRequestEvent === "function") {
-      this.store.appendPullRequestEvent(localPrId, {
+      await this.store.appendPullRequestEvent(localPrId, {
         event,
         message: pullRequestLifecycleMessage(event, pullRequest),
         tone: pullRequestLifecycleTone(event),
@@ -222,7 +222,7 @@ export class LocalPrReporter {
   }
 
   async queued(job) {
-    this.store.updatePullRequest(job.request.localPrId, {
+    await this.store.updatePullRequest(job.request.localPrId, {
       jobId: job.id,
       checkStatus: "queued",
       reviewLane: job.request.reviewLane ?? "standard",
@@ -236,8 +236,8 @@ export class LocalPrReporter {
   }
 
   async running(job) {
-    if (!this.#isCurrent(job)) return;
-    const pullRequest = this.store.getPullRequest(job.request.localPrId);
+    if (!await this.#isCurrent(job)) return;
+    const pullRequest = await this.store.getPullRequest(job.request.localPrId);
     let reviewReport = pullRequest.reviewReport;
     const at = this.now();
     reviewReport = updateReviewReport(reviewReport, {
@@ -258,7 +258,7 @@ export class LocalPrReporter {
         content: "Reused from an equivalent completed review stage.",
       });
     }
-    this.store.updatePullRequest(job.request.localPrId, {
+    await this.store.updatePullRequest(job.request.localPrId, {
       checkStatus: "running",
       reviewReport,
     });
@@ -266,10 +266,10 @@ export class LocalPrReporter {
 
   async reviewStageStarted({ localPrId, jobId, stage, headSha, at }) {
     if (!REVIEW_STAGES.includes(stage)) throw new Error(`Unknown review stage '${stage}'.`);
-    const pullRequest = this.store.getPullRequest(localPrId);
+    const pullRequest = await this.store.getPullRequest(localPrId);
     if (!pullRequest || pullRequest.jobId !== jobId
       || String(pullRequest.headSha).toLowerCase() !== String(headSha).toLowerCase()) return;
-    this.store.updatePullRequest(localPrId, {
+    await this.store.updatePullRequest(localPrId, {
       reviewReport: updateReviewReport(pullRequest.reviewReport, {
         id: `stage:${stage}:start`, kind: "check", label: `${stage} check`, status: "running",
         at: at ?? this.now(), content: "Check started.",
@@ -278,20 +278,20 @@ export class LocalPrReporter {
   }
 
   async reviewCiStarted({ localPrId, jobId, headSha, check, at }) {
-    this.#recordCiProgress({ localPrId, jobId, headSha, check, at, phase: "start" });
+    await this.#recordCiProgress({ localPrId, jobId, headSha, check, at, phase: "start" });
   }
 
   async reviewCiResult({ localPrId, jobId, headSha, check, at }) {
-    this.#recordCiProgress({ localPrId, jobId, headSha, check, at, phase: "result" });
+    await this.#recordCiProgress({ localPrId, jobId, headSha, check, at, phase: "result" });
   }
 
-  #recordCiProgress({ localPrId, jobId, headSha, check, phase, at }) {
-    const pullRequest = this.store.getPullRequest(localPrId);
+  async #recordCiProgress({ localPrId, jobId, headSha, check, phase, at }) {
+    const pullRequest = await this.store.getPullRequest(localPrId);
     if (!pullRequest || pullRequest.jobId !== jobId
       || String(pullRequest.headSha).toLowerCase() !== String(headSha).toLowerCase()) return;
     const name = String(check?.name ?? "registered-check");
     const isStart = phase === "start";
-    this.store.updatePullRequest(localPrId, {
+    await this.store.updatePullRequest(localPrId, {
       reviewReport: updateReviewReport(pullRequest.reviewReport, {
         id: `ci:${name}:${phase}`, kind: "check", label: name,
         status: isStart ? "running" : String(check?.status ?? "unknown"), at: at ?? this.now(),
@@ -314,7 +314,7 @@ export class LocalPrReporter {
     if (!REVIEW_STAGES.includes(stage)) {
       throw new Error(`Unknown review stage '${stage}'.`);
     }
-    const pullRequest = this.store.getPullRequest(localPrId);
+    const pullRequest = await this.store.getPullRequest(localPrId);
     if (
       !pullRequest
       || (jobId != null && pullRequest.jobId !== jobId)
@@ -323,7 +323,7 @@ export class LocalPrReporter {
       return;
     }
     const detail = reviewReportEntry(stage, payload);
-    this.store.updatePullRequest(localPrId, {
+    await this.store.updatePullRequest(localPrId, {
       ...stageOutcomeProjection(stage, payload),
       // `reviewedHeadSha` はここでは書かない。あれはマージ時の陳腐化判定が読む
       // 「審査を通り切ったヘッド」で、段階の通過とは意味が違う (完走時に `completed`
@@ -352,7 +352,7 @@ export class LocalPrReporter {
    * @implements SPEC-PR-NARRATIVE-RECONCILIATION
    */
   async narrativeReconciled(localPrId, { headSha, title, body }) {
-    const pullRequest = this.store.getPullRequest(localPrId);
+    const pullRequest = await this.store.getPullRequest(localPrId);
     if (!pullRequest) return;
     if (
       typeof headSha !== "string"
@@ -363,7 +363,7 @@ export class LocalPrReporter {
       return;
     }
     if (String(pullRequest.headSha).toLowerCase() !== String(headSha).toLowerCase()) return;
-    this.store.updatePullRequest(localPrId, {
+    await this.store.updatePullRequest(localPrId, {
       ...(typeof title === "string" ? { title } : {}),
       body,
       narrative: {
@@ -373,7 +373,7 @@ export class LocalPrReporter {
       },
     });
     if (typeof this.store.appendPullRequestEvent === "function") {
-      this.store.appendPullRequestEvent(localPrId, {
+      await this.store.appendPullRequestEvent(localPrId, {
         event: "narrative",
         message: typeof title === "string"
           ? `タイトルを内容に合わせて更新し、解説を追加しました (旧: ${pullRequest.title})`
@@ -387,10 +387,10 @@ export class LocalPrReporter {
     // 追い越された job の結果は診断用にキュー側の履歴へ残るだけで、PR の現在の
     // 判定にも通知にも反映しない。 自動マージも同様: 古いヘッドの test_ok で
     // マージを走らせない。
-    if (!this.#isCurrent(job)) return;
+    if (!await this.#isCurrent(job)) return;
     const passed = job.result?.conclusion === "success";
-    const pullRequest = this.store.getPullRequest(job.request.localPrId);
-    this.store.updatePullRequest(job.request.localPrId, {
+    const pullRequest = await this.store.getPullRequest(job.request.localPrId);
+    await this.store.updatePullRequest(job.request.localPrId, {
       ...completedRiskCycle(pullRequest, job),
       checkStatus: passed ? "test_ok" : "action_required",
       reviewedHeadSha: job.result?.reviewedHeadSha ?? job.request.headSha,
@@ -426,7 +426,7 @@ export class LocalPrReporter {
       "Not run because the review reached its terminal result.", this.now()),
     });
     if (job.result?.anatomiaGate && typeof this.store.appendPullRequestEvent === "function") {
-      this.store.appendPullRequestEvent(job.request.localPrId, {
+      await this.store.appendPullRequestEvent(job.request.localPrId, {
         event: "anatomia_gate",
         message: job.result.anatomiaGate.message,
         tone: anatomiaGateTone(job.result.anatomiaGate.status),
@@ -456,9 +456,9 @@ export class LocalPrReporter {
   async failed(job) {
     // 追い越された job の失敗で現在の審査を `failed` に落とすと、投稿元には
     // 古いヘッドの失敗通知が届き、board 上も進行中の審査が失敗に見える。
-    if (!this.#isCurrent(job)) return;
-    const pullRequest = this.store.getPullRequest(job.request.localPrId);
-    this.store.updatePullRequest(job.request.localPrId, {
+    if (!await this.#isCurrent(job)) return;
+    const pullRequest = await this.store.getPullRequest(job.request.localPrId);
+    await this.store.updatePullRequest(job.request.localPrId, {
       ...completedRiskCycle(pullRequest, job, true),
       checkStatus: "failed",
       error: job.error || "The local review worker failed.",

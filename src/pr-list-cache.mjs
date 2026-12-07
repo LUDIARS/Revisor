@@ -6,12 +6,13 @@ export class PrListCache {
   #value = null;
 
   // Returned arrays and their records are shared. Callers that mutate them must copy first.
+  // `build` may return a Promise (the records are read from the database).
   /** @implements SPEC-PR-LIST-CACHE */
-  read({ version, settingsKey, build }) {
+  async read({ version, settingsKey, build }) {
     if (version !== null && version === this.#version && settingsKey === this.#settingsKey) {
       return this.#value;
     }
-    const value = build();
+    const value = await build();
     if (version !== null) {
       this.#version = version;
       this.#settingsKey = settingsKey;
@@ -57,13 +58,20 @@ export class ListResponseCache {
   #source = null;
   #bodies = new Map();
 
+  // `build` may return a Promise. A failed build is not cached.
   /** @implements SPEC-PR-LIST-CACHE */
-  render(source, key, build) {
+  async render(source, key, build) {
     if (this.#source !== source) {
       this.#bodies.clear();
       this.#source = source;
     }
-    if (!this.#bodies.has(key)) this.#bodies.set(key, build());
+    if (!this.#bodies.has(key)) {
+      const pending = Promise.resolve().then(build);
+      this.#bodies.set(key, pending);
+      pending.catch(() => {
+        if (this.#bodies.get(key) === pending) this.#bodies.delete(key);
+      });
+    }
     return this.#bodies.get(key);
   }
 }
@@ -130,3 +138,26 @@ export function listResponseBody(pullRequests, {
 }
 // @ts-expect-error augur-inject
 listResponseBody = contract(listResponseBody, { ...augurContract_bd3da953, contractId: 'C-11', mode: 'observe', sample: 1, where: 'src/pr-list-cache.mjs:97', rule: 'contract-wrap', id: 'bd3da953' }); /* augur-inject:contract-wrap:bd3da953 */
+
+/**
+ * 一覧の応答本文を作る。 `include=reviewReport` の full 一覧は、 本文を database から
+ * 先に読んでから組み立てる (`readReviewReports` は非同期の読み出し)。
+ *
+ * @implements SPEC-PR-LIST-CACHE
+ */
+export async function renderListResponse(pullRequests, {
+  view,
+  state,
+  includeReviewReport = false,
+  readReviewReports = async () => new Map(),
+}) {
+  const reports = includeReviewReport && view !== "summary"
+    ? await readReviewReports(filterByState(pullRequests, state).map((pullRequest) => pullRequest.id))
+    : new Map();
+  return listResponseBody(pullRequests, {
+    view,
+    state,
+    includeReviewReport,
+    readReviewReports: () => reports,
+  });
+}

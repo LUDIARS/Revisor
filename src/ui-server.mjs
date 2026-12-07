@@ -28,7 +28,7 @@ import { renderPrBoardPage } from "./ui-pr-board-page.mjs";
 import { renderReleasePage } from "./ui-release-page.mjs";
 import { renderSettingsPage } from "./ui-settings-page.mjs";
 import { isAllowedHost, isAuthorizedSession } from "./ui-security.mjs";
-import { LIST_STATES, ListResponseCache, listResponseBody, parseListIncludes } from "./pr-list-cache.mjs";
+import { LIST_STATES, ListResponseCache, parseListIncludes, renderListResponse } from "./pr-list-cache.mjs";
 
 const PAGES = new Map([
   ["/", renderPrBoardPage],
@@ -191,19 +191,19 @@ export function createUiRequestHandler({
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/jobs") {
-        sendJson(response, 200, queue.state());
+        sendJson(response, 200, await queue.state());
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/review-work") {
         sendJson(response, 200, {
-          reviewQueue: queue.state(),
+          reviewQueue: await queue.state(),
           workers: reviewWorkers?.state() ?? { queues: [] },
         });
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/repositories") {
         sendJson(response, 200, {
-          repositories: localPrService.listRepositories(),
+          repositories: await localPrService.listRepositories(),
         });
         return;
       }
@@ -211,7 +211,7 @@ export function createUiRequestHandler({
         sendJson(response, 200, {
           projects: await releaseService.listProjects(),
           // GitHub へ未送出のまま残っているマージ。 0 件なら空配列で、画面側は何も出さない。
-          pendingPublishes: deferredPublications(localPrService.listPullRequests()),
+          pendingPublishes: deferredPublications(await localPrService.listPullRequests()),
         });
         return;
       }
@@ -255,15 +255,15 @@ export function createUiRequestHandler({
           return;
         }
         const { includeReviewReport } = includes;
-        const pullRequests = localPrService.listPullRequests();
-        sendSerializedJson(response, 200, listBody.render(
+        const pullRequests = await localPrService.listPullRequests();
+        sendSerializedJson(response, 200, await listBody.render(
           pullRequests,
           view + "|" + state + "|" + (includeReviewReport ? "reviewReport" : ""),
-          () => listResponseBody(pullRequests, {
+          () => renderListResponse(pullRequests, {
             view,
             state,
             includeReviewReport,
-            readReviewReports: (ids) => localPrService.readReviewReports?.(ids) ?? new Map(),
+            readReviewReports: async (ids) => await localPrService.readReviewReports?.(ids) ?? new Map(),
           }),
         ));
         return;
@@ -279,7 +279,7 @@ export function createUiRequestHandler({
       const verification = /^\/api\/local-prs\/([^/]+)\/verification$/.exec(url.pathname);
       if (request.method === "POST" && verification) {
         sendJson(response, 200, {
-          pullRequest: localPrService.recordExternalVerification(
+          pullRequest: await localPrService.recordExternalVerification(
             decodeURIComponent(verification[1]),
             validateExternalVerification(await readJsonBody(request)),
           ),
@@ -288,7 +288,7 @@ export function createUiRequestHandler({
       }
       if (request.method === "GET" && url.pathname === "/api/test-workflow") {
         sendJson(response, 200, {
-          products: localPrService.testWorkflowProducts(),
+          products: await localPrService.testWorkflowProducts(),
         });
         return;
       }
@@ -350,7 +350,7 @@ export function createUiRequestHandler({
       }
       const detail = /^\/api\/local-prs\/([^/]+)$/.exec(url.pathname);
       if (request.method === "GET" && detail) {
-        const pullRequest = localPrService.getPullRequest(decodeURIComponent(detail[1]));
+        const pullRequest = await localPrService.getPullRequest(decodeURIComponent(detail[1]));
         if (!pullRequest) {
           sendJson(response, 404, { error: "Local PR was not found." });
           return;

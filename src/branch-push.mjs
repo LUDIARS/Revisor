@@ -55,7 +55,7 @@ export async function resolveRegisteredRepository({ cwd, store, run = git }) {
   }
   candidates.push(dirname(resolve(cwd, commonDirectory)));
   for (const candidate of candidates) {
-    const repository = store.findRepositoryByPath(candidate);
+    const repository = await store.findRepositoryByPath(candidate);
     if (repository) return repository;
   }
   throw new RevisorError(

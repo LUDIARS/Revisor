@@ -22,15 +22,15 @@ import {
   storePreviousReview,
 } from "./job-previous-review.mjs";
 import { summarizeSettledRequest } from "./job-request-summary.mjs";
+import { queryOne } from "./db-port.mjs";
 import {
   archiveLegacyJson,
   displaceLegacyJson,
   getMeta,
-  openRevisorDatabase,
+  openRevisorDb,
   resolveDbPath,
   setMeta,
   takeCounter,
-  withImmediateTransaction,
 } from "./revisor-db.mjs";
 
 // 審査キューの正本。 PR 記録と同じ database に置く — 投入する CLI と実行するワーカーが
@@ -119,7 +119,8 @@ const CLAIM_ORDER = "CASE WHEN review_lane = 'fast' THEN 0 ELSE 1 END,"
   + " CASE WHEN review_lane = 'fast' THEN fast_lane_sequence END, created_at, id";
 
 export class JobStore {
-  #database = null;
+  #db = null;
+  #opening = null;
 
   constructor({
     path = resolveJobsPath(),
@@ -135,42 +136,65 @@ export class JobStore {
     this.maxJobs = maxJobs;
   }
 
-  #db() {
-    if (this.#database) {
-      this.#repairUnindexed(this.#database);
-      return this.#database;
+  /** 開いた口を閉じる。 短命の CLI が使い終えたときに呼ぶ。 */
+  async close() {
+    const opening = this.#opening;
+    this.#db = null;
+    this.#opening = null;
+    const db = await opening?.catch(() => null);
+    await db?.close();
+  }
+
+  async #database() {
+    if (this.#db) {
+      await this.#repairUnindexed(this.#db);
+      return this.#db;
     }
+    // 同じプロセスの中で同時に初めて呼ばれても、 開くのは 1 回にする。
+    this.#opening ??= this.#open();
+    try {
+      this.#db = await this.#opening;
+    } catch (error) {
+      // 開けなかったら次の呼び出しで開き直す (以前の同期版と同じ)。
+      this.#opening = null;
+      throw error;
+    }
+    return this.#db;
+  }
+
+  async #open() {
+    let db = null;
     try {
       const displaced = displaceLegacyJson(this.path);
-      const database = openRevisorDatabase(this.path);
-      ensureJobColumns(database);
-      ensurePreviousReviewTable(database);
-      this.#importLegacy(database, displaced);
-      if (needsJobCompaction(database)) {
-        compactJobs(database, (batch) => withImmediateTransaction(database, batch));
-      }
-      this.#repairUnindexed(database);
-      this.#database = database;
+      db = await openRevisorDb(this.path);
+      await ensureJobColumns(db);
+      await ensurePreviousReviewTable(db);
+      await this.#importLegacy(db, displaced);
+      if (await needsJobCompaction(db)) await compactJobs(db);
+      await this.#repairUnindexed(db);
+      return db;
     } catch (error) {
+      await db?.close().catch(() => {
+        // 開いた口の後始末。 元の失敗を優先する。
+      });
       throw new RevisorError(`Revisor job queue is unreadable: ${this.path}`, { cause: error });
     }
-    return this.#database;
   }
 
   /**
    * 列が空の行を埋める。 切り替えの途中で旧コードのプロセスが書いた行が当たる。
    * 確かめるのは索引を引くだけなので、 揃っていれば書き込みロックを取らない。
    */
-  #repairUnindexed(database) {
-    if (!hasUnindexedJobs(database)) return;
-    withImmediateTransaction(database, () => backfillJobColumns(database));
+  async #repairUnindexed(db) {
+    if (!await hasUnindexedJobs(db)) return;
+    await db.transaction((tx) => backfillJobColumns(tx));
   }
 
   /** 旧 JSON キューを一度だけ取り込む。 取り込み済みかは database 自身が記憶する。 */
-  #importLegacy(database, displaced) {
+  async #importLegacy(db, displaced) {
     let renameLegacyAside = false;
-    const imported = withImmediateTransaction(database, () => {
-      if (getMeta(database, JOBS_IMPORTED_KEY)) return false;
+    const imported = await db.transaction(async (tx) => {
+      if (await getMeta(tx, JOBS_IMPORTED_KEY)) return false;
       let legacy = displaced;
       if (!legacy && this.legacyPath !== this.path && existsSync(this.legacyPath)) {
         legacy = JSON.parse(readFileSync(this.legacyPath, "utf8"));
@@ -178,10 +202,10 @@ export class JobStore {
       }
       if (legacy) {
         const value = canonicalizeLegacyJobs(legacy);
-        for (const job of value.jobs) saveJobRow(database, job);
-        setMeta(database, NEXT_FAST_LANE_KEY, value.nextFastLaneSequence);
+        for (const job of value.jobs) await saveJobRow(tx, job);
+        await setMeta(tx, NEXT_FAST_LANE_KEY, value.nextFastLaneSequence);
       }
-      setMeta(database, JOBS_IMPORTED_KEY, "1");
+      await setMeta(tx, JOBS_IMPORTED_KEY, "1");
       return true;
     });
     if (imported && renameLegacyAside) {
@@ -193,50 +217,51 @@ export class JobStore {
     }
   }
 
-  #mutate(run) {
-    const database = this.#db();
-    return withImmediateTransaction(database, () => run(database));
+  /** 読んでから書く処理を 1 つの書き込みトランザクションで行う。 run は DB 以外を待たないこと。 */
+  async #mutate(run) {
+    const db = await this.#database();
+    return db.transaction(run);
   }
 
   // 行の選択は列で行い、 record は選んだ行だけを parse する。 終わった job の request は
   // 要約なので小さいが、 走る前の job は前回の審査の参照を含む審査の入力一式を持つ。
-  #jobsWhere(database, condition, ...params) {
-    return database.prepare(`SELECT record FROM jobs WHERE ${condition}`).all(...params)
-      .map((row) => JSON.parse(row.record));
+  async #jobsWhere(db, condition, params = []) {
+    const rows = await db.query(`SELECT record FROM jobs WHERE ${condition}`, params);
+    return rows.map((row) => JSON.parse(row.record));
   }
 
-  #activeJobs(database, statuses = ["queued", "running"]) {
+  #activeJobs(db, statuses = ["queued", "running"]) {
     const placeholders = statuses.map(() => "?").join(", ");
-    return this.#jobsWhere(database, `status IN (${placeholders})`, ...statuses);
+    return this.#jobsWhere(db, `status IN (${placeholders})`, statuses);
   }
 
-  #loadJob(database, id) {
-    const row = database.prepare("SELECT record FROM jobs WHERE id = ?").get(id);
+  async #loadJob(db, id) {
+    const row = await queryOne(db, "SELECT record FROM jobs WHERE id = ?", [id]);
     return row ? JSON.parse(row.record) : null;
   }
 
   /** 状態表示・ローテーション用の軽い射影。 列だけを読み、 record には触れない。 */
-  #jobSummaries(database) {
-    return database.prepare(`SELECT ${JOB_SUMMARY_COLUMNS} FROM jobs`).all().map(jobSummaryFromRow);
+  async #jobSummaries(db) {
+    return (await db.query(`SELECT ${JOB_SUMMARY_COLUMNS} FROM jobs`)).map(jobSummaryFromRow);
   }
 
-  #saveJob(database, job) {
-    saveJobRow(database, job);
+  #saveJob(tx, job) {
+    return saveJobRow(tx, job);
   }
 
   /**
    * 終局させて保存する。 終わった job は履歴にだけ使われるので、 request は要約にし、
    * 前回の審査の中身も消す。
    */
-  #saveSettled(database, job) {
+  async #saveSettled(tx, job) {
     job.request = summarizeSettledRequest(job.request);
-    dropPreviousReview(database, job.id);
-    this.#saveJob(database, job);
+    await dropPreviousReview(tx, job.id);
+    await this.#saveJob(tx, job);
   }
 
-  #deleteJob(database, id) {
-    database.prepare("DELETE FROM jobs WHERE id = ?").run(id);
-    dropPreviousReview(database, id);
+  async #deleteJob(tx, id) {
+    await tx.exec("DELETE FROM jobs WHERE id = ?", [id]);
+    await dropPreviousReview(tx, id);
   }
 
   /**
@@ -249,11 +274,11 @@ export class JobStore {
    */
   async enqueue(request, { force = false } = {}) {
     const key = jobKey(request);
-    return this.#mutate((database) => {
-      const matching = this.#jobsWhere(database, "job_key = ?", key)
+    return this.#mutate(async (tx) => {
+      const matching = (await this.#jobsWhere(tx, "job_key = ?", [key]))
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
       const active = matching.find((job) => job.status === "queued" || job.status === "running");
-      if (active) return { job: attachPreviousReview(database, active), created: false };
+      if (active) return { job: await attachPreviousReview(tx, active), created: false };
       if (matching[0] && !force) return { job: matching[0], created: false };
       const timestamp = this.now();
       const reviewLane = normalizeReviewLane(request.reviewLane);
@@ -274,14 +299,14 @@ export class JobStore {
           ? timestamp
           : null,
         fastLaneSequence: reviewLane === REVIEW_LANES.FAST
-          ? takeCounter(database, NEXT_FAST_LANE_KEY)
+          ? await takeCounter(tx, NEXT_FAST_LANE_KEY)
           : null,
       };
-      this.#saveJob(database, job);
+      await this.#saveJob(tx, job);
       if (detached.previousReview) {
-        storePreviousReview(database, job.id, detached.request, detached.previousReview, timestamp);
+        await storePreviousReview(tx, job.id, detached.request, detached.previousReview, timestamp);
       }
-      this.#trim(database);
+      await this.#trim(tx);
       return {
         job: { ...job, request: { ...job.request, previousReview: detached.previousReview } },
         created: true,
@@ -296,31 +321,33 @@ export class JobStore {
    */
   async claimNext({ reviewLane = null } = {}) {
     const selectedLane = reviewLane === null ? null : normalizeReviewLane(reviewLane);
-    return this.#mutate((database) => {
+    return this.#mutate(async (tx) => {
       const laneCondition = selectedLane === null ? "" : " AND review_lane = ?";
       const params = selectedLane === null ? [] : [selectedLane];
-      const candidate = database.prepare(
+      const candidate = await queryOne(
+        tx,
         `SELECT id FROM jobs WHERE status = 'queued'${laneCondition} ORDER BY ${CLAIM_ORDER} LIMIT 1`,
-      ).get(...params);
+        params,
+      );
       if (!candidate) return null;
-      const job = this.#loadJob(database, candidate.id);
+      const job = await this.#loadJob(tx, candidate.id);
       job.status = "running";
       job.attempts += 1;
       job.claimedPid = process.pid;
       job.updatedAt = this.now();
-      this.#saveJob(database, job);
-      return attachPreviousReview(database, job);
+      await this.#saveJob(tx, job);
+      return attachPreviousReview(tx, job);
     });
   }
 
   /** @implements SPEC-REVIEW-FAST-LANE-DURABILITY */
   async promote(localPrId) {
-    return this.#mutate((database) => {
-      const job = this.#jobsWhere(
-        database,
+    return this.#mutate(async (tx) => {
+      const [job] = await this.#jobsWhere(
+        tx,
         "status = 'queued' AND local_pr_id = ? ORDER BY created_at LIMIT 1",
-        localPrId,
-      )[0];
+        [localPrId],
+      );
       if (!job) {
         throw new RevisorError(`Queued review job for local PR '${localPrId}' was not found.`);
       }
@@ -331,16 +358,16 @@ export class JobStore {
       // ahead based on the older standard-lane submission timestamp.
       const timestamp = this.now();
       job.fastLaneEnteredAt = timestamp;
-      job.fastLaneSequence = takeCounter(database, NEXT_FAST_LANE_KEY);
+      job.fastLaneSequence = await takeCounter(tx, NEXT_FAST_LANE_KEY);
       job.updatedAt = timestamp;
-      this.#saveJob(database, job);
+      await this.#saveJob(tx, job);
       return job;
     });
   }
 
   async settle(id, { status, error = null }) {
-    return this.#mutate((database) => {
-      const job = this.#loadJob(database, id);
+    return this.#mutate(async (tx) => {
+      const job = await this.#loadJob(tx, id);
       if (!job) throw new RevisorError(`Review job '${id}' was not found.`);
       // A worker may finish after an operator has abandoned its job. Terminal
       // state is monotonic: that late completion must not erase the recorded
@@ -350,8 +377,8 @@ export class JobStore {
       job.error = error;
       job.claimedPid = null;
       job.updatedAt = this.now();
-      if (isSettledStatus(status)) this.#saveSettled(database, job);
-      else this.#saveJob(database, job);
+      if (isSettledStatus(status)) await this.#saveSettled(tx, job);
+      else await this.#saveJob(tx, job);
       return job;
     });
   }
@@ -364,10 +391,10 @@ export class JobStore {
    * 終局させる — ここを無条件に戻すと、落ち続ける job がキューに永住する。
    */
   async reclaimAbandoned() {
-    return this.#mutate((database) => {
+    return this.#mutate(async (tx) => {
       const requeued = [];
       const exhausted = [];
-      for (const job of this.#activeJobs(database, ["running"])) {
+      for (const job of await this.#activeJobs(tx, ["running"])) {
         if (job.status !== "running" || !processIsGone(job.claimedPid)) continue;
         job.claimedPid = null;
         job.updatedAt = this.now();
@@ -379,12 +406,12 @@ export class JobStore {
           // never expose the workstation's absolute state path there.
           job.error = `The review worker died ${job.attempts} time(s); Revisor stopped retrying it.`
             + ` See the local ${basename(workerLogPath(this.path))} for the worker output.`;
-          this.#saveSettled(database, job);
+          await this.#saveSettled(tx, job);
           exhausted.push(job);
           continue;
         }
         job.status = "queued";
-        this.#saveJob(database, job);
+        await this.#saveJob(tx, job);
         requeued.push(job);
       }
       return { requeued, exhausted };
@@ -412,19 +439,19 @@ export class JobStore {
     if (typeof reason !== "string" || !reason.trim()) {
       throw new RevisorError("Abandoning review jobs requires a reason.");
     }
-    return this.#mutate((database) => {
+    return this.#mutate(async (tx) => {
       const abandoned = [];
-      const candidates = this.#jobsWhere(
-        database,
+      const candidates = await this.#jobsWhere(
+        tx,
         "status IN ('queued', 'running') AND local_pr_id = ?",
-        localPrId,
+        [localPrId],
       );
       for (const job of candidates) {
         job.status = "failed";
         job.error = reason;
         job.claimedPid = null;
         job.updatedAt = this.now();
-        this.#saveSettled(database, job);
+        await this.#saveSettled(tx, job);
         abandoned.push(job);
       }
       return abandoned;
@@ -432,26 +459,26 @@ export class JobStore {
   }
 
   /** 1 件の完全な記録。 走る前の job には前回の審査を付け戻す。 */
-  get(id) {
-    const database = this.#db();
-    const job = this.#loadJob(database, id);
-    return job ? attachPreviousReview(database, job) : null;
+  async get(id) {
+    const db = await this.#database();
+    const job = await this.#loadJob(db, id);
+    return job ? attachPreviousReview(db, job) : null;
   }
 
   /**
    * 全件の記録。 前回の審査の中身は付けない (参照だけ)。 中身が要る処理は
    * {@link get} で 1 件ずつ読むこと。
    */
-  list() {
-    return this.#jobsWhere(this.#db(), "1 = 1 ORDER BY created_at DESC");
+  async list() {
+    return this.#jobsWhere(await this.#database(), "1 = 1 ORDER BY created_at DESC");
   }
 
   /**
    * キューの状態。 各 job は表示用の射影 (`request` はリポジトリ・番号・レーンだけ) で、
    * 列だけから作る。 審査の入力本体は含めない。 入力が要る処理は {@link get} で 1 件ずつ読むこと。
    */
-  state() {
-    const jobs = this.#jobSummaries(this.#db())
+  async state() {
+    const jobs = (await this.#jobSummaries(await this.#database()))
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     return {
       queued: jobs.filter((job) => job.status === "queued").length,
@@ -470,13 +497,14 @@ export class JobStore {
 
   // 終局した job だけを古い順に落とす。 未終了の job を数合わせで消すと、実行中の
   // ワーカーが自分の job を見失う。
-  #trim(database) {
-    const { count } = database.prepare("SELECT count(*) AS count FROM jobs").get();
+  async #trim(tx) {
+    const { count } = await queryOne(tx, "SELECT count(*) AS count FROM jobs");
     const excess = count - this.maxJobs;
     if (excess <= 0) return;
-    const settled = database.prepare(
+    const settled = await tx.query(
       "SELECT id FROM jobs WHERE status IN ('completed', 'failed') ORDER BY created_at, id LIMIT ?",
-    ).all(excess);
-    for (const { id } of settled) this.#deleteJob(database, id);
+      [excess],
+    );
+    for (const { id } of settled) await this.#deleteJob(tx, id);
   }
 }

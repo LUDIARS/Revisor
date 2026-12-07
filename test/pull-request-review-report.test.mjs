@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { listResponseBody } from "../src/pr-list-cache.mjs";
-import { openRevisorDatabase } from "../src/revisor-db.mjs";
+import { listResponseBody, renderListResponse } from "../src/pr-list-cache.mjs";
+import { openRawRevisorDatabase, rawPort } from "./helpers/raw-revisor-database.mjs";
 import {
   needsReviewReportSplit,
   splitInlineReviewReportBatch,
@@ -32,8 +32,8 @@ function createStore(path) {
   });
 }
 
-function submit(store) {
-  return store.createPullRequestIfAbsent({
+async function submit(store) {
+  return (await store.createPullRequestIfAbsent({
     repository: "LUDIARS/Revisor",
     title: "Local PR",
     body: "",
@@ -42,7 +42,7 @@ function submit(store) {
     baseRef: "main",
     headSha: "a".repeat(40),
     baseSha: "b".repeat(40),
-  }).pullRequest;
+  })).pullRequest;
 }
 
 /** 別コネクションで生の行を読む (store の射影を通さない)。 */
@@ -62,21 +62,21 @@ function rawRows(path, id) {
   }
 }
 
-test("list records keep only the report version and single reads restore the report", () => {
+test("list records keep only the report version and single reads restore the report", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    assert.equal("reviewReport" in store.getPullRequest(pullRequest.id), false);
+    const pullRequest = await submit(store);
+    assert.equal("reviewReport" in await store.getPullRequest(pullRequest.id), false);
 
-    store.updatePullRequest(pullRequest.id, { reviewReport: REPORT, checkStatus: "test_ok" });
+    await store.updatePullRequest(pullRequest.id, { reviewReport: REPORT, checkStatus: "test_ok" });
 
-    const [listed] = store.listPullRequests();
+    const [listed] = await store.listPullRequests();
     assert.equal("reviewReport" in listed, false);
     assert.equal(listed.reviewReportVersion, 3);
     assert.equal(listed.checkStatus, "test_ok");
 
-    const full = store.getPullRequest(pullRequest.id);
+    const full = await store.getPullRequest(pullRequest.id);
     assert.deepEqual(full.reviewReport, REPORT);
     // 版は一覧用の写しなので、完全な記録の形には出さない。
     assert.equal("reviewReportVersion" in full, false);
@@ -91,37 +91,37 @@ test("list records keep only the report version and single reads restore the rep
   }
 });
 
-test("status updates and events keep the stored report; a reset is kept as null", () => {
+test("status updates and events keep the stored report; a reset is kept as null", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    store.updatePullRequest(pullRequest.id, { reviewReport: REPORT });
-    store.updatePullRequest(pullRequest.id, { checkStatus: "running" });
-    store.appendPullRequestEvent(pullRequest.id, { event: "review", message: "done" });
-    assert.deepEqual(store.getPullRequest(pullRequest.id).reviewReport, REPORT);
-    assert.equal(store.listPullRequests()[0].reviewReportVersion, 3);
+    const pullRequest = await submit(store);
+    await store.updatePullRequest(pullRequest.id, { reviewReport: REPORT });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "running" });
+    await store.appendPullRequestEvent(pullRequest.id, { event: "review", message: "done" });
+    assert.deepEqual((await store.getPullRequest(pullRequest.id)).reviewReport, REPORT);
+    assert.equal((await store.listPullRequests())[0].reviewReportVersion, 3);
 
     // patch 関数には本文を含む全体が渡る (完了通知・再審査が前回のレポートを読む)。
     let seen;
-    store.updatePullRequestWith(pullRequest.id, (current) => {
+    await store.updatePullRequestWith(pullRequest.id, (current) => {
       seen = current.reviewReport;
       return { title: "renamed" };
     });
     assert.deepEqual(seen, REPORT);
 
-    store.updatePullRequest(pullRequest.id, { reviewReport: null });
-    assert.equal(store.getPullRequest(pullRequest.id).reviewReport, null);
-    assert.equal(store.listPullRequests()[0].reviewReportVersion, null);
+    await store.updatePullRequest(pullRequest.id, { reviewReport: null });
+    assert.equal((await store.getPullRequest(pullRequest.id)).reviewReport, null);
+    assert.equal((await store.listPullRequests())[0].reviewReportVersion, null);
   } finally {
     removeFixture(directory);
   }
 });
 
-test("opening an older database moves inline reports out once", () => {
+test("opening an older database moves inline reports out once", async () => {
   const { directory, path } = fixture();
   try {
-    const database = openRevisorDatabase(path);
+    const database = await openRawRevisorDatabase(path);
     const base = {
       repository: "LUDIARS/Revisor",
       title: "old",
@@ -140,8 +140,8 @@ test("opening an older database moves inline reports out once", () => {
     database.close();
 
     const store = createStore(path);
-    for (const listed of store.listPullRequests()) assert.equal("reviewReport" in listed, false);
-    assert.deepEqual(store.getPullRequest("legacy-1").reviewReport, REPORT);
+    for (const listed of await store.listPullRequests()) assert.equal("reviewReport" in listed, false);
+    assert.deepEqual((await store.getPullRequest("legacy-1")).reviewReport, REPORT);
 
     const moved = rawRows(path, "legacy-1");
     assert.equal("reviewReport" in moved.main, false);
@@ -156,12 +156,12 @@ test("opening an older database moves inline reports out once", () => {
   }
 });
 
-test("a report written inline by a process on the old code wins until the next write moves it", () => {
+test("a report written inline by a process on the old code wins until the next write moves it", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    store.updatePullRequest(pullRequest.id, { reviewReport: { version: 1 } });
+    const pullRequest = await submit(store);
+    await store.updatePullRequest(pullRequest.id, { reviewReport: { version: 1 } });
 
     // 旧コードの審査ワーカーは記録全体を本体へ書く。
     const writer = new DatabaseSync(path);
@@ -176,11 +176,11 @@ test("a report written inline by a process on the old code wins until the next w
       writer.close();
     }
 
-    assert.equal("reviewReport" in store.listPullRequests()[0], false);
-    assert.equal(store.listPullRequests()[0].reviewReportVersion, 3);
-    assert.deepEqual(store.getPullRequest(pullRequest.id).reviewReport, REPORT);
+    assert.equal("reviewReport" in (await store.listPullRequests())[0], false);
+    assert.equal((await store.listPullRequests())[0].reviewReportVersion, 3);
+    assert.deepEqual((await store.getPullRequest(pullRequest.id)).reviewReport, REPORT);
 
-    store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
     const raw = rawRows(path, pullRequest.id);
     assert.equal("reviewReport" in raw.main, false);
     assert.deepEqual(raw.side, REPORT);
@@ -189,15 +189,15 @@ test("a report written inline by a process on the old code wins until the next w
   }
 });
 
-test("the list include=reviewReport path reads report bodies from the side table", () => {
+test("the list include=reviewReport path reads report bodies from the side table", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    store.updatePullRequest(pullRequest.id, { reviewReport: REPORT });
-    const listed = store.listPullRequests();
+    const pullRequest = await submit(store);
+    await store.updatePullRequest(pullRequest.id, { reviewReport: REPORT });
+    const listed = await store.listPullRequests();
 
-    const withReports = JSON.parse(listResponseBody(listed, {
+    const withReports = JSON.parse(await renderListResponse(listed, {
       view: "full",
       state: "all",
       includeReviewReport: true,
@@ -216,10 +216,10 @@ test("the list include=reviewReport path reads report bodies from the side table
   }
 });
 
-test("the one-time move runs in small batches and finishes past records that only nest the key", () => {
+test("the one-time move runs in small batches and finishes past records that only nest the key", async () => {
   const { directory, path } = fixture();
   try {
-    const database = openRevisorDatabase(path);
+    const database = await openRawRevisorDatabase(path);
     const insert = database.prepare("INSERT INTO pull_requests (id, record) VALUES (?, ?)");
     for (let index = 1; index <= 5; index += 1) {
       const id = `legacy-${index}`;
@@ -232,13 +232,13 @@ test("the one-time move runs in small batches and finishes past records that onl
     const batches = [];
     let afterId = "";
     for (;;) {
-      const result = splitInlineReviewReportBatch(database, { afterId, limit: 2 });
+      const result = await splitInlineReviewReportBatch(rawPort(database), { afterId, limit: 2 });
       batches.push(result.moved);
       if (result.done) break;
       afterId = result.lastId;
     }
     assert.deepEqual(batches, [1, 2, 1, 0]);
-    assert.equal(needsReviewReportSplit(database), false);
+    assert.equal(await needsReviewReportSplit(rawPort(database)), false);
     const remaining = database
       .prepare("SELECT count(*) AS count FROM pull_requests WHERE instr(record, '\"reviewReport\":') > 0")
       .get().count;
@@ -246,8 +246,8 @@ test("the one-time move runs in small batches and finishes past records that onl
     database.close();
 
     const store = createStore(path);
-    assert.equal(store.getPullRequest("legacy-5").reviewReport.version, 5);
-    assert.equal(store.listPullRequests().find((pr) => pr.id === "legacy-4").reviewReportVersion, 4);
+    assert.equal((await store.getPullRequest("legacy-5")).reviewReport.version, 5);
+    assert.equal((await store.listPullRequests()).find((pr) => pr.id === "legacy-4").reviewReportVersion, 4);
   } finally {
     removeFixture(directory);
   }

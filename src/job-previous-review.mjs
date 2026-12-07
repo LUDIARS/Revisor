@@ -1,3 +1,5 @@
+import { queryOne } from "./db-port.mjs";
+
 // 再検証の job が読む「前回の審査」を、 job の request に埋めずに別の表で持つ。
 //
 // 以前は request に前回の PR 記録を丸ごと埋めていたため、 終わった job が 1 件数 MB を
@@ -18,11 +20,12 @@ const TABLE_SCHEMA = `
   )
 `;
 
-export function ensurePreviousReviewTable(database) {
-  const present = database
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'job_previous_reviews'")
-    .get();
-  if (!present) database.exec(TABLE_SCHEMA);
+export async function ensurePreviousReviewTable(db) {
+  const present = await queryOne(
+    db,
+    "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'job_previous_reviews'",
+  );
+  if (!present) await db.exec(TABLE_SCHEMA);
 }
 
 function isInlinePreviousReview(value) {
@@ -50,18 +53,19 @@ export function detachPreviousReview(request) {
   };
 }
 
-export function storePreviousReview(database, jobId, request, previousReview, createdAt) {
-  database.prepare(
+export async function storePreviousReview(tx, jobId, request, previousReview, createdAt) {
+  await tx.exec(
     "INSERT INTO job_previous_reviews (job_id, local_pr_id, attempt_id, created_at, record)"
     + " VALUES (?, ?, ?, ?, ?)"
     + " ON CONFLICT(job_id) DO UPDATE SET local_pr_id = excluded.local_pr_id,"
     + " attempt_id = excluded.attempt_id, created_at = excluded.created_at, record = excluded.record",
-  ).run(
-    jobId,
-    request.previousReviewRef?.localPrId ?? null,
-    request.previousReviewRef?.attemptId ?? null,
-    createdAt,
-    JSON.stringify(previousReview),
+    [
+      jobId,
+      request.previousReviewRef?.localPrId ?? null,
+      request.previousReviewRef?.attemptId ?? null,
+      createdAt,
+      JSON.stringify(previousReview),
+    ],
   );
 }
 
@@ -72,25 +76,26 @@ export function storePreviousReview(database, jobId, request, previousReview, cr
  * 参照があるのに中身が無い (終わった job の掃除で消えた) ときは null を渡し、
  * 再検証の側が「前回の結果が無い」と明示的に失敗する。
  */
-export function attachPreviousReview(database, job) {
+export async function attachPreviousReview(db, job) {
   if (!job?.request) return job;
   if (isInlinePreviousReview(job.request.previousReview)) return job;
   const row = job.request.previousReviewRef
-    ? database.prepare("SELECT record FROM job_previous_reviews WHERE job_id = ?").get(job.id)
-    : undefined;
+    ? await queryOne(db, "SELECT record FROM job_previous_reviews WHERE job_id = ?", [job.id])
+    : null;
   return {
     ...job,
     request: { ...job.request, previousReview: row ? JSON.parse(row.record) : null },
   };
 }
 
-export function dropPreviousReview(database, jobId) {
-  database.prepare("DELETE FROM job_previous_reviews WHERE job_id = ?").run(jobId);
+export async function dropPreviousReview(tx, jobId) {
+  await tx.exec("DELETE FROM job_previous_reviews WHERE job_id = ?", [jobId]);
 }
 
 /** jobs に行の無い中身を消す (job を消す経路が中身を消し損ねた場合の後始末)。 */
-export function dropOrphanPreviousReviews(database) {
-  return database.prepare(
+export async function dropOrphanPreviousReviews(tx) {
+  const { changes } = await tx.exec(
     "DELETE FROM job_previous_reviews WHERE job_id NOT IN (SELECT id FROM jobs)",
-  ).run().changes;
+  );
+  return changes;
 }

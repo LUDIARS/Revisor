@@ -17,7 +17,6 @@ import { dirname, join } from "node:path";
 // 正常な owner は pid の生存だけで判定し、長時間の審査を時刻だけで stale にしない。
 const INCOMPLETE_LOCK_STALE_MS = 120_000;
 const POLL_MS = 25;
-const syncSleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 
 function lockDirectory(path) {
   return `${path}.lock`;
@@ -106,7 +105,6 @@ function acquireOnce(directory, label, now) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const sleepSync = (ms) => Atomics.wait(syncSleepBuffer, 0, 0, ms);
 
 function releaseLock(directory, token) {
   // 古い保持者の finally が、既に奪取・再取得された別所有者の lock を消さないようにする。
@@ -148,33 +146,6 @@ export function tryAcquireLock(path, { label = "revisor", now = () => Date.now()
     released = true;
     releaseLock(directory, token);
   };
-}
-
-/**
- * 同期 API の read-modify-write をプロセス間で直列化する。
- *
- * @implements SPEC-DAEMONLESS-PROCESS-LOCKS
- */
-export function withFileLockSync(path, run, {
-  label = "revisor",
-  timeoutMs = 60_000,
-  now = () => Date.now(),
-} = {}) {
-  const directory = lockDirectory(path);
-  mkdirSync(dirname(directory), { recursive: true });
-  const deadline = now() + timeoutMs;
-  let token;
-  while (!(token = acquireOnce(directory, label, now()))) {
-    if (now() >= deadline) {
-      throw new Error(`Timed out after ${timeoutMs}ms waiting for the Revisor lock at ${directory}.`);
-    }
-    sleepSync(POLL_MS);
-  }
-  try {
-    return run();
-  } finally {
-    releaseLock(directory, token);
-  }
 }
 
 /**

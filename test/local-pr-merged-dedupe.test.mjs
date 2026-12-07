@@ -17,8 +17,8 @@ function createStore() {
   return { store, directory };
 }
 
-function submit(store, headSha) {
-  return store.createPullRequestIfAbsent({
+async function submit(store, headSha) {
+  return (await store.createPullRequestIfAbsent({
     repository: "LUDIARS/Portus",
     title: "feat(file-follow)",
     body: "",
@@ -27,28 +27,28 @@ function submit(store, headSha) {
     baseRef: "main",
     headSha,
     baseSha: "b".repeat(40),
-  }).pullRequest;
+  })).pullRequest;
 }
 
-test("finds the merged pull request for a resubmitted head", (t) => {
+test("finds the merged pull request for a resubmitted head", async (t) => {
   const { store, directory } = createStore();
   t.after(() => removeFixture(directory));
   const head = "e".repeat(40);
-  const first = submit(store, head);
-  store.updatePullRequest(first.id, { status: "merged" });
+  const first = await submit(store, head);
+  await store.updatePullRequest(first.id, { status: "merged" });
 
   // The open-only lookup no longer sees it, so the resubmission used to create a second PR.
-  assert.equal(store.findExactPullRequest("LUDIARS/Portus", head), null);
-  const merged = store.findMergedPullRequestByHead("ludiars/portus", head.toUpperCase());
+  assert.equal(await store.findExactPullRequest("LUDIARS/Portus", head), null);
+  const merged = await store.findMergedPullRequestByHead("ludiars/portus", head.toUpperCase());
   assert.equal(merged?.id, first.id);
   assert.equal(merged?.status, "merged");
 });
 
-test("does not match a different head or an open pull request", (t) => {
+test("does not match a different head or an open pull request", async (t) => {
   const { store, directory } = createStore();
   t.after(() => removeFixture(directory));
-  const open = submit(store, "c".repeat(40));
-  assert.equal(store.findMergedPullRequestByHead("LUDIARS/Portus", "c".repeat(40)), null);
-  store.updatePullRequest(open.id, { status: "merged" });
-  assert.equal(store.findMergedPullRequestByHead("LUDIARS/Portus", "d".repeat(40)), null);
+  const open = await submit(store, "c".repeat(40));
+  assert.equal(await store.findMergedPullRequestByHead("LUDIARS/Portus", "c".repeat(40)), null);
+  await store.updatePullRequest(open.id, { status: "merged" });
+  assert.equal(await store.findMergedPullRequestByHead("LUDIARS/Portus", "d".repeat(40)), null);
 });

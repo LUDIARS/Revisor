@@ -63,7 +63,7 @@ export function createReviewContext({
   });
   const announceLifecycle = async (event, pullRequest) => {
     if (event === "merged" || event === "bypass_merged") {
-      const repository = store.getRepository(pullRequest.repository);
+      const repository = await store.getRepository(pullRequest.repository);
       await notifyRepository({
         repository,
         event: "merged",

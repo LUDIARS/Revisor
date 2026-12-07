@@ -21,7 +21,7 @@ import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 async function waitForCheckStatus(store, id, checkStatus) {
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    const pullRequest = store.getPullRequest(id);
+    const pullRequest = await store.getPullRequest(id);
     if (pullRequest.checkStatus === checkStatus) return pullRequest;
     await new Promise((resolve) => setImmediate(resolve));
   }
@@ -98,7 +98,7 @@ function passingPublisher() {
   });
 }
 
-test("reuses the list until store data or decision settings change", () => {
+test("reuses the list until store data or decision settings change", async () => {
   let version = "1:0";
   let settings = { autoMergeEnabled: false };
   const record = {
@@ -112,16 +112,16 @@ test("reuses the list until store data or decision settings change", () => {
     queue: {},
     loadSettings: () => settings,
   });
-  const first = service.listPullRequests();
-  assert.strictEqual(service.listPullRequests(), first);
+  const first = await service.listPullRequests();
+  assert.strictEqual(await service.listPullRequests(), first);
   version = "1:1";
-  const afterWrite = service.listPullRequests();
+  const afterWrite = await service.listPullRequests();
   assert.notStrictEqual(afterWrite, first);
   settings = { autoMergeEnabled: true };
-  assert.notStrictEqual(service.listPullRequests(), afterWrite);
+  assert.notStrictEqual(await service.listPullRequests(), afterWrite);
 });
 
-test("repositories reuse stored PR records until the store data changes", () => {
+test("repositories reuse stored PR records until the store data changes", async () => {
   let version = "1:0";
   let reads = 0;
   const service = new LocalPrService({
@@ -136,11 +136,11 @@ test("repositories reuse stored PR records until the store data changes", () => 
     queue: {},
     loadSettings: () => ({}),
   });
-  service.listRepositories();
-  service.listRepositories();
+  await service.listRepositories();
+  await service.listRepositories();
   assert.strictEqual(reads, 1);
   version = "1:1";
-  service.listRepositories();
+  await service.listRepositories();
   assert.strictEqual(reads, 2);
 });
 
@@ -196,7 +196,7 @@ test("registers tests, queues a local-only PR, and squash merges it", async () =
     });
     assert.equal(git(fixture.repoPath, "branch", "-r"), "");
 
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: queued.headSha,
     });
@@ -242,7 +242,7 @@ test("an explicit merge acknowledges the sole Genius human-decision hold", async
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "action_required",
       reviewedHeadSha: pullRequest.headSha,
       reviewer: "genius",
@@ -272,7 +272,7 @@ test("an automatic merge never acknowledges the Genius human-decision hold", asy
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "action_required",
       reviewedHeadSha: pullRequest.headSha,
       reviewer: "genius",
@@ -284,7 +284,7 @@ test("an automatic merge never acknowledges the Genius human-decision hold", asy
       () => service.mergePullRequest(pullRequest.id, { humanApproved: false }),
       /Only an Open \/ Test OK local PR can be squash merged/,
     );
-    assert.equal(store.getPullRequest(pullRequest.id).status, "open");
+    assert.equal((await store.getPullRequest(pullRequest.id)).status, "open");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -302,7 +302,7 @@ test("a Genius decision cannot acknowledge an additional merge blocker", async (
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "action_required",
       reviewedHeadSha: pullRequest.headSha,
       reviewer: "genius",
@@ -314,7 +314,7 @@ test("a Genius decision cannot acknowledge an additional merge blocker", async (
       () => service.mergePullRequest(pullRequest.id),
       /Only an Open \/ Test OK local PR can be squash merged/,
     );
-    assert.equal(store.getPullRequest(pullRequest.id).status, "open");
+    assert.equal((await store.getPullRequest(pullRequest.id)).status, "open");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -353,7 +353,7 @@ test("re-queues a reviewed local PR against a moved head with a full intent revi
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "action_required",
       reviewedHeadSha: pullRequest.headSha,
       intentReviewCompleted: true,
@@ -370,7 +370,7 @@ test("re-queues a reviewed local PR against a moved head with a full intent revi
     const movedHead = git(fixture.repoPath, "rev-parse", "feat/local");
 
     const retried = await service.retryPullRequest(pullRequest.id, { noticeSessionId: "successor" });
-    assert.equal(store.getPullRequest(pullRequest.id).noticeSessionId, "successor");
+    assert.equal((await store.getPullRequest(pullRequest.id)).noticeSessionId, "successor");
     assert.equal(retried.sessionId, pullRequest.sessionId);
     assert.equal(submitted.length, 2);
     assert.equal(submitted[1].headSha, movedHead);
@@ -418,7 +418,7 @@ test("hands a resolved merge conflict to the runner as changed content", async (
       headRef: "feat/local",
     });
     // 審査を通ったあと base と衝突してマージが落ちた PR の状態。
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "action_required",
       reviewedHeadSha: pullRequest.headSha,
       intentReviewCompleted: true,
@@ -453,7 +453,7 @@ test("hands a resolved merge conflict to the runner as changed content", async (
     assert.equal(submitted[1].reviewedContentUnchanged, false);
     assert.equal(submitted[1].previousReview.reviewedHeadSha, pullRequest.headSha);
     // 記録は使い捨て。 次の head を無条件に免除しないよう再投入で消えている。
-    assert.equal(store.getPullRequest(pullRequest.id).mergeConflictAfterReview, null);
+    assert.equal((await store.getPullRequest(pullRequest.id)).mergeConflictAfterReview, null);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -604,7 +604,7 @@ test("a superseded job neither overwrites nor announces the current review", asy
     }
     assert.equal(runs.length, 2);
     assert.equal(runs[1].headSha, movedHead);
-    const current = store.getPullRequest(submitted.id);
+    const current = await store.getPullRequest(submitted.id);
     assert.notEqual(current.checkStatus, "failed");
     assert.equal(current.error, null);
     assert.equal(current.headSha, movedHead);
@@ -648,7 +648,7 @@ test("refuses to re-queue a merged local PR", async () => {
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, { status: "merged" });
+    await store.updatePullRequest(pullRequest.id, { status: "merged" });
     await assert.rejects(
       () => service.retryPullRequest(pullRequest.id),
       /Only an open local PR can be reviewed again/,
@@ -694,7 +694,7 @@ function submission() {
 async function readyToMerge(fixture, store, securityScan = passingSecurityScan()) {
   const service = await registeredService(fixture, store, securityScan);
   const pullRequest = await service.submitPullRequest(submission());
-  store.updatePullRequest(pullRequest.id, {
+  await store.updatePullRequest(pullRequest.id, {
     checkStatus: "test_ok",
     reviewedHeadSha: git(fixture.repoPath, "rev-parse", "feat/local"),
   });
@@ -836,7 +836,7 @@ test("blocks the squash merge on pre-merge security findings", async () => {
     assert.equal(scanned.length, 1);
     assert.equal(scanned[0].diffBase, fixture.baseSha);
     assert.equal(git(fixture.repoPath, "rev-parse", "main"), fixture.baseSha);
-    assert.equal(store.getPullRequest(pullRequest.id).status, "open");
+    assert.equal((await store.getPullRequest(pullRequest.id)).status, "open");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -873,7 +873,7 @@ test("blocks the squash merge when the pre-merge scan returns no usable result",
       /produced no usable result/,
     );
     assert.equal(git(fixture.repoPath, "rev-parse", "main"), fixture.baseSha);
-    assert.equal(store.getPullRequest(pullRequest.id).status, "open");
+    assert.equal((await store.getPullRequest(pullRequest.id)).status, "open");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -980,8 +980,8 @@ test("merges without touching an uncommitted submodule pointer in the source che
  * `Unexpected token 'S', "SQLite for"...` で落ち続けていた (テスト対象ではなく
  * ヘルパが古かった)。 store の API で書けば保存形式に依存しない。
  */
-function forceCheckStatus(store, id, checkStatus) {
-  const updated = store.updatePullRequest(id, { checkStatus });
+async function forceCheckStatus(store, id, checkStatus) {
+  const updated = await store.updatePullRequest(id, { checkStatus });
   assert.equal(updated.checkStatus, checkStatus);
 }
 
@@ -1023,14 +1023,14 @@ test("re-queues reviews left running by a crashed process", async () => {
   const submissions = [];
   try {
     const { service, pullRequest } = await submittedPullRequest(fixture, store, submissions);
-    forceCheckStatus(store, pullRequest.id, "running");
+    await forceCheckStatus(store, pullRequest.id, "running");
 
     const recovery = await service.recoverInterruptedReviews();
 
     assert.equal(recovery.scanned, 1);
     assert.equal(recovery.recovered.length, 1);
     assert.equal(recovery.failed.length, 0);
-    assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "queued");
+    assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "queued");
     // 再投入は force 必須 (同一 head の settled job にフォールバックさせない)。
     assert.equal(submissions.at(-1).options?.force, true);
   } finally {
@@ -1044,12 +1044,12 @@ test("re-queues reviews still marked queued after a restart", async () => {
   const submissions = [];
   try {
     const { service, pullRequest } = await submittedPullRequest(fixture, store, submissions);
-    forceCheckStatus(store, pullRequest.id, "queued");
+    await forceCheckStatus(store, pullRequest.id, "queued");
 
     const recovery = await service.recoverInterruptedReviews();
 
     assert.equal(recovery.recovered.length, 1);
-    assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "queued");
+    assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "queued");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -1061,14 +1061,14 @@ test("leaves settled reviews untouched during recovery", async () => {
   const submissions = [];
   try {
     const { service, pullRequest } = await submittedPullRequest(fixture, store, submissions);
-    forceCheckStatus(store, pullRequest.id, "test_ok");
+    await forceCheckStatus(store, pullRequest.id, "test_ok");
     const before = submissions.length;
 
     const recovery = await service.recoverInterruptedReviews();
 
     assert.equal(recovery.scanned, 0);
     assert.equal(submissions.length, before);
-    assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "test_ok");
+    assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "test_ok");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -1088,7 +1088,7 @@ test("announces an unresumable review once, with the restart reason", async () =
         lifecycle.push([event, record.error]);
       },
     });
-    forceCheckStatus(store, pullRequest.id, "running");
+    await forceCheckStatus(store, pullRequest.id, "running");
 
     const recovery = await service.recoverInterruptedReviews();
 
@@ -1106,7 +1106,7 @@ test("fails an interrupted review that can no longer be resumed", async () => {
   const submissions = [];
   try {
     const { service, pullRequest } = await submittedPullRequest(fixture, store, submissions);
-    forceCheckStatus(store, pullRequest.id, "running");
+    await forceCheckStatus(store, pullRequest.id, "running");
     // head ブランチが消えると refs 再解決に失敗する。
     git(fixture.repoPath, "branch", "-D", "feat/local");
 
@@ -1114,7 +1114,7 @@ test("fails an interrupted review that can no longer be resumed", async () => {
 
     assert.equal(recovery.recovered.length, 0);
     assert.equal(recovery.failed.length, 1);
-    const settled = store.getPullRequest(pullRequest.id);
+    const settled = await store.getPullRequest(pullRequest.id);
     // ゾンビのまま残さず、必ず終端状態へ落とす。
     assert.equal(settled.checkStatus, "failed");
     assert.match(settled.error, /Revisor restarted while this review was in flight/);
@@ -1146,7 +1146,7 @@ test("a merge conflict drops the PR to action_required instead of leaving it Tes
       title: "conflicting", body: "", author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: pullRequest.headSha,
       reviewStages: {
@@ -1156,13 +1156,13 @@ test("a merge conflict drops the PR to action_required instead of leaving it Tes
 
     await assert.rejects(service.mergePullRequest(pullRequest.id), MergeConflictError);
 
-    const after = store.getPullRequest(pullRequest.id);
+    const after = await store.getPullRequest(pullRequest.id);
     assert.equal(after.status, "open");
     assert.equal(after.checkStatus, "action_required");
     assert.match(after.reasons.join(" "), /conflicts/);
     assert.equal(after.mergeConflictAfterReview.reviewedHeadSha, pullRequest.headSha);
     // Test OK から外れたので Test Forum の候補にも載らない。
-    assert.deepEqual(store.testWorkflowProducts(), []);
+    assert.deepEqual(await store.testWorkflowProducts(), []);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -1197,14 +1197,14 @@ test("a stale review is re-queued automatically on merge", async () => {
       title: "stale", body: "", author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: pullRequest.headSha,
     });
 
     await assert.rejects(service.mergePullRequest(pullRequest.id), StaleReviewError);
 
-    const after = store.getPullRequest(pullRequest.id);
+    const after = await store.getPullRequest(pullRequest.id);
     assert.equal(after.status, "open");
     assert.equal(after.checkStatus, "queued");
     // A legacy/custom merge can omit StaleReviewError.headSha. The limiter must
@@ -1262,13 +1262,13 @@ test("stops re-queueing a head that keeps coming back stale", async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       restore();
       await assert.rejects(service.mergePullRequest(pullRequest.id), StaleReviewError);
-      assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "queued");
+      assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "queued");
     }
     const requeued = submissions.length;
 
     restore();
     await assert.rejects(service.mergePullRequest(pullRequest.id), StaleReviewError);
-    const held = store.getPullRequest(pullRequest.id);
+    const held = await store.getPullRequest(pullRequest.id);
     assert.equal(held.checkStatus, "action_required");
     assert.equal(submissions.length, requeued, "the bounded PR must not be re-queued again");
     assert.match(held.reasons.join(" "), /自動再審査を停止/);
@@ -1305,7 +1305,7 @@ test("a bypass merge lands without a review and is marked for follow-up", async 
       headRef: "feat/local",
     });
     // 審査は一度も通っていない。 通常経路ならここで止まる状態。
-    assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "queued");
+    assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "queued");
 
     await assert.rejects(
       service.mergePullRequest(pullRequest.id, { bypass: { reason: "  " } }),
@@ -1347,7 +1347,7 @@ test("an ordinary merge carries no bypass mark", async () => {
       title: "ordinary", body: "", author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: pullRequest.headSha,
     });
@@ -1386,7 +1386,7 @@ test("durable job cleanup failure does not turn a completed merge into a failure
       title: "ordinary", body: "", author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: pullRequest.headSha,
       jobId: "job-1",
@@ -1396,7 +1396,7 @@ test("durable job cleanup failure does not turn a completed merge into a failure
 
     assert.equal(merged.status, "merged");
     assert.equal(merged.jobId, null);
-    assert.equal(store.getPullRequest(pullRequest.id).mergeError, null);
+    assert.equal((await store.getPullRequest(pullRequest.id)).mergeError, null);
     // 「最後の行」ではなく「その記録があること」を見る。 マージ後には他の観測
     // (登録 checkout の同期判定など) も記録され、 順番はこのテストの関心ではない。
     const settlement = logs.find((entry) => entry.event === "review_job_settlement_failed");
@@ -1437,7 +1437,7 @@ test("the auto-merge sweep ignores legacy draft metadata", async () => {
       title: "eligible", body: "", author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(eligible.id, {
+    await store.updatePullRequest(eligible.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: eligible.headSha,
       mergeRisk: { score: 5, factors: [] },
@@ -1455,7 +1455,7 @@ test("the auto-merge sweep ignores legacy draft metadata", async () => {
       headRef: "feat/draft",
       draft: true,
     });
-    store.updatePullRequest(draft.id, {
+    await store.updatePullRequest(draft.id, {
       draft: true,
       checkStatus: "test_ok",
       reviewedHeadSha: draft.headSha,
@@ -1467,10 +1467,10 @@ test("the auto-merge sweep ignores legacy draft metadata", async () => {
 
     assert.deepEqual(summary, { attempted: 2, merged: 2, failed: 0 });
     assert.deepEqual(new Set(mergedIds), new Set([eligible.id, draft.id]));
-    const after = store.getPullRequest(eligible.id);
+    const after = await store.getPullRequest(eligible.id);
     assert.equal(after.status, "merged");
     assert.equal(after.autoMerge.merged, true);
-    assert.equal(store.getPullRequest(draft.id).status, "merged");
+    assert.equal((await store.getPullRequest(draft.id)).status, "merged");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -1561,7 +1561,7 @@ test("a sweep and a review-completion auto-merge never squash the same PR at onc
       title: "eligible", body: "", author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(eligible.id, {
+    await store.updatePullRequest(eligible.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: eligible.headSha,
       mergeRisk: { score: 5, factors: [] },
@@ -1583,7 +1583,7 @@ test("a sweep and a review-completion auto-merge never squash the same PR at onc
     // 起点が違っても squash が同時に 2 本走ることはなく、実際に走ったのは 1 本だけ。
     assert.equal(concurrent, 1);
     assert.deepEqual(mergedIds, [eligible.id]);
-    assert.equal(store.getPullRequest(eligible.id).status, "merged");
+    assert.equal((await store.getPullRequest(eligible.id)).status, "merged");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -1602,9 +1602,9 @@ test("the sweep re-reads each candidate and skips one merged mid-sweep", async (
     merge: async ({ pullRequest }) => {
       mergedIds.push(pullRequest.id);
       // 1 件目のマージ中に、残りの候補が別経路でマージ済みになる。
-      for (const candidate of store.listPullRequests()) {
+      for (const candidate of await store.listPullRequests()) {
         if (candidate.id !== pullRequest.id && candidate.status === "open") {
-          store.updatePullRequest(candidate.id, {
+          await store.updatePullRequest(candidate.id, {
             status: "merged",
             mergeCommitSha: "e".repeat(40),
           });
@@ -1637,7 +1637,7 @@ test("the sweep re-reads each candidate and skips one merged mid-sweep", async (
         title: headRef, body: "", author: "neco",
         headRef,
       });
-      store.updatePullRequest(pullRequest.id, {
+      await store.updatePullRequest(pullRequest.id, {
         checkStatus: "test_ok",
         reviewedHeadSha: pullRequest.headSha,
         mergeRisk: { score: 5, factors: [] },
@@ -1686,15 +1686,15 @@ test("closes an open local PR and keeps it out of the test workflow", async () =
       headRef: "feat/local",
     });
     // 審査が終わって test_ok になった PR を、 マージせずに取り下げる。
-    store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
-    assert.equal(service.testWorkflowProducts().length, 1);
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
+    assert.equal((await service.testWorkflowProducts()).length, 1);
 
     const closed = await service.closePullRequest(pullRequest.id, { reason: " 別経路で main へ入った " });
     assert.equal(closed.status, "closed");
     assert.equal(closed.closeReason, "別経路で main へ入った");
     assert.ok(closed.closedAt);
     // 取り下げた PR は「テストして」と人間へ出し続けない。
-    assert.deepEqual(service.testWorkflowProducts(), []);
+    assert.deepEqual(await service.testWorkflowProducts(), []);
     // 通知が無いと、 PR を待っている人と Discord スレッドが開いたまま取り残される。
     assert.deepEqual(announced, [{ event: "created", status: "open" }, { event: "closed", status: "closed" }]);
   } finally {
@@ -1729,7 +1729,7 @@ test("a closed local PR can be neither merged, re-queued, nor closed twice", asy
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
     await service.closePullRequest(pullRequest.id, { reason: "不要になった" });
 
     await assert.rejects(
@@ -1778,7 +1778,7 @@ test("refuses to close a local PR while its review is in flight", async () => {
     });
     // 提出直後は queued。 走っているワーカーが結果を書き戻すので、 ここで closed に
     // しても上書きされて open へ戻ったように見えるだけになる。
-    assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "queued");
+    assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "queued");
     await assert.rejects(
       () => service.closePullRequest(pullRequest.id, { reason: "不要になった" }),
       /A local PR under review cannot be closed/,
@@ -1826,7 +1826,7 @@ test("refuses to close a local PR while its squash merge is in flight", async ()
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: pullRequest.headSha,
     });
@@ -1841,7 +1841,7 @@ test("refuses to close a local PR while its squash merge is in flight", async ()
     await merging;
 
     // マージは踏み潰されずに記録され、取り下げは通らなかった。
-    const after = store.getPullRequest(pullRequest.id);
+    const after = await store.getPullRequest(pullRequest.id);
     assert.equal(after.status, "merged");
     assert.equal(after.closeReason, undefined);
     // マージが終われば締め出しは解ける (終局済みとして拒否される)。
@@ -1877,7 +1877,7 @@ test("refuses to close a local PR without a reason", async () => {
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
 
     await assert.rejects(
       () => service.closePullRequest(pullRequest.id),
@@ -1888,7 +1888,7 @@ test("refuses to close a local PR without a reason", async () => {
       /requires a reason/,
     );
     // 弾いたなら状態も通知も動かさない。
-    assert.equal(store.getPullRequest(pullRequest.id).status, "open");
+    assert.equal((await store.getPullRequest(pullRequest.id)).status, "open");
     assert.deepEqual(announced, ["created"]);
   } finally {
     removeFixture(fixture.directory);
@@ -1958,7 +1958,7 @@ test("retries a queued local PR when no durable review job remains", async () =>
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, { checkStatus: "queued" });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "queued" });
 
     const retried = await service.retryPullRequest(pullRequest.id);
 
@@ -2051,7 +2051,7 @@ test("refuses a manual retry while the durable review job is still active", asyn
     });
     for (const checkStatus of ["queued", "running"]) {
       if (checkStatus === "running") await jobs.claimNext();
-      store.updatePullRequest(pullRequest.id, { checkStatus });
+      await store.updatePullRequest(pullRequest.id, { checkStatus });
       await assert.rejects(
         () => service.retryPullRequest(pullRequest.id),
         /under review cannot be re-queued at the same head/,
@@ -2079,11 +2079,11 @@ test("a forced manual retry settles the stalled review job and re-queues it", as
       async submit(request, options) {
         submissions += 1;
         if (submissions === 2) {
-          ownershipRevokedBeforeRetry = store.getPullRequest(request.localPrId).jobId === null;
+          ownershipRevokedBeforeRetry = (await store.getPullRequest(request.localPrId)).jobId === null;
         }
         const { job, created } = await jobs.enqueue(request, options);
         if (created || job.status === "queued") {
-          store.updatePullRequest(request.localPrId, {
+          await store.updatePullRequest(request.localPrId, {
             jobId: job.id,
             checkStatus: "queued",
           });
@@ -2108,17 +2108,17 @@ test("a forced manual retry settles the stalled review job and re-queues it", as
       headRef: "feat/local",
     });
     const claimed = await jobs.claimNext();
-    store.updatePullRequest(pullRequest.id, { checkStatus: "running", jobId: claimed.id });
-    assert.equal(jobs.state().running, 1);
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "running", jobId: claimed.id });
+    assert.equal((await jobs.state()).running, 1);
 
     const requeued = await service.retryPullRequest(pullRequest.id, { force: true });
 
     assert.equal(requeued.checkStatus, "queued");
-    assert.equal(jobs.state().running, 0, "the stalled job is settled, not left running");
-    assert.equal(jobs.state().queued, 1, "the replacement job is durable");
+    assert.equal((await jobs.state()).running, 0, "the stalled job is settled, not left running");
+    assert.equal((await jobs.state()).queued, 1, "the replacement job is durable");
     assert.equal(submissions, 2, "the review is submitted again");
     assert.equal(ownershipRevokedBeforeRetry, true, "the stalled worker loses reporter ownership first");
-    assert.equal(jobs.get(claimed.id).status, "failed", "the abandonment reason remains in history");
+    assert.equal((await jobs.get(claimed.id)).status, "failed", "the abandonment reason remains in history");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -2152,7 +2152,7 @@ test("a forced retry fails closed when durable job settlement is unavailable", a
       /requires the durable review job store/,
     );
     assert.equal(submissions, 1, "no duplicate review is submitted without job settlement");
-    assert.equal(store.getPullRequest(pullRequest.id).checkStatus, "queued");
+    assert.equal((await store.getPullRequest(pullRequest.id)).checkStatus, "queued");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -2226,7 +2226,7 @@ test("re-lands the next PR itself after another merge advanced the base", async 
         author: "neco",
         headRef,
       });
-      store.updatePullRequest(pullRequest.id, {
+      await store.updatePullRequest(pullRequest.id, {
         checkStatus: "test_ok",
         reviewedHeadSha: pullRequest.headSha,
       });
@@ -2321,7 +2321,7 @@ test("returns the conflicting file list when the re-landing conflicts", async ()
         author: "neco",
         headRef,
       });
-      store.updatePullRequest(pullRequest.id, {
+      await store.updatePullRequest(pullRequest.id, {
         checkStatus: "test_ok",
         reviewedHeadSha: pullRequest.headSha,
       });
@@ -2338,7 +2338,7 @@ test("returns the conflicting file list when the re-landing conflicts", async ()
 
     assert.ok(error instanceof MergeConflictError, `unexpected result: ${error}`);
     assert.deepEqual(error.conflictedPaths, ["product.txt"]);
-    const held = store.getPullRequest(conflicting.id);
+    const held = await store.getPullRequest(conflicting.id);
     assert.equal(held.checkStatus, "action_required");
     assert.match(held.reasons[0], /product\.txt/);
     assert.equal(held.status, "open");
@@ -2379,7 +2379,7 @@ test("マージ済みだが登録 checkout へ降りなかったことを PR に
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: queued.headSha,
     });
@@ -2433,7 +2433,7 @@ test("登録 checkout へ降りたら未反映の印は残さない", async () =
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "test_ok",
       reviewedHeadSha: queued.headSha,
     });
@@ -2453,7 +2453,7 @@ test("high risk queues full autofix instead of reusing the passing review", asyn
   const store = new LocalPrStore({ path: join(fixture.directory, "risk-state.json") });
   const submissions = [];
   const service = new LocalPrService({ store,
-    queue: { async submit(request) { submissions.push(request); store.updatePullRequest(request.localPrId, { jobId: "risk-job" }); return { id: "risk-job" }; } },
+    queue: { async submit(request) { submissions.push(request); await store.updatePullRequest(request.localPrId, { jobId: "risk-job" }); return { id: "risk-job" }; } },
     installGuard: async () => join(fixture.repoPath, ".git", "hooks", "pre-push"),
     prepareMerge: async ({ repository }) => repository,
     loadSettings: () => ({ autoMergeEnabled: true, autoMergeRiskThreshold: 100 }),
@@ -2461,7 +2461,7 @@ test("high risk queues full autofix instead of reusing the passing review", asyn
   try {
     await service.registerRepository({ repository: "LUDIARS/Product", rootPath: fixture.repoPath, baseRef: "main", testCases: [] });
     const pr = await service.submitPullRequest({ repository: "LUDIARS/Product", title: "risk", body: "", author: "neco", headRef: "feat/local" });
-    store.updatePullRequest(pr.id, { jobId: "original", checkStatus: "test_ok", reviewedHeadSha: pr.headSha,
+    await store.updatePullRequest(pr.id, { jobId: "original", checkStatus: "test_ok", reviewedHeadSha: pr.headSha,
       mergeRisk: { score: 100, factors: [] }, reasons: [], reviewer: "codex" });
     await service.autoMergeIfEligible(pr.id);
     const request = submissions.at(-1);
@@ -2469,11 +2469,11 @@ test("high risk queues full autofix instead of reusing the passing review", asyn
     assert.equal(request.reviewMode, "full");
     assert.equal(request.previousReview, null);
     assert.deepEqual(request.reusedStages, []);
-    assert.equal(store.getPullRequest(pr.id).riskReassessment.attempts, 1);
+    assert.equal((await store.getPullRequest(pr.id)).riskReassessment.attempts, 1);
     const reporter = new LocalPrReporter(store, { afterCompleted: (id) => service.autoMergeIfEligible(id) });
     await reporter.completed({ id: "risk-job", request, result: { conclusion: "success", reviewedHeadSha: "b".repeat(40),
       mergeRisk: { score: 100, factors: [] }, reasons: [], ci: [] } });
-    assert.equal(store.getPullRequest(pr.id).riskReassessment.state, "held");
+    assert.equal((await store.getPullRequest(pr.id)).riskReassessment.state, "held");
     assert.equal(submissions.length, 2);
   } finally { removeFixture(fixture.directory); }
 });
@@ -2513,7 +2513,7 @@ test("a re-review announces its start once, with the reason, to the board and th
     });
     // 初回の受付は再審査ではない。
     assert.deepEqual(restarts, []);
-    store.updatePullRequest(pullRequest.id, { checkStatus: "action_required" });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "action_required" });
 
     await service.retryPullRequest(pullRequest.id);
 
@@ -2554,7 +2554,7 @@ test("a failing session notifier does not block the re-review", async () => {
       author: "neco",
       headRef: "feat/local",
     });
-    store.updatePullRequest(pullRequest.id, { checkStatus: "action_required" });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "action_required" });
 
     const retried = await service.retryPullRequest(pullRequest.id);
     assert.equal(retried.checkStatus, "queued");
@@ -2590,7 +2590,7 @@ test("a manual re-review drops the previous high-score hold so the new review de
       headRef: "feat/local",
     });
     // 前の head の審査が登録テスト失敗で 100 を超え、保留になった状態。
-    store.updatePullRequest(pullRequest.id, {
+    await store.updatePullRequest(pullRequest.id, {
       checkStatus: "action_required",
       riskReassessment: { state: "held", completedAt: "2026-10-03T09:18:22.652Z" },
       riskNotices: { needs_human: { status: "accepted", at: "2026-10-03T09:11:12.414Z" } },
@@ -2600,7 +2600,7 @@ test("a manual re-review drops the previous high-score hold so the new review de
 
     assert.equal(retried.riskReassessment, null);
     assert.equal(retried.riskNotices, null);
-    assert.equal(store.getPullRequest(pullRequest.id).riskReassessment, null);
+    assert.equal((await store.getPullRequest(pullRequest.id)).riskReassessment, null);
     // 保留が無くなれば、次の審査結果のスコアだけで判定される。
     assert.equal(
       riskReassessmentAction({ ...retried, checkStatus: "test_ok", mergeRisk: { score: 60 } }, true),

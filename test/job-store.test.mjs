@@ -38,7 +38,7 @@ test("an unsettled job for the same head is the run the caller asked for", async
     assert.equal(first.created, true);
     assert.equal(second.created, false);
     assert.equal(second.job.id, first.job.id);
-    assert.equal(fixture.store.state().queued, 1);
+    assert.equal((await fixture.store.state()).queued, 1);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -57,9 +57,9 @@ test("a forced re-review preserves settled history and creates a new same-head j
     const forced = await fixture.store.enqueue(request(), { force: true });
     assert.equal(forced.created, true);
     assert.notEqual(forced.job.id, first.job.id);
-    assert.equal(fixture.store.state().queued, 1);
-    assert.equal(fixture.store.get(first.job.id).status, "completed");
-    assert.equal(fixture.store.list().length, 2);
+    assert.equal((await fixture.store.state()).queued, 1);
+    assert.equal((await fixture.store.get(first.job.id)).status, "completed");
+    assert.equal((await fixture.store.list()).length, 2);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -74,8 +74,8 @@ test("a forced re-review never doubles a job that is still running", async () =>
     const forced = await fixture.store.enqueue(request(), { force: true });
     assert.equal(forced.created, false, "force cannot start a second run of the same head");
     assert.equal(forced.job.id, first.job.id);
-    assert.equal(fixture.store.state().running, 1);
-    assert.equal(fixture.store.state().queued, 0);
+    assert.equal((await fixture.store.state()).running, 1);
+    assert.equal((await fixture.store.state()).queued, 0);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -151,7 +151,7 @@ test("promotion stays at the fast FIFO tail when every timestamp is identical", 
   }
 });
 
-test("legacy v1 jobs migrate to the canonical standard lane on restart", () => {
+test("legacy v1 jobs migrate to the canonical standard lane on restart", async () => {
   const fixture = storeFixture();
   try {
     writeFileSync(fixture.store.path, JSON.stringify({
@@ -169,7 +169,7 @@ test("legacy v1 jobs migrate to the canonical standard lane on restart", () => {
         updatedAt: "2026-08-01T00:00:00.000Z",
       }],
     }), "utf8");
-    const [job] = new JobStore({ path: fixture.store.path }).list();
+    const [job] = await new JobStore({ path: fixture.store.path }).list();
     assert.equal(job.reviewLane, "standard");
     assert.equal(job.request.reviewLane, "standard");
   } finally {
@@ -177,7 +177,7 @@ test("legacy v1 jobs migrate to the canonical standard lane on restart", () => {
   }
 });
 
-test("imports a separately stored legacy queue without replacing its prior archive", () => {
+test("imports a separately stored legacy queue without replacing its prior archive", async () => {
   const directory = mkdtempSync(join(tmpdir(), "revisor-jobs-legacy-archive-"));
   const path = join(directory, "revisor.db");
   const legacyPath = join(directory, "revisor.jobs.json");
@@ -187,7 +187,7 @@ test("imports a separately stored legacy queue without replacing its prior archi
     writeFileSync(legacyPath, JSON.stringify(legacy), "utf8");
     writeFileSync(previousArchive, "older backup", "utf8");
     const store = new JobStore({ path, legacyPath });
-    assert.deepEqual(store.list(), []);
+    assert.deepEqual(await store.list(), []);
     assert.equal(readFileSync(previousArchive, "utf8"), "older backup");
     assert.equal(existsSync(`${legacyPath}.migrated.1`), true);
     assert.deepEqual(JSON.parse(readFileSync(`${legacyPath}.migrated.1`, "utf8")), legacy);
@@ -232,7 +232,7 @@ test("a job whose worker died is requeued until the attempt limit, then failed",
     assert.equal(second.exhausted[0].status, "failed");
     assert.match(second.exhausted[0].error, /revisor\.jobs\.db\.worker\.log/);
     assert.equal(second.exhausted[0].error.includes(fixture.directory), false);
-    assert.equal(fixture.store.state().queued, 0);
+    assert.equal((await fixture.store.state()).queued, 0);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -246,15 +246,15 @@ test("a stalled review job can be abandoned for its local PR", async () => {
     await fixture.store.enqueue(request());
     const claimed = await fixture.store.claimNext();
     assert.equal(claimed.status, "running");
-    assert.equal(fixture.store.state().running, 1);
+    assert.equal((await fixture.store.state()).running, 1);
 
     const abandoned = await fixture.store.abandonForLocalPr("pr-1", "stalled by hand");
     assert.equal(abandoned.length, 1);
     assert.equal(abandoned[0].status, "failed");
     assert.equal(abandoned[0].error, "stalled by hand");
     assert.equal(abandoned[0].claimedPid, null);
-    assert.equal(fixture.store.state().running, 0);
-    assert.equal(fixture.store.state().queued, 0);
+    assert.equal((await fixture.store.state()).running, 0);
+    assert.equal((await fixture.store.state()).queued, 0);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -272,7 +272,7 @@ test("a late worker cannot overwrite a manually abandoned job", async () => {
 
     assert.equal(settled.status, "failed");
     assert.equal(settled.error, "stalled by hand");
-    assert.equal(fixture.store.get(claimed.id).status, "failed");
+    assert.equal((await fixture.store.get(claimed.id)).status, "failed");
   } finally {
     removeFixture(fixture.directory);
   }
@@ -288,8 +288,8 @@ test("abandoning leaves other local PRs and settled jobs untouched", async () =>
 
     const abandoned = await fixture.store.abandonForLocalPr(settled.localPrId, "stalled by hand");
     assert.deepEqual(abandoned, []);
-    assert.equal(fixture.store.get(settled.id).status, "completed");
-    assert.equal(fixture.store.state().queued, 1);
+    assert.equal((await fixture.store.get(settled.id)).status, "completed");
+    assert.equal((await fixture.store.state()).queued, 1);
   } finally {
     removeFixture(fixture.directory);
   }
@@ -312,7 +312,7 @@ test("queue state lists jobs without the review input payload", async () => {
     const { job } = await fixture.store.enqueue(request({ previousReview, reviewLane: "fast" }));
     await fixture.store.enqueue(request({ localPrId: "pr-2", number: 2, headSha: "bbb" }));
 
-    const state = fixture.store.state();
+    const state = await fixture.store.state();
     assert.equal(state.queued, 2);
     assert.equal(state.lanes.fast, 1);
     assert.equal(state.lanes.standard, 1);
@@ -328,7 +328,7 @@ test("queue state lists jobs without the review input payload", async () => {
     assert.equal(listed.reviewLane, "fast");
     assert.ok(JSON.stringify(state).length < 2_000);
     // 入力が要る処理は 1 件ずつ読む。
-    assert.deepEqual(fixture.store.get(job.id).request.previousReview, previousReview);
+    assert.deepEqual((await fixture.store.get(job.id)).request.previousReview, previousReview);
     // 状態表示で入力を読まなくても、確保は全体を返す (worker が審査に使う)。
     const claimed = await fixture.store.claimNext();
     assert.equal(claimed.id, job.id);

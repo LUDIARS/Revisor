@@ -44,7 +44,7 @@ test("scans a detached commit refspec, blocks leakage, then accepts the amended 
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({
+  await store.registerRepository({
     repository: "LUDIARS/Product",
     rootPath: state.repoPath,
     baseRef: "main",
@@ -67,7 +67,7 @@ test("scans a detached commit refspec, blocks leakage, then accepts the amended 
     });
     assert.equal(unsafe.allowed, false);
     assert.equal(unsafe.amendRequired, true);
-    assert.equal(store.getRepository("LUDIARS/Product").pushGuard.status, "amend_required");
+    assert.equal((await store.getRepository("LUDIARS/Product")).pushGuard.status, "amend_required");
 
     writeFileSync(join(state.repoPath, "config.js"), "const token = process.env.TOKEN;\n", "utf8");
     git(state.repoPath, "add", "config.js");
@@ -80,7 +80,7 @@ test("scans a detached commit refspec, blocks leakage, then accepts the amended 
       authorizedPublication: true,
     });
     assert.equal(safe.allowed, true);
-    assert.equal(store.getRepository("LUDIARS/Product").pushGuard.status, "safe");
+    assert.equal((await store.getRepository("LUDIARS/Product")).pushGuard.status, "safe");
   } finally {
     removeFixture(state.directory);
   }
@@ -90,7 +90,7 @@ test("blocks every non-main branch update before it reaches a remote", async () 
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({
+  await store.registerRepository({
     repository: "LUDIARS/Product",
     rootPath: state.repoPath,
     baseRef: "main",
@@ -108,7 +108,7 @@ test("blocks every non-main branch update before it reaches a remote", async () 
     assert.equal(result.amendRequired, false);
     assert.deepEqual(result.blockedRefs, ["refs/heads/feat/private"]);
     assert.equal(
-      store.getRepository("LUDIARS/Product").pushGuard.status,
+      (await store.getRepository("LUDIARS/Product")).pushGuard.status,
       "branch_push_blocked",
     );
   } finally {
@@ -120,7 +120,7 @@ test("blocks a direct release-tag push outside Revisor publication", async () =>
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({
+  await store.registerRepository({
     repository: "LUDIARS/Product",
     rootPath: state.repoPath,
     baseRef: "main",
@@ -198,7 +198,7 @@ test("認可されたブランチ送出は通し、base の認可までは広げ
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({
+  await store.registerRepository({
     repository: "LUDIARS/Product",
     rootPath: state.repoPath,
     baseRef: "main",
@@ -239,7 +239,7 @@ test("新規ブランチは tip だけでなく分岐点まで遡って漏洩を
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({
+  await store.registerRepository({
     repository: "LUDIARS/Product",
     rootPath: state.repoPath,
     baseRef: "main",
@@ -278,7 +278,7 @@ test("途中で削除された秘密も送出履歴に残るため拒む", async
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({
+  await store.registerRepository({
     repository: "LUDIARS/Product",
     rootPath: state.repoPath,
     baseRef: "main",
@@ -321,7 +321,7 @@ for (const selection of [
     const state = fixture();
     const statePath = join(state.directory, "state.json");
     const store = new LocalPrStore({ path: statePath });
-    store.registerRepository({ repository: "MELPOT/Product", rootPath: state.repoPath,
+    await store.registerRepository({ repository: "MELPOT/Product", rootPath: state.repoPath,
       baseRef: "main", testCases: [{ name: "unit" }],
       ...(selection.workflow ? { workflow: selection.workflow } : {}) });
     try {
@@ -360,7 +360,7 @@ test("explicit Revisor workflow overrides the GitHub org default in the hook", a
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({ repository: "MELPOT/Product", rootPath: state.repoPath,
+  await store.registerRepository({ repository: "MELPOT/Product", rootPath: state.repoPath,
     baseRef: "main", workflow: "revisor", testCases: [{ name: "unit" }] });
   try {
     const result = await guardMainPush({ repoPath: state.repoPath, statePath,
@@ -377,7 +377,7 @@ for (const surface of ["subject", "body"]) {
     const state = fixture();
     const statePath = join(state.directory, "state.json");
     const store = new LocalPrStore({ path: statePath });
-    store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
+    await store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
     try {
       const secret = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz123456";
       git(state.repoPath, "commit", "--allow-empty", "-m", surface === "subject" ? secret : "safe subject", ...(surface === "body" ? ["-m", secret] : []));
@@ -389,7 +389,7 @@ for (const surface of ["subject", "body"]) {
       assert.equal(result.amendRequired, true);
       assert.ok(result.findings.some(f => f.rule === "github-token" && f.path === `commit/${leakySha}/message`));
       assert.ok(!JSON.stringify(result).includes(secret));
-      assert.ok(!JSON.stringify(store.getRepository("LUDIARS/Product")).includes(secret));
+      assert.ok(!JSON.stringify(await store.getRepository("LUDIARS/Product")).includes(secret));
     } finally { removeFixture(state.directory); }
   });
 }
@@ -399,7 +399,7 @@ for (const remoteRef of ["refs/heads/main", "refs/heads/feature", "refs/tags/v1.
     const state = fixture();
     const statePath = join(state.directory, "state.json");
     const store = new LocalPrStore({ path: statePath });
-    store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
+    await store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
     try {
       const secret = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz123456";
       git(state.repoPath, "commit", "--amend", "-m", "base", "-m", secret);
@@ -419,7 +419,7 @@ test("push fails closed when its configured confidential dictionary cannot be re
   const state = fixture();
   const statePath = join(state.directory, "state.json");
   const store = new LocalPrStore({ path: statePath });
-  store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
+  await store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
   try {
     await assert.rejects(() => guardMainPush({
       repoPath: state.repoPath, statePath,

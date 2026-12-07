@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { JobStore } from "../src/job-store.mjs";
-import { openRevisorDatabase } from "../src/revisor-db.mjs";
+import { openRawRevisorDatabase } from "./helpers/raw-revisor-database.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 // 既存の jobs 行を一度だけ軽くする migration (R0-2)。 この変更より前の database は、
@@ -42,11 +42,11 @@ function legacyJob({ id, status, previousReview = null, createdAt }) {
   };
 }
 
-function legacyDatabase() {
+async function legacyDatabase() {
   const directory = mkdtempSync(join(tmpdir(), "revisor-job-compaction-"));
   const path = join(directory, "revisor.db");
   const previous = { id: "pr-x", jobId: "attempt-1", anatomia: { quality: BIG }, reviewReport: { body: BIG } };
-  const database = openRevisorDatabase(path);
+  const database = await openRawRevisorDatabase(path);
   try {
     const insert = database.prepare("INSERT INTO jobs (id, record) VALUES (?, ?)");
     insert.run("done", JSON.stringify(legacyJob({
@@ -81,10 +81,10 @@ function readRaw(path) {
 }
 
 test("the first open shrinks settled jobs and moves pending previous reviews aside", async () => {
-  const fixture = legacyDatabase();
+  const fixture = await legacyDatabase();
   try {
     const store = new JobStore({ path: fixture.path });
-    assert.equal(store.state().queued, 1);
+    assert.equal((await store.state()).queued, 1);
 
     const raw = readRaw(fixture.path);
     assert.equal(raw.compacted, "1");
@@ -112,23 +112,23 @@ test("the first open shrinks settled jobs and moves pending previous reviews asi
   }
 });
 
-test("the compaction runs once and leaves already compacted rows alone", () => {
-  const fixture = legacyDatabase();
+test("the compaction runs once and leaves already compacted rows alone", async () => {
+  const fixture = await legacyDatabase();
   try {
-    new JobStore({ path: fixture.path }).state();
+    await new JobStore({ path: fixture.path }).state();
     const first = readRaw(fixture.path);
     // 印が付いた後に別のプロセスが開いても、 書き直さない。
-    new JobStore({ path: fixture.path }).state();
+    await new JobStore({ path: fixture.path }).state();
     assert.deepEqual(readRaw(fixture.path), first);
   } finally {
     removeFixture(fixture.directory);
   }
 });
 
-test("an interrupted compaction resumes without rewriting finished rows twice", () => {
-  const fixture = legacyDatabase();
+test("an interrupted compaction resumes without rewriting finished rows twice", async () => {
+  const fixture = await legacyDatabase();
   try {
-    new JobStore({ path: fixture.path }).state();
+    await new JobStore({ path: fixture.path }).state();
     const finished = readRaw(fixture.path);
     // 印だけを消して「途中で止まった」状態を作る。
     const database = new DatabaseSync(fixture.path);
@@ -137,7 +137,7 @@ test("an interrupted compaction resumes without rewriting finished rows twice", 
     } finally {
       database.close();
     }
-    new JobStore({ path: fixture.path }).state();
+    await new JobStore({ path: fixture.path }).state();
     assert.deepEqual(readRaw(fixture.path), finished);
   } finally {
     removeFixture(fixture.directory);

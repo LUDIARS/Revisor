@@ -7,28 +7,29 @@ import {
   listResponseBody,
   parseListIncludes,
   PrListCache,
+  renderListResponse,
   summaryProjection,
 } from "../src/pr-list-cache.mjs";
 
-test("caches a built list by version and decision settings", () => {
+test("caches a built list by version and decision settings", async () => {
   const cache = new PrListCache();
   let builds = 0;
   const build = () => ({ builds: ++builds });
-  const first = cache.read({ version: "1:0", settingsKey: "settings-a", build });
-  assert.strictEqual(cache.read({ version: "1:0", settingsKey: "settings-a", build }), first);
+  const first = await cache.read({ version: "1:0", settingsKey: "settings-a", build });
+  assert.strictEqual(await cache.read({ version: "1:0", settingsKey: "settings-a", build }), first);
   assert.equal(builds, 1);
-  assert.notStrictEqual(cache.read({ version: "2:0", settingsKey: "settings-a", build }), first);
-  assert.notStrictEqual(cache.read({ version: "2:0", settingsKey: "settings-b", build }), first);
+  assert.notStrictEqual(await cache.read({ version: "2:0", settingsKey: "settings-a", build }), first);
+  assert.notStrictEqual(await cache.read({ version: "2:0", settingsKey: "settings-b", build }), first);
   assert.equal(builds, 3);
 });
 
-test("does not cache lists without a version", () => {
+test("does not cache lists without a version", async () => {
   const cache = new PrListCache();
   let builds = 0;
   const build = () => ({ builds: ++builds });
-  const unversioned = cache.read({ version: null, settingsKey: "settings", build });
-  assert.notStrictEqual(cache.read({ version: null, settingsKey: "settings", build }), unversioned);
-  assert.notStrictEqual(cache.read({ version: "1:0", settingsKey: "settings", build }), unversioned);
+  const unversioned = await cache.read({ version: null, settingsKey: "settings", build });
+  assert.notStrictEqual(await cache.read({ version: null, settingsKey: "settings", build }), unversioned);
+  assert.notStrictEqual(await cache.read({ version: "1:0", settingsKey: "settings", build }), unversioned);
   assert.equal(builds, 3);
 });
 
@@ -136,14 +137,58 @@ test("keeps complete review reports out of summary cards", () => {
   assert.equal("reviewReport" in summary, false);
 });
 
-test("caches list response bodies by source and view-state key", () => {
+test("caches list response bodies by source and view-state key", async () => {
   const cache = new ListResponseCache();
   const source = [];
   let builds = 0;
   const build = () => `body-${++builds}`;
-  assert.strictEqual(cache.render(source, "full|all", build), cache.render(source, "full|all", build));
-  assert.equal(cache.render(source, "summary|open", build), "body-2");
-  assert.equal(cache.render(source, "full|all", build), "body-1");
-  assert.equal(cache.render([], "full|all", build), "body-3");
+  assert.strictEqual(await cache.render(source, "full|all", build), await cache.render(source, "full|all", build));
+  assert.equal(await cache.render(source, "summary|open", build), "body-2");
+  assert.equal(await cache.render(source, "full|all", build), "body-1");
+  assert.equal(await cache.render([], "full|all", build), "body-3");
   assert.equal(builds, 3);
+});
+
+test("a failed list response build is not cached", async () => {
+  const cache = new ListResponseCache();
+  const source = [];
+  let builds = 0;
+  const build = async () => {
+    builds += 1;
+    if (builds === 1) throw new Error("database busy");
+    return "body";
+  };
+  await assert.rejects(() => cache.render(source, "full|all", build), /database busy/);
+  assert.equal(await cache.render(source, "full|all", build), "body");
+  assert.equal(builds, 2);
+});
+
+test("renders the review-report list after reading only the filtered reports", async () => {
+  const pullRequests = [
+    { id: "open-1", status: "open", reviewReportVersion: 2 },
+    { id: "merged-1", status: "merged", reviewReportVersion: 1 },
+  ];
+  const requested = [];
+  const body = await renderListResponse(pullRequests, {
+    view: "full",
+    state: "open",
+    includeReviewReport: true,
+    readReviewReports: async (ids) => {
+      requested.push(...ids);
+      return new Map([["open-1", { version: 2, entries: [] }]]);
+    },
+  });
+  assert.deepEqual(requested, ["open-1"]);
+  assert.deepEqual(JSON.parse(body).pullRequests, [
+    { id: "open-1", status: "open", reviewReport: { version: 2, entries: [] } },
+  ]);
+  const summary = await renderListResponse(pullRequests, {
+    view: "summary",
+    state: "all",
+    includeReviewReport: true,
+    readReviewReports: async () => {
+      throw new Error("summary cards never read report bodies");
+    },
+  });
+  assert.equal(JSON.parse(summary).pullRequests.length, 2);
 });

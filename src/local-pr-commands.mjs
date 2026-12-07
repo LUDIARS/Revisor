@@ -77,13 +77,13 @@ function submissionBody(args, jsonBody) {
   };
 }
 
-function findByNumber(store, value) {
+async function findByNumber(store, value) {
   const number = Number(value);
   if (!Number.isInteger(number)) throw new Error(`'${value}' is not a local PR number.`);
-  const pullRequest = store.listPullRequests().find((candidate) => candidate.number === number);
+  const pullRequest = (await store.listPullRequests()).find((candidate) => candidate.number === number);
   if (!pullRequest) throw new Error(`Local PR #${number} was not found.`);
   // 一覧の記録は解析結果 (anatomia) を持たない。 単一 PR の操作・表示は全体を読む。
-  return store.getPullRequest?.(pullRequest.id) ?? pullRequest;
+  return await store.getPullRequest?.(pullRequest.id) ?? pullRequest;
 }
 
 function summarize(pullRequest) {
@@ -126,18 +126,18 @@ export async function runLocalPrCommand(args, {
   }
   if (scope === "pr" && action === "list") {
     const repository = option(args, "--repository");
-    const pullRequests = localPrService.listPullRequests()
+    const pullRequests = (await localPrService.listPullRequests())
       .filter((candidate) => !repository || candidate.repository === repository);
     write(json ? pullRequests : pullRequests.map(summarize).join("\n") || "(no local PRs)");
     return 0;
   }
   if (scope === "pr" && action === "show") {
-    const pullRequest = findByNumber(store, rest[0]);
+    const pullRequest = await findByNumber(store, rest[0]);
     write(json ? pullRequest : summarize(pullRequest));
     return 0;
   }
   if (scope === "pr" && action === "retry") {
-    const pullRequest = findByNumber(store, rest[0]);
+    const pullRequest = await findByNumber(store, rest[0]);
     const queued = await localPrService.retryPullRequest(pullRequest.id, {
       fastLane: args.includes("--fast-lane"),
       // 止まった審査の回復は人間の判断。 自動では殺さないので CLI からしか通らない。
@@ -147,7 +147,7 @@ export async function runLocalPrCommand(args, {
     return 0;
   }
   if (scope === "pr" && action === "fast-lane") {
-    const pullRequest = findByNumber(store, rest[0]);
+    const pullRequest = await findByNumber(store, rest[0]);
     const promotion = validateFastLanePromotion({
       session_id: option(args, "--session-id"),
     });
@@ -156,7 +156,7 @@ export async function runLocalPrCommand(args, {
     return 0;
   }
   if (scope === "pr" && action === "close") {
-    const pullRequest = findByNumber(store, rest[0]);
+    const pullRequest = await findByNumber(store, rest[0]);
     // サービス側でも弾くが、 CLI では「何を渡せば通るか」を先に言う方が早い。
     if (!String(option(args, "--reason") ?? "").trim()) {
       throw new Error("pr close requires --reason (it is what makes the withdrawal reviewable).");
@@ -168,7 +168,7 @@ export async function runLocalPrCommand(args, {
     return 0;
   }
   if (scope === "pr" && action === "merge") {
-    const pullRequest = findByNumber(store, rest[0]);
+    const pullRequest = await findByNumber(store, rest[0]);
     // バイパスは CLI 限定。 HTTP 経路は `bypass` を渡さないので、ここでしか成立しない。
     const bypass = args.includes("--bypass")
       ? { reason: option(args, "--reason"), actor: "cli" }
@@ -197,7 +197,7 @@ export async function runLocalPrCommand(args, {
   // 「merged なのに手元に無い」状態を誰も気づけない。
   if (scope === "pr" && action === "unsynced") {
     const repository = option(args, "--repository");
-    const unsynced = store.listPullRequests()
+    const unsynced = (await store.listPullRequests())
       .filter((candidate) => candidate.checkoutSync
         && candidate.checkoutSync.state !== "in_sync")
       .filter((candidate) => !repository || candidate.repository === repository);
@@ -209,7 +209,7 @@ export async function runLocalPrCommand(args, {
     return 0;
   }
   if (scope === "pr" && action === "bypassed") {
-    const pending = store.listPullRequests()
+    const pending = (await store.listPullRequests())
       .filter((candidate) => candidate.bypassMerge
         && (args.includes("--all") || !candidate.bypassMerge.reviewedAfterRecovery));
     write(json
@@ -220,9 +220,9 @@ export async function runLocalPrCommand(args, {
     return 0;
   }
   if (scope === "pr" && action === "bypass-reviewed") {
-    const pullRequest = findByNumber(store, rest[0]);
+    const pullRequest = await findByNumber(store, rest[0]);
     if (!pullRequest.bypassMerge) throw new Error(`Local PR #${pullRequest.number} was not bypass-merged.`);
-    const updated = store.updatePullRequest(pullRequest.id, {
+    const updated = await store.updatePullRequest(pullRequest.id, {
       bypassMerge: {
         ...pullRequest.bypassMerge,
         reviewedAfterRecovery: true,
@@ -244,7 +244,7 @@ export async function runLocalPrCommand(args, {
     return 0;
   }
   if (scope === "repo" && action === "list") {
-    const repositories = store.listRepositories();
+    const repositories = await store.listRepositories();
     write(json
       ? repositories
       : repositories.map((entry) =>
@@ -256,7 +256,7 @@ export async function runLocalPrCommand(args, {
   // 別の顔で PR が止まる。 止まってから辿るのをやめるため、 先に見えるようにする。
   if (scope === "repo" && action === "divergence") {
     const repository = option(args, "--repository");
-    const targets = store.listRepositories()
+    const targets = (await store.listRepositories())
       .filter((entry) => !repository || entry.repository === repository);
     const rows = [];
     for (const entry of targets) {
@@ -281,13 +281,13 @@ export async function runLocalPrCommand(args, {
     const name = rest[0];
     if (!name) throw new Error("repo set-workflow requires <owner/name> <revisor|github>.");
     const workflow = assertRepositoryWorkflow(rest[1], "workflow");
-    const updated = store.updateRepositoryWorkflow(name, workflow);
+    const updated = await store.updateRepositoryWorkflow(name, workflow);
     if (!updated) throw new Error(`Repository '${name}' is not registered.`);
     write(json ? updated : `${updated.repository} now publishes with the ${workflow} workflow`);
     return 0;
   }
   if (scope === "queue" && action === "status") {
-    const state = jobs.state();
+    const state = await jobs.state();
     write(json
       ? state
       : `queued=${state.queued} running=${state.running} standard=${state.lanes?.standard ?? 0}`

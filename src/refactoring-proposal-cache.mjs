@@ -13,24 +13,24 @@ import { projectRefactoringProposals, refactoringProposal } from "./refactoring-
 export class RefactoringProposalCache {
   #proposals = new Map();
 
-  /** @param {(id: string) => object | null} loadAnatomia 1 件の解析結果を読む。 */
+  /** @param {(id: string) => Promise<object | null>} loadAnatomia 1 件の解析結果を読む。 */
   constructor(loadAnatomia) {
     this.loadAnatomia = loadAnatomia;
   }
 
-  project(repositories, pullRequests) {
+  async project(repositories, pullRequests) {
     const referenced = new Map();
-    const proposalOf = (pr) => {
+    const proposalOf = async (pr) => {
       const key = `${pr.id}\0${pr.updatedAt}`;
       let proposal = this.#proposals.get(key);
       if (!proposal) {
-        const anatomia = pr.anatomia ?? this.loadAnatomia(pr.id);
+        const anatomia = pr.anatomia ?? await this.loadAnatomia(pr.id);
         proposal = refactoringProposal({ ...pr, anatomia });
       }
       referenced.set(key, proposal);
       return proposal;
     };
-    const projected = projectRefactoringProposals(repositories, pullRequests, { proposalOf });
+    const projected = await projectRefactoringProposals(repositories, pullRequests, { proposalOf });
     this.#proposals = referenced;
     return projected;
   }

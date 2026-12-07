@@ -64,21 +64,21 @@ test("project-wide orphan count includes unchanged code and ignores diff-local a
   assert.equal(refactoringProposal(pr).projectOrphanCount, null);
 });
 
-test("new healthy evidence clears the project marker; stale, closed and running reviews do not", () => {
+test("new healthy evidence clears the project marker; stale, closed and running reviews do not", async () => {
   const old = review(1, { complexity: { functions: 12, score: 30 } });
   const healthy = review(2);
   const stale = { ...review(3), headSha: "unreviewed" };
   const closed = { ...review(4), status: "closed" };
   const running = { ...review(5), checkStatus: "running" };
   const unmeasured = { ...review(6), anatomia: { quality: {} } };
-  const marker = (prs) => projectRefactoringProposals([repository], prs)[0].refactoringProposal;
-  assert.equal(marker([stale, closed, running, unmeasured, old]).status, "suggested");
-  assert.equal(marker([stale, healthy, closed, running, old]).status, "clear");
-  assert.equal(marker([healthy, old]).sourcePrNumber, 2);
-  assert.equal(marker([{ ...old, repository: "other/repo" }]).status, "unmeasured");
+  const marker = async (prs) => (await projectRefactoringProposals([repository], prs))[0].refactoringProposal;
+  assert.equal((await marker([stale, closed, running, unmeasured, old])).status, "suggested");
+  assert.equal((await marker([stale, healthy, closed, running, old])).status, "clear");
+  assert.equal((await marker([healthy, old])).sourcePrNumber, 2);
+  assert.equal((await marker([{ ...old, repository: "other/repo" }])).status, "unmeasured");
 });
 
-test("reads analyses newest first and stops at the first measured review", () => {
+test("reads analyses newest first and stops at the first measured review", async () => {
   const visited = [];
   const proposalOf = (pr) => {
     visited.push(pr.number);
@@ -87,7 +87,7 @@ test("reads analyses newest first and stops at the first measured review", () =>
   const older = review(1);
   const measured = review(2);
   const unmeasured = { ...review(3), anatomia: { quality: {} } };
-  const [projected] = projectRefactoringProposals(
+  const [projected] = await projectRefactoringProposals(
     [repository],
     [older, unmeasured, measured],
     { proposalOf },
@@ -96,9 +96,9 @@ test("reads analyses newest first and stops at the first measured review", () =>
   assert.deepEqual(visited, [3, 2]);
 });
 
-test("a review created at the same time with the higher number wins", () => {
+test("a review created at the same time with the higher number wins", async () => {
   const first = review(5);
   const second = { ...review(6), createdAt: first.createdAt };
-  const [projected] = projectRefactoringProposals([repository], [second, first]);
+  const [projected] = await projectRefactoringProposals([repository], [second, first]);
   assert.equal(projected.refactoringProposal.sourcePrNumber, 6);
 });

@@ -37,7 +37,7 @@ export async function runServiceVersionCommand(args, {
   });
   const results = await collectServiceVersions(selectors(args), {
     cwd,
-    repositories: context.store.listRepositories(),
+    repositories: await context.store.listRepositories(),
     releaseState: (repository) => releases.releaseState(repository),
     fetchImpl,
   });

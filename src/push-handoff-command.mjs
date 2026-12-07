@@ -19,7 +19,7 @@ export async function runPushHandoffCommand(args, { stdout = process.stdout, env
   if (bytes.length > 65536) throw new Error("Handoff exceeds 64 KiB");
   const input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   const dbPath = resolveDbPath(env);
-  const ledger = new PushHandoffStore(dbPath);
+  const ledger = await PushHandoffStore.open(dbPath);
   const store = new LocalPrStore({ path: dbPath });
   try {
     const result = await publishPushHandoff(input, {
@@ -30,5 +30,5 @@ export async function runPushHandoffCommand(args, { stdout = process.stdout, env
     stdout.write(args.includes("--json") ? `${JSON.stringify(result, null, 2)}\n`
       : `Handoff ${result.id}: ${result.status}. ${result.status === "published" ? "Remote refs confirmed; local checkout/tag synchronization remains required." : "No automatic retry; inspect or reconcile this request."}\n`);
     return result.status === "published" ? 0 : 1;
-  } finally { try { store.close(); } finally { ledger.close(); } }
+  } finally { try { await store.close(); } finally { await ledger.close(); } }
 }

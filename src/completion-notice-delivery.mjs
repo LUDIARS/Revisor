@@ -16,7 +16,7 @@ export async function deliverCompletionNotice({ store, pullRequest, send, now = 
   const key = noticeKey(pullRequest);
   const attempt = randomUUID();
   let claimed = false;
-  store.updatePullRequestWith(pullRequest.id, current => {
+  await store.updatePullRequestWith(pullRequest.id, current => {
     if (noticeKey(current) !== key || current.completionNotice?.key === key) return {};
     claimed = true;
     return { completionNotice: { key, attempt, state: 'sending', startedAt: now(), finishedAt: null } };
@@ -28,13 +28,13 @@ export async function deliverCompletionNotice({ store, pullRequest, send, now = 
   catch { /* Transport failure is ambiguous; retain evidence, never alter the review verdict. */ }
   const state = accepted ? 'accepted' : 'unconfirmed';
   let recorded = false;
-  store.updatePullRequestWith(pullRequest.id, current => {
+  await store.updatePullRequestWith(pullRequest.id, current => {
     if (noticeKey(current) !== key || current.completionNotice?.attempt !== attempt) return {};
     recorded = true;
     return { completionNotice: { ...current.completionNotice, state, finishedAt: now() } };
   });
   // Expose the outcome in the existing PR timeline without storing response bodies or secrets.
-  if (recorded) store.appendPullRequestEvent(pullRequest.id, {
+  if (recorded) await store.appendPullRequestEvent(pullRequest.id, {
     event: `completion_notice_${state}`,
     tone: accepted ? 'success' : 'warning',
     message: accepted

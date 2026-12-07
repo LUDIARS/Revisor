@@ -47,7 +47,7 @@ function pullRequest(overrides = {}) {
   };
 }
 
-test("validates only accepted Augur verification for a full SHA", () => {
+test("validates only accepted Augur verification for a full SHA", async () => {
   assert.equal(validateExternalVerification(verification()).headSha, HEAD);
   assert.throws(() => validateExternalVerification(verification({ decision: "reject" })), /accept/);
   assert.throws(() => validateExternalVerification(verification({ headSha: "bad" })), /40-character/);
@@ -61,7 +61,7 @@ test("validates only accepted Augur verification for a full SHA", () => {
   assert.equal(validateExternalVerification(verification({ note: "" })).note, "");
 });
 
-test("summary.contracts is optional and validated as non-negative integers when present", () => {
+test("summary.contracts is optional and validated as non-negative integers when present", async () => {
   assert.equal(validateExternalVerification(verification()).summary.contracts, undefined);
   const withContracts = validateExternalVerification(verification({
     summary: {
@@ -84,7 +84,7 @@ test("summary.contracts is optional and validated as non-negative integers when 
   })), /summary\.contracts\.uncovered/);
 });
 
-test("current external verification clears the runtime hold and expires with a moved head", () => {
+test("current external verification clears the runtime hold and expires with a moved head", async () => {
   const settings = {
     autoMergeEnabled: true,
     autoMergeRiskThreshold: 15,
@@ -105,7 +105,7 @@ test("current external verification clears the runtime hold and expires with a m
   assert.ok(stale.decision.blockers.includes("人間による動作確認が必要です"));
 });
 
-test("merge-risk records the external verification clearing factor", () => {
+test("merge-risk records the external verification clearing factor", async () => {
   const risk = effectiveMergeRisk(pullRequest({ externalVerification: verification() }));
   assert.equal(risk.factors.find((factor) => factor.code === "external_verification_cleared")?.points, 0);
   assert.equal(risk.factors.some((factor) => factor.code === "runtime_verification"), false);
@@ -118,7 +118,7 @@ test("merge-risk records the external verification clearing factor", () => {
   assert.deepEqual(effectiveMergeRisk(stale), stale.mergeRisk);
 });
 
-test("clearing runtime risk preserves a saturated non-runtime blocker", () => {
+test("clearing runtime risk preserves a saturated non-runtime blocker", async () => {
   const decided = decidePullRequest(pullRequest({
     reasons: ["blocking reason"],
     mergeRisk: {
@@ -140,7 +140,7 @@ test("clearing runtime risk preserves a saturated non-runtime blocker", () => {
   assert.ok(decided.decision.blockers.includes("blocking reason"));
 });
 
-test("recording rejects unknown, closed, and stale-head pull requests", () => {
+test("recording rejects unknown, closed, and stale-head pull requests", async () => {
   // Mirror the real store: the patch is built inside the write transaction, so
   // the status and head guards run against the record the write will see.
   const store = {
@@ -151,14 +151,14 @@ test("recording rejects unknown, closed, and stale-head pull requests", () => {
     },
   };
   const service = new LocalPrService({ store, queue: {}, loadSettings: () => ({}) });
-  assert.throws(() => service.recordExternalVerification("missing", verification()), (error) =>
+  await assert.rejects(() => service.recordExternalVerification("missing", verification()), (error) =>
     error.status === 404
     && error.body?.error?.code === "not_found"
     && error.body?.error?.message === "Local PR was not found.");
   store.getPullRequest = () => pullRequest({ status: "closed" });
-  assert.throws(() => service.recordExternalVerification("pr-1", verification()), (error) => error.status === 409 && error.body.status === "closed");
+  await assert.rejects(() => service.recordExternalVerification("pr-1", verification()), (error) => error.status === 409 && error.body.status === "closed");
   store.getPullRequest = () => pullRequest();
-  assert.throws(() => service.recordExternalVerification("pr-1", verification({ headSha: "b".repeat(40) })),
+  await assert.rejects(() => service.recordExternalVerification("pr-1", verification({ headSha: "b".repeat(40) })),
     (error) => error.status === 409 && error.body.headSha === HEAD);
 });
 
@@ -255,7 +255,7 @@ test("persists the latest verification with recordedAt and returns it in the ful
     now: () => "2026-08-23T01:00:00.000Z",
   });
   try {
-    const created = store.createPullRequest({
+    const created = await store.createPullRequest({
       repository: "LUDIARS/Revisor",
       title: "Augur の保証を保存する",
       body: "",
@@ -265,7 +265,7 @@ test("persists the latest verification with recordedAt and returns it in the ful
       headSha: HEAD,
       baseSha: "b".repeat(40),
     });
-    store.updatePullRequest(created.id, {
+    await store.updatePullRequest(created.id, {
       checkStatus: "test_ok",
       mergeRisk: pullRequest().mergeRisk,
       runtimeVerification: pullRequest().runtimeVerification,
@@ -279,12 +279,12 @@ test("persists the latest verification with recordedAt and returns it in the ful
         autoMergeRequiresRuntimeVerificationClear: true,
       }),
     });
-    const first = service.recordExternalVerification(created.id, verification());
+    const first = await service.recordExternalVerification(created.id, verification());
     assert.equal(first.decision.state, "auto_ok");
     assert.equal(Number.isNaN(Date.parse(first.externalVerification.recordedAt)), false);
     const latestBody = verification({ runId: "run-2", note: "latest" });
-    service.recordExternalVerification(created.id, latestBody);
-    assert.equal(store.getPullRequest(created.id).externalVerification.runId, "run-2");
+    await service.recordExternalVerification(created.id, latestBody);
+    assert.equal((await store.getPullRequest(created.id)).externalVerification.runId, "run-2");
 
     const handle = createUiRequestHandler({
       env: {},
@@ -299,8 +299,8 @@ test("persists the latest verification with recordedAt and returns it in the ful
     assert.equal(stored.note, "latest");
     assert.equal(Number.isNaN(Date.parse(stored.recordedAt)), false);
 
-    store.updatePullRequest(created.id, { headSha: "c".repeat(40) });
-    const moved = service.getPullRequest(created.id);
+    await store.updatePullRequest(created.id, { headSha: "c".repeat(40) });
+    const moved = await service.getPullRequest(created.id);
     assert.equal(moved.externalVerification.runId, "run-2");
     assert.equal(moved.decision.externalVerification.current, false);
     assert.ok(moved.decision.blockers.includes("人間による動作確認が必要です"));
@@ -321,7 +321,7 @@ test("summary.contracts persists and reaches the full and summary API responses"
     now: () => "2026-08-23T01:00:00.000Z",
   });
   try {
-    const created = store.createPullRequest({
+    const created = await store.createPullRequest({
       repository: "LUDIARS/Revisor",
       title: "契約集計を保存する",
       body: "",
@@ -331,7 +331,7 @@ test("summary.contracts persists and reaches the full and summary API responses"
       headSha: HEAD,
       baseSha: "b".repeat(40),
     });
-    store.updatePullRequest(created.id, { checkStatus: "test_ok" });
+    await store.updatePullRequest(created.id, { checkStatus: "test_ok" });
     const service = new LocalPrService({
       store,
       queue: {},
@@ -343,7 +343,7 @@ test("summary.contracts persists and reaches the full and summary API responses"
         contracts: { covered: 2, violated: 1, uncovered: 1 },
       },
     });
-    const recorded = service.recordExternalVerification(created.id, withContracts);
+    const recorded = await service.recordExternalVerification(created.id, withContracts);
     assert.deepEqual(
       recorded.externalVerification.summary.contracts,
       { covered: 2, violated: 1, uncovered: 1 },

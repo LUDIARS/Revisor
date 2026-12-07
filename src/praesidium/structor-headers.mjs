@@ -59,7 +59,7 @@ async function verifyRegisteredMain(manifest, root, env) {
     outsideReviewedRepository(root, statePath);
     const database = realpathSync.native(statePath);
     outsideReviewedRepository(root, database);
-    repository = readRegisteredRepository(database, `LUDIARS/${project}`);
+    repository = await readRegisteredRepository(database, `LUDIARS/${project}`);
   } catch (error) {
     if (collectionErrorCode(error)) throw error;
     throw collectionError("structor.registry-unavailable");

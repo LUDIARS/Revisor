@@ -6,6 +6,7 @@ import {
   storePreviousReview,
 } from "./job-previous-review.mjs";
 import { isSummarizedRequest, summarizeSettledRequest } from "./job-request-summary.mjs";
+import { queryOne } from "./db-port.mjs";
 import { getMeta, setMeta } from "./revisor-db.mjs";
 
 // 既存の jobs 行を一度だけ軽くする migration。
@@ -28,44 +29,48 @@ function isSettled(job) {
 }
 
 /** 1 行を軽くする。 書き直したら true。 */
-function compactRow(database, id) {
-  const row = database.prepare("SELECT record FROM jobs WHERE id = ?").get(id);
+async function compactRow(tx, id) {
+  const row = await queryOne(tx, "SELECT record FROM jobs WHERE id = ?", [id]);
   if (!row) return false;
   const job = JSON.parse(row.record);
   if (isSettled(job)) {
-    dropPreviousReview(database, id);
+    await dropPreviousReview(tx, id);
     if (isSummarizedRequest(job.request)) return false;
     const compacted = { ...job, id, request: summarizeSettledRequest(detachPreviousReview(job.request).request) };
-    saveJobRow(database, compacted);
+    await saveJobRow(tx, compacted);
     return true;
   }
   const detached = detachPreviousReview(job.request);
   if (!detached.previousReview) return false;
-  storePreviousReview(database, id, detached.request, detached.previousReview, job.createdAt ?? null);
-  saveJobRow(database, { ...job, id, request: detached.request });
+  await storePreviousReview(tx, id, detached.request, detached.previousReview, job.createdAt ?? null);
+  await saveJobRow(tx, { ...job, id, request: detached.request });
   return true;
 }
 
-export function needsJobCompaction(database) {
-  return !getMeta(database, COMPACTED_KEY);
+export async function needsJobCompaction(db) {
+  return !await getMeta(db, COMPACTED_KEY);
 }
 
 /**
- * 一回きりの掃除を行う。 `runBatch` は書き込みトランザクションで包む関数。
+ * 一回きりの掃除を行う。 バッチごとに別の書き込みトランザクションにする。
  * 途中で止まっても、 済んだ行は印 (要約済み・参照済み) で飛ばすので、 次の起動で続きから
  * やり直せる。 全部終わってから印を付ける。
  */
-export function compactJobs(database, runBatch) {
+export async function compactJobs(db) {
   let rewritten = 0;
-  runBatch(() => backfillJobColumns(database));
-  const ids = database.prepare("SELECT id FROM jobs ORDER BY id").all().map((row) => row.id);
+  await db.transaction((tx) => backfillJobColumns(tx));
+  const ids = (await db.query("SELECT id FROM jobs ORDER BY id")).map((row) => row.id);
   for (let start = 0; start < ids.length; start += BATCH_SIZE) {
     const batch = ids.slice(start, start + BATCH_SIZE);
-    rewritten += runBatch(() => batch.filter((id) => compactRow(database, id)).length);
+    rewritten += await db.transaction(async (tx) => {
+      let count = 0;
+      for (const id of batch) if (await compactRow(tx, id)) count += 1;
+      return count;
+    });
   }
-  runBatch(() => {
-    dropOrphanPreviousReviews(database);
-    setMeta(database, COMPACTED_KEY, "1");
+  await db.transaction(async (tx) => {
+    await dropOrphanPreviousReviews(tx);
+    await setMeta(tx, COMPACTED_KEY, "1");
   });
   return { rewritten };
 }

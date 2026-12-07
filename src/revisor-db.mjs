@@ -1,24 +1,26 @@
 import {
-  chmodSync,
   closeSync,
   constants,
   copyFileSync,
   existsSync,
-  mkdirSync,
   openSync,
   readFileSync,
   readSync,
   unlinkSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { resolveConfigPath } from "./config.mjs";
 import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
+import { queryOne } from "./db-port.mjs";
+import { openSqliteRevisorDb } from "./sqlite-revisor-db.mjs";
 
-// PR 記録と審査キューの正本を 1 つの SQLite database に置く。
+// PR 記録と審査キューの正本を 1 つの database に置く。
 // JSON ファイル + rename だった頃は、外部の読み手が state を開いているだけで
 // atomic rename が EPERM になり、無関係な PR の審査が巻き添えで落ちた。
 // SQLite (WAL) は読み手が書き手を壊せないので、この事故そのものが起きない。
+//
+// 呼ぶ側は database へ非同期の口 (`db-port.mjs`) 越しに触る。 中身はいま SQLite で、
+// 後で Postgres の実装を同じ口へ差し込む。
 
 const DB_PATH_ENV = "REVISOR_DB_PATH";
 
@@ -46,15 +48,17 @@ export function parseRepositoryRecord(record) {
   return { augurBlockTimeoutMs: DEFAULT_AUGUR_BLOCK_TIMEOUT_MS, ...JSON.parse(record) };
 }
 
-export function readRegisteredRepository(path, repository) {
-  const database = new DatabaseSync(path, { readOnly: true });
+export async function readRegisteredRepository(path, repository) {
+  const db = await openRevisorDb(path, { readOnly: true });
   try {
-    const row = database.prepare(
+    const row = await queryOne(
+      db,
       "SELECT record FROM repositories WHERE lower(json_extract(record, '$.repository')) = lower(?)",
-    ).get(repository);
+      [repository],
+    );
     return row ? parseRepositoryRecord(row.record) : null;
   } finally {
-    database.close();
+    await db.close();
   }
 }
 
@@ -101,134 +105,33 @@ export function archiveLegacyJson(path) {
 }
 
 /**
- * database を開き、スキーマを整えて返す。
- *
- * busy_timeout は旧 file lock の待ち上限 (60 秒) を引き継ぐ。 journal_mode より先に
- * 設定しないと、併走プロセスが居るときの WAL 切り替えが即座に SQLITE_BUSY で落ちる。
+ * 状態 DB を開いて口 (`db-port.mjs`) を返す。 書ける口はスキーマを整えてから返す。
+ * `readOnly` はスキーマを触らずに読むだけで開く。
  */
-export function openRevisorDatabase(path) {
-  mkdirSync(dirname(path), { recursive: true });
-  // Permission repair must not run for an existing database. On Windows, the
-  // service can keep the DB/WAL open while another CLI process connects; a
-  // concurrent chmod then fails with EPERM before SQLite can use its WAL
-  // concurrency controls.
-  const isNewDatabase = !existsSync(path);
-  const database = new DatabaseSync(path);
-  try {
-    database.exec("PRAGMA busy_timeout = 60000");
-    enableWalMode(database);
-    database.exec("PRAGMA synchronous = NORMAL");
-    database.exec(`
-      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS repositories (id TEXT PRIMARY KEY, record TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS pull_requests (id TEXT PRIMARY KEY, record TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS pull_request_anatomia (id TEXT PRIMARY KEY, record TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS pull_request_review_reports (id TEXT PRIMARY KEY, record TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, record TEXT NOT NULL);
-    `);
-    if (isNewDatabase) secureDatabaseFiles(path);
-    return database;
-  } catch (error) {
-    try {
-      database.close();
-    } catch {
-      // 初期化エラーを優先する。 close は失敗した初期化の best-effort cleanup。
-    }
-    throw error;
-  }
+export function openRevisorDb(path, { readOnly = false } = {}) {
+  return openSqliteRevisorDb(path, { readOnly });
 }
 
-/**
- * WAL への切り替えを、 併走プロセスが居ても短い上限内で再試行する。
- *
- * journal_mode の変更は一瞬だけ排他アクセスを要求し、 そこは busy_timeout の
- * busy handler を通らないので、 別プロセスが同じ DB を開いているだけで
- * `database is locked` が即座に返る。 DB が未作成の瞬間に複数プロセスが同時に開くと
- * 踏む (実測: 8 プロセス × 8 回で 64 回中 9 回)。 一度 WAL になれば以後は no-op なので、
- * 詰まるのは初回だけ。 排他窓はミリ秒なので短い待ちを繰り返せば足りる。
- */
-const WAL_SWITCH_ATTEMPTS = 50;
-const WAL_SWITCH_DELAY_MS = 20;
+// 以下の小さな読み書きは、 口 (db) にもトランザクションの口 (tx) にも使える。
 
-function enableWalMode(database) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      database.exec("PRAGMA journal_mode = WAL");
-      return;
-    } catch (error) {
-      if (attempt >= WAL_SWITCH_ATTEMPTS || !isBusyError(error)) throw error;
-      sleepSync(WAL_SWITCH_DELAY_MS);
-    }
-  }
-}
-
-function isBusyError(error) {
-  return error?.errcode === 5
-    || error?.code === "SQLITE_BUSY"
-    || /database is locked|SQLITE_BUSY/i.test(String(error?.message ?? ""));
-}
-
-/** 同期パスなので Atomics で待つ (この関数の呼び出し元は同期 API)。 */
-function sleepSync(milliseconds) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-}
-
-// PR の本文・作業ツリーの絶対パス・診断は DB と WAL に入る。旧 JSON と同じく、
-// 初回作成時だけ所有者のみが読めるモードへ明示的にそろえる。既存 DB の
-// permission repair は、稼働中サービスとの並行アクセスを壊すため行わない。
-function secureDatabaseFiles(path) {
-  for (const filePath of [path, `${path}-wal`, `${path}-shm`]) {
-    if (existsSync(filePath)) chmodSync(filePath, 0o600);
-  }
-}
-
-/**
- * read-modify-write をプロセス間で直列化する。 BEGIN IMMEDIATE が旧 file lock の
- * 役割を担い、取れない間は busy_timeout の範囲で待つ。
- *
- * @implements SPEC-DAEMONLESS-PROCESS-LOCKS
- */
-export function withImmediateTransaction(database, run) {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const result = run();
-    database.exec("COMMIT");
-    return result;
-  } catch (error) {
-    try {
-      database.exec("ROLLBACK");
-    } catch {
-      // すでに rollback 済み (BEGIN 自体の失敗など)。 元のエラーを優先する。
-    }
-    throw error;
-  }
-}
-
-/** 複数 SELECT を同じスナップショットで読む。 書かない読み手は書き手を待たせない。 */
-export function withReadTransaction(database, run) {
-  database.exec("BEGIN");
-  try {
-    return run();
-  } finally {
-    database.exec("COMMIT");
-  }
-}
-
-export function getMeta(database, key) {
-  const row = database.prepare("SELECT value FROM meta WHERE key = ?").get(key);
+export async function getMeta(db, key) {
+  const row = await queryOne(db, "SELECT value FROM meta WHERE key = ?", [key]);
   return row ? row.value : null;
 }
 
-export function setMeta(database, key, value) {
-  database
-    .prepare("INSERT INTO meta (key, value) VALUES (?, ?)"
-      + " ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-    .run(key, String(value));
+export async function setMeta(db, key, value) {
+  await db.exec(
+    "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [key, String(value)],
+  );
 }
 
-/** 採番カウンタを 1 つ進め、進める前の値を返す。 未初期化は 1 から始まる。 */
-export function takeCounter(database, key) {
-  const current = Number.parseInt(getMeta(database, key) ?? "1", 10);
-  setMeta(database, key, current + 1);
+/**
+ * 採番カウンタを 1 つ進め、進める前の値を返す。 未初期化は 1 から始まる。
+ * 書き込みのトランザクションの中で呼ぶこと (読んでから書くまでに割り込まれないため)。
+ */
+export async function takeCounter(tx, key) {
+  const current = Number.parseInt(await getMeta(tx, key) ?? "1", 10);
+  await setMeta(tx, key, current + 1);
   return current;
 }

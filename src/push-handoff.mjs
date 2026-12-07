@@ -46,7 +46,7 @@ export async function publishPushHandoff(input, {
   const endpoint = endpointFor(handoff.cwd, sessionId);
   const digest = handoffDigest(handoff, sessionId);
   const iso = () => new Date(now()).toISOString();
-  const existing = ledger.find(handoff.id);
+  const existing = await ledger.find(handoff.id);
   if (existing && existing.digest !== digest) throw new Error("Handoff ID already belongs to different content or session");
   if (existing && !reconcile) return summary(existing);
   if (!existing && reconcile) throw new Error("No recorded handoff to reconcile");
@@ -72,21 +72,21 @@ export async function publishPushHandoff(input, {
   if (reconcile) {
     return coordinator.run(async () => {
       // A concurrent invocation may have completed while this command waited for the lock.
-      const row = ledger.find(handoff.id);
+      const row = await ledger.find(handoff.id);
       if (!["attempting", "unknown"].includes(row.status)) return summary(row);
       const refs = await observe(await accessFor());
       const matched = compareRemoteRefs(refs, handoff.updates, "newSha");
-      ledger.transition(handoff.id, row.status, matched ? "published" : "unknown", {
+      await ledger.transition(handoff.id, row.status, matched ? "published" : "unknown", {
         ...row.detail, reconciliation: matched ? "all desired refs observed" : "refs differ; no automatic retry",
         remoteRefs: refs, localSynchronizationRequired: matched,
       }, iso());
-      return summary(ledger.find(handoff.id));
+      return summary(await ledger.find(handoff.id));
     });
   }
   const local = await verifyLocal(handoff, repository, runGit);
   await verifySession({ endpoint, handoff, branch: local.branch, remoteUrl });
-  if (!ledger.create(handoff, sessionId, digest, iso())) {
-    const row = ledger.find(handoff.id);
+  if (!await ledger.create(handoff, sessionId, digest, iso())) {
+    const row = await ledger.find(handoff.id);
     if (row.digest !== digest) throw new Error("Handoff ID content raced with another caller");
     return summary(row);
   }
@@ -95,10 +95,10 @@ export async function publishPushHandoff(input, {
   try {
     approval = await requestApproval({ endpoint, handoff, remoteUrl });
     const approvedAt = now();
-    ledger.transition(handoff.id, state, "approved", { approval, approvedAt, sessionId }, iso());
+    await ledger.transition(handoff.id, state, "approved", { approval, approvedAt, sessionId }, iso());
     state = "approved";
     return await coordinator.run(async () => {
-      const current = store.findRepositoryByPath(repository.rootPath);
+      const current = await store.findRepositoryByPath(repository.rootPath);
       if (!current || current.repository !== repository.repository || current.baseRef !== repository.baseRef
         || resolveRepositoryWorkflow(current, env) !== "revisor") throw new Error("Repository registration changed");
       const checkout = await verifyLocal(handoff, repository, runGit);
@@ -109,21 +109,21 @@ export async function publishPushHandoff(input, {
         throw new Error("Remote refs differ from the approved expected SHAs; obtain fresh approval");
       }
       if (now() - approvedAt > 120000) throw new Error("Handoff approval expired before publication");
-      ledger.transition(handoff.id, state, "attempting", { approval, approvedAt, sessionId }, iso());
+      await ledger.transition(handoff.id, state, "attempting", { approval, approvedAt, sessionId }, iso());
       state = "attempting";
       await remote(access, handoffPushArgs(handoff, remoteUrl));
       if (!compareRemoteRefs(await observe(access), handoff.updates, "newSha")) {
         throw new Error("Push returned but desired remote refs could not be confirmed");
       }
-      ledger.transition(handoff.id, state, "published", {
+      await ledger.transition(handoff.id, state, "published", {
         approval, approvedAt, sessionId, localSynchronizationRequired: true,
       }, iso());
       state = "published";
-      return summary(ledger.find(handoff.id));
+      return summary(await ledger.find(handoff.id));
     });
   } catch (error) {
     // Do not persist transport stderr: an upstream error might contain credential material.
-    if (state !== "published") ledger.transition(handoff.id, state, state === "attempting" ? "unknown" : "rejected",
+    if (state !== "published") await ledger.transition(handoff.id, state, state === "attempting" ? "unknown" : "rejected",
       { phase: state, reason: state === "attempting" ? "Publication outcome requires read-only reconciliation" : "Approval or preflight failed" }, iso());
     throw error;
   }

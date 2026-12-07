@@ -26,7 +26,7 @@ function listed(updatedAt) {
   };
 }
 
-test("loads a PR's analysis once until its record changes", () => {
+test("loads a PR's analysis once until its record changes", async () => {
   const loads = [];
   let score = 80;
   const cache = new RefactoringProposalCache((id) => {
@@ -34,27 +34,27 @@ test("loads a PR's analysis once until its record changes", () => {
     return analysis(score);
   });
 
-  assert.equal(cache.project(repositories, [listed("t1")])[0].refactoringProposal.status, "clear");
-  assert.equal(cache.project(repositories, [listed("t1")])[0].refactoringProposal.status, "clear");
+  assert.equal((await cache.project(repositories, [listed("t1")]))[0].refactoringProposal.status, "clear");
+  assert.equal((await cache.project(repositories, [listed("t1")]))[0].refactoringProposal.status, "clear");
   assert.deepEqual(loads, ["pr-1"]);
 
   score = 30;
-  assert.equal(cache.project(repositories, [listed("t2")])[0].refactoringProposal.status, "suggested");
+  assert.equal((await cache.project(repositories, [listed("t2")]))[0].refactoringProposal.status, "suggested");
   assert.deepEqual(loads, ["pr-1", "pr-1"]);
 });
 
-test("uses an analysis already on the record without loading", () => {
+test("uses an analysis already on the record without loading", async () => {
   const cache = new RefactoringProposalCache(() => {
     throw new Error("must not load");
   });
-  const projected = cache.project(repositories, [{ ...listed("t1"), anatomia: analysis(80) }]);
+  const projected = await cache.project(repositories, [{ ...listed("t1"), anatomia: analysis(80) }]);
   assert.equal(projected[0].refactoringProposal.status, "clear");
 });
 
-test("a repository without a completed review stays unmeasured without loading", () => {
+test("a repository without a completed review stays unmeasured without loading", async () => {
   const cache = new RefactoringProposalCache(() => {
     throw new Error("must not load");
   });
   const running = { ...listed("t1"), checkStatus: "running" };
-  assert.equal(cache.project(repositories, [running])[0].refactoringProposal.status, "unmeasured");
+  assert.equal((await cache.project(repositories, [running]))[0].refactoringProposal.status, "unmeasured");
 });

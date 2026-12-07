@@ -59,7 +59,7 @@ export class PullRequestDiffService {
   }
 
   async files(id) {
-    const context = this.#context(id);
+    const context = await this.#context(id);
     return this.#files(context);
   }
 
@@ -67,7 +67,7 @@ export class PullRequestDiffService {
     if (typeof path !== "string" || !path) {
       throw new TypeError("A changed file path is required.");
     }
-    const context = this.#context(id);
+    const context = await this.#context(id);
     const listing = await this.#files(context);
     // Exact membership in the Git-generated list is the path authorization
     // boundary before this value is passed to Git after `--` below.
@@ -127,12 +127,12 @@ export class PullRequestDiffService {
     };
   }
 
-  #context(id) {
-    const pullRequest = this.getPullRequest(id);
+  async #context(id) {
+    const pullRequest = await this.getPullRequest(id);
     if (!pullRequest) throw new Error("Local PR was not found.");
     assertRevision(pullRequest.baseSha, "base");
     assertRevision(pullRequest.headSha, "head");
-    const repository = this.getRepository(pullRequest.repository);
+    const repository = await this.getRepository(pullRequest.repository);
     if (!repository?.rootPath) throw new Error("Local PR repository is not registered.");
     return { pullRequest, repository };
   }

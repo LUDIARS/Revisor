@@ -49,7 +49,7 @@ export class ReleaseService {
   }
 
   async listProjects() {
-    return Promise.all(this.store.listRepositories().map(async (repository) => {
+    return Promise.all((await this.store.listRepositories()).map(async (repository) => {
       const version = await this.inspectVersion(repository.rootPath);
       return {
         repository: repository.repository,
@@ -72,7 +72,7 @@ export class ReleaseService {
   }
 
   async initialize(repositoryName, version) {
-    const repository = this.#repository(repositoryName);
+    const repository = await this.#repository(repositoryName);
     return this.publicationCoordinator.run(async () => {
       // 初期化コミットは登録 checkout の base に積まれる。 merge repository の base にも
       // 同じコミットを載せないと、 次のマージで 2 つの base が別系列になる。 publication と
@@ -105,7 +105,7 @@ export class ReleaseService {
   }
 
   async release(repositoryName, request) {
-    const repository = this.#repository(repositoryName);
+    const repository = await this.#repository(repositoryName);
     return release(repository, request, {
       publicationCoordinator: this.publicationCoordinator,
       publish: this.publish,
@@ -114,7 +114,7 @@ export class ReleaseService {
   }
 
   async releaseState(repositoryName) {
-    const repository = this.#repository(repositoryName);
+    const repository = await this.#repository(repositoryName);
     const version = await this.inspectVersion(repository.rootPath);
     const latestTag = latestReleaseTag(await this.listTags(repository.rootPath, repository.baseRef));
     const changes = await this.collectChanges({
@@ -135,8 +135,8 @@ export class ReleaseService {
     };
   }
 
-  #repository(repositoryName) {
-    const repository = this.store.getRepository(repositoryName);
+  async #repository(repositoryName) {
+    const repository = await this.store.getRepository(repositoryName);
     if (!repository) throw new Error(`Repository '${repositoryName}' is not registered.`);
     return repository;
   }

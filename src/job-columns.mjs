@@ -1,5 +1,5 @@
 import { normalizeReviewLane } from "./review-lane.mjs";
-import { withImmediateTransaction } from "./revisor-db.mjs";
+import { queryOne } from "./db-port.mjs";
 
 // 審査キューの「キューとして要る値」を jobs の列に出す。
 //
@@ -42,15 +42,14 @@ const COLUMN_NAMES = COLUMNS.map(([name]) => name);
 /** 状態表示・取り出しで読む列。 record は含めない。 */
 export const JOB_SUMMARY_COLUMNS = ["id", ...COLUMN_NAMES].join(", ");
 
-function missingColumns(database) {
-  const present = new Set(database.prepare("PRAGMA table_info(jobs)").all().map((column) => column.name));
+async function missingColumns(db) {
+  const present = new Set((await db.query("PRAGMA table_info(jobs)")).map((column) => column.name));
   return COLUMNS.filter(([name]) => !present.has(name));
 }
 
-function missingIndexes(database) {
-  const present = new Set(database
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'jobs'")
-    .all()
+async function missingIndexes(db) {
+  const present = new Set((await db
+    .query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'jobs'"))
     .map((row) => row.name));
   return INDEXES.filter((statement) => !present.has(statement.split(" ")[5]));
 }
@@ -60,14 +59,14 @@ function missingIndexes(database) {
  * (ワーカーと CLI は頻繁に開く)。 足すときは別プロセスと競らないよう、
  * ロックを取ってから数え直す。
  */
-export function ensureJobColumns(database) {
-  if (missingColumns(database).length === 0 && missingIndexes(database).length === 0) return;
-  withImmediateTransaction(database, () => {
-    for (const [name, type] of missingColumns(database)) {
+export async function ensureJobColumns(db) {
+  if ((await missingColumns(db)).length === 0 && (await missingIndexes(db)).length === 0) return;
+  await db.transaction(async (tx) => {
+    for (const [name, type] of await missingColumns(tx)) {
       // 名前と型は上の固定の表から来る。 外からの入力は混ざらない。
-      database.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`);
+      await tx.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`);
     }
-    for (const statement of INDEXES) database.exec(statement);
+    for (const statement of INDEXES) await tx.exec(statement);
   });
 }
 
@@ -94,15 +93,18 @@ export function jobColumnValues(job) {
   };
 }
 
-/** record と列を同じ書き込みで保存する。 */
-export function saveJobRow(database, job, record = job) {
+const SAVE_JOB_ROW_SQL = `INSERT INTO jobs (id, record, ${COLUMN_NAMES.join(", ")})`
+  + ` VALUES (?, ?, ${COLUMN_NAMES.map(() => "?").join(", ")})`
+  + ` ON CONFLICT(id) DO UPDATE SET record = excluded.record, ${
+    COLUMN_NAMES.map((name) => `${name} = excluded.${name}`).join(", ")}`;
+
+/** record と列を同じ書き込みで保存する。 書き込みのトランザクションの中で呼ぶ。 */
+export async function saveJobRow(tx, job, record = job) {
   const values = jobColumnValues(job);
-  const assignments = COLUMN_NAMES.map((name) => `${name} = excluded.${name}`).join(", ");
-  database.prepare(
-    `INSERT INTO jobs (id, record, ${COLUMN_NAMES.join(", ")})`
-    + ` VALUES (?, ?, ${COLUMN_NAMES.map(() => "?").join(", ")})`
-    + ` ON CONFLICT(id) DO UPDATE SET record = excluded.record, ${assignments}`,
-  ).run(job.id, JSON.stringify(record), ...COLUMN_NAMES.map((name) => values[name]));
+  await tx.exec(
+    SAVE_JOB_ROW_SQL,
+    [job.id, JSON.stringify(record), ...COLUMN_NAMES.map((name) => values[name])],
+  );
 }
 
 /** 列だけから組み立てた表示用の射影。 形は以前の `json_extract` 版と同じ。 */
@@ -129,8 +131,8 @@ export function jobSummaryFromRow(row) {
 }
 
 /** 列が未設定の行があるか。 索引を引くだけなので毎回呼んでよい。 */
-export function hasUnindexedJobs(database) {
-  return database.prepare("SELECT 1 FROM jobs WHERE status IS NULL LIMIT 1").get() !== undefined;
+export async function hasUnindexedJobs(db) {
+  return await queryOne(db, "SELECT 1 AS present FROM jobs WHERE status IS NULL LIMIT 1") !== null;
 }
 
 /**
@@ -140,14 +142,13 @@ export function hasUnindexedJobs(database) {
  * (`INSERT OR REPLACE` は行を作り直すので、 列が空に戻る) がこれに当たる。
  * 呼び出し側の書き込みトランザクションの中で呼ぶ。
  */
-export function backfillJobColumns(database) {
-  const rows = database.prepare("SELECT id FROM jobs WHERE status IS NULL").all();
-  const select = database.prepare("SELECT record FROM jobs WHERE id = ?");
+export async function backfillJobColumns(tx) {
+  const rows = await tx.query("SELECT id FROM jobs WHERE status IS NULL");
   for (const { id } of rows) {
-    const row = select.get(id);
+    const row = await queryOne(tx, "SELECT record FROM jobs WHERE id = ?", [id]);
     if (!row) continue;
     const job = JSON.parse(row.record);
-    saveJobRow(database, { ...job, id }, job);
+    await saveJobRow(tx, { ...job, id }, job);
   }
   return rows.length;
 }

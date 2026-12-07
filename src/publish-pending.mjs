@@ -141,7 +141,7 @@ async function publishRepositoryPending({
         }`;
       }
       if (pullRequest) {
-        store.updatePullRequest(pullRequest.id, {
+        await store.updatePullRequest(pullRequest.id, {
           publication: PUBLICATION_PUBLISHED,
           deferredPublishReason: null,
           releaseTag: publication?.releaseTag ?? pullRequest.releaseTag ?? null,
@@ -167,10 +167,10 @@ export async function publishPendingPublications({
   publicationCoordinator = null,
 } = {}) {
   if (!store) throw new TypeError("Publishing pending merges requires a state store.");
-  const repositories = store.listRepositories().filter((candidate) =>
+  const repositories = (await store.listRepositories()).filter((candidate) =>
     !repositoryFilter
     || candidate.repository.toLowerCase() === String(repositoryFilter).toLowerCase());
-  const pullRequests = store.listPullRequests();
+  const pullRequests = await store.listPullRequests();
   const entries = [];
   const run = async () => {
     for (const repository of repositories) {

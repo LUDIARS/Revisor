@@ -38,7 +38,7 @@ export function resetRiskCycleProjection() {
 /** @implements SPEC-RISK-REASSESSMENT */
 export async function notifyRiskOnce({ store, id, event, notify, now = () => new Date().toISOString() }) {
   let claimed = false;
-  const reserved = store.updatePullRequestWith(id, (pr) => {
+  const reserved = await store.updatePullRequestWith(id, (pr) => {
     if (pr.riskNotices?.[event]) return {};
     claimed = true;
     return { riskNotices: { ...pr.riskNotices, [event]: { status: "unknown", at: now() } } };
@@ -47,7 +47,7 @@ export async function notifyRiskOnce({ store, id, event, notify, now = () => new
   let status = "unavailable";
   try { status = notify ? await notify(event, reserved) : "unavailable"; }
   catch { status = "unknown"; /* The remote outcome is unknown: never blindly replay a mention. */ }
-  store.updatePullRequestWith(id, (pr) => ({
+  await store.updatePullRequestWith(id, (pr) => ({
     riskNotices: { ...pr.riskNotices, [event]: { status, at: now() } },
   }));
 }
@@ -69,11 +69,11 @@ export async function handleRiskReassessment(options) {
 /** @implements SPEC-RISK-REASSESSMENT */
 async function performRiskReassessment({ store, id, enabled, requeue, notify, now = () => new Date().toISOString() }) {
   let claimed = false;
-  const pr = store.getPullRequest(id);
+  const pr = await store.getPullRequest(id);
   const action = riskReassessmentAction(pr, enabled);
   if (action === "none" || action === "clear") return false;
   if (action === "retry") {
-    const reserved = store.updatePullRequestWith(id, (current) => {
+    const reserved = await store.updatePullRequestWith(id, (current) => {
       if (riskReassessmentAction(current, enabled) !== "retry") return {};
       claimed = true;
       return { riskReassessment: { state: "reserved", originHeadSha: current.reviewedHeadSha ?? current.headSha,
@@ -84,12 +84,12 @@ async function performRiskReassessment({ store, id, enabled, requeue, notify, no
     if (!claimed) return true;
     try { await requeue(reserved); return true; }
     catch {
-      store.updatePullRequestWith(id, (current) => ({ riskReassessment: {
+      await store.updatePullRequestWith(id, (current) => ({ riskReassessment: {
         ...current.riskReassessment, state: "failed", failure: "Automatic repair/review could not be queued; inspect the review record before retrying.",
       } }));
     }
   }
-  const held = store.updatePullRequestWith(id, (current) => {
+  const held = await store.updatePullRequestWith(id, (current) => {
     // A concurrent worker may already have started; never replace its projection.
     if (["queued", "running"].includes(current.checkStatus) || current.status !== "open") return {};
     return { riskReassessment: { ...current.riskReassessment, state: "held", completedAt: now() } };

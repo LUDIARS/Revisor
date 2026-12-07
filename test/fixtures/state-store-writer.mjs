@@ -2,7 +2,7 @@ import { LocalPrStore } from "../../src/state-store.mjs";
 
 const [, , statePath, identifier, operation = "create"] = process.argv;
 process.send?.({ type: "ready" });
-process.once("message", (message) => {
+process.once("message", async (message) => {
   if (message?.type !== "start") return;
   try {
     const store = new LocalPrStore({
@@ -17,8 +17,9 @@ process.once("message", (message) => {
         ? "a".repeat(40)
         : String(identifier).padStart(40, "0"),
     };
-    if (operation === "deduplicate") store.createPullRequestIfAbsent(pullRequest);
-    else store.createPullRequest(pullRequest);
+    if (operation === "deduplicate") await store.createPullRequestIfAbsent(pullRequest);
+    else await store.createPullRequest(pullRequest);
+    await store.close();
     process.disconnect?.();
   } catch (error) {
     // cause まで書く。 RevisorError は "Revisor state is unreadable" としか名乗らないので、

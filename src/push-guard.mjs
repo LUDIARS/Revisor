@@ -224,7 +224,7 @@ export async function guardMainPush({
   // 配布済み hook は旧 revisor.state.json のパスを焼き込んでいる。 再インストール
   // なしで database を見つけられるよう、旧パスはここで読み替える。
   const store = new LocalPrStore({ path: redirectLegacyStorePath(statePath), now });
-  const repository = store.findRepositoryByPath(repoPath);
+  const repository = await store.findRepositoryByPath(repoPath);
   if (!repository) throw new Error(`Repository is not registered in Revisor: ${repoPath}`);
   const githubWorkflow = resolveRepositoryWorkflow(repository, env) === WORKFLOW_GITHUB;
   const allowsBranchPush = githubWorkflow || authorizedBranchPublication;
@@ -239,7 +239,7 @@ export async function guardMainPush({
     : branchPushes.map((record) => record.remoteRef);
   const checkedAt = now();
   if (blockedRefs.length > 0) {
-    store.updatePushGuard(repository.repository, {
+    await store.updatePushGuard(repository.repository, {
       status: "branch_push_blocked",
       checkedAt,
       blockedRefs,
@@ -260,7 +260,7 @@ export async function guardMainPush({
     && !ZERO_SHA.test(record.localSha));
   const tagPushes = pushes.filter((record) => record.remoteRef.startsWith("refs/tags/"));
   if ((mainPushes.length > 0 || tagPushes.length > 0) && !githubWorkflow && !authorizedPublication) {
-    store.updatePushGuard(repository.repository, {
+    await store.updatePushGuard(repository.repository, {
       status: "revisor_publication_required",
       checkedAt,
       scannedAddedLines: 0,
@@ -291,7 +291,7 @@ export async function guardMainPush({
     findings.push(...result.findings);
   }
   if (findings.length > 0) {
-    store.updatePushGuard(repository.repository, {
+    await store.updatePushGuard(repository.repository, {
       status: "amend_required",
       checkedAt,
       scannedAddedLines,
@@ -305,7 +305,7 @@ export async function guardMainPush({
       scannedAddedLines,
     };
   }
-  store.updatePushGuard(repository.repository, {
+  await store.updatePushGuard(repository.repository, {
     status: "safe",
     checkedAt,
     scannedAddedLines,

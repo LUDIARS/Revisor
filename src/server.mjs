@@ -32,7 +32,7 @@ import {
   sendJson,
   sendSerializedJson,
 } from "./ui-server.mjs";
-import { LIST_STATES, ListResponseCache, listResponseBody, parseListIncludes } from "./pr-list-cache.mjs";
+import { LIST_STATES, ListResponseCache, parseListIncludes, renderListResponse } from "./pr-list-cache.mjs";
 import { ensureReviewWorker } from "./worker-spawn.mjs";
 import { readWorkerState } from "./worker-state.mjs";
 
@@ -47,10 +47,10 @@ function isLocalApi(pathname) {
     || pathname === "/v1/service-versions";
 }
 
-function registeredRepository(localPrService, identifier) {
-  const repositories = localPrService.store?.listRepositories?.() ?? [];
+async function registeredRepository(localPrService, identifier) {
+  const repositories = await localPrService.store?.listRepositories?.() ?? [];
   return repositories.find((entry) => entry.id === identifier || entry.repository === identifier)
-    ?? localPrService.getRepository?.(identifier)
+    ?? await localPrService.getRepository?.(identifier)
     ?? null;
 }
 
@@ -129,13 +129,13 @@ export function createRequestHandler({
         return;
       }
       if (request.method === "GET" && url.pathname === "/v1/repositories") {
-        sendJson(response, 200, { repositories: localPrService.listRepositories() });
+        sendJson(response, 200, { repositories: await localPrService.listRepositories() });
         return;
       }
       const changes = /^\/v1\/repositories\/([^/]+)\/changes$/.exec(url.pathname);
       if (request.method === "GET" && changes) {
         const id = decodeURIComponent(changes[1]);
-        const repository = registeredRepository(localPrService, id);
+        const repository = await registeredRepository(localPrService, id);
         if (!repository) {
           sendJson(response, 404, { error: "Repository not found." });
           return;
@@ -153,7 +153,7 @@ export function createRequestHandler({
       }
       const state = /^\/v1\/repositories\/([^/]+)\/release-state$/.exec(url.pathname);
       if (request.method === "GET" && state) {
-        const repository = registeredRepository(localPrService, decodeURIComponent(state[1]));
+        const repository = await registeredRepository(localPrService, decodeURIComponent(state[1]));
         if (!repository) {
           sendJson(response, 404, { error: "Repository not found." });
           return;
@@ -166,7 +166,7 @@ export function createRequestHandler({
       const release = /^\/v1\/repositories\/([^/]+)\/releases$/.exec(url.pathname);
       const notify = /^\/v1\/repositories\/([^/]+)\/notify$/.exec(url.pathname);
       if (request.method === "PATCH" && notify) {
-        const repository = registeredRepository(localPrService, decodeURIComponent(notify[1]));
+        const repository = await registeredRepository(localPrService, decodeURIComponent(notify[1]));
         if (!repository) { sendJson(response, 404, { error: "Repository not found." }); return; }
         const body = await readJsonBody(request);
         const updated = await localPrService.updateRepositoryNotify(
@@ -177,7 +177,7 @@ export function createRequestHandler({
         return;
       }
       if (request.method === "POST" && release) {
-        const repository = registeredRepository(localPrService, decodeURIComponent(release[1]));
+        const repository = await registeredRepository(localPrService, decodeURIComponent(release[1]));
         if (!repository) {
           sendJson(response, 404, { error: "Repository not found." });
           return;
@@ -214,21 +214,21 @@ export function createRequestHandler({
           return;
         }
         const { includeReviewReport } = includes;
-        const pullRequests = localPrService.listPullRequests();
-        sendSerializedJson(response, 200, listBody.render(
+        const pullRequests = await localPrService.listPullRequests();
+        sendSerializedJson(response, 200, await listBody.render(
           pullRequests,
           view + "|" + state + "|" + (includeReviewReport ? "reviewReport" : ""),
-          () => listResponseBody(pullRequests, {
+          () => renderListResponse(pullRequests, {
             view,
             state,
             includeReviewReport,
-            readReviewReports: (ids) => localPrService.readReviewReports?.(ids) ?? new Map(),
+            readReviewReports: async (ids) => await localPrService.readReviewReports?.(ids) ?? new Map(),
           }),
         ));
         return;
       }
       if (request.method === "GET" && url.pathname === "/v1/test-workflow") {
-        sendJson(response, 200, { products: localPrService.testWorkflowProducts() });
+        sendJson(response, 200, { products: await localPrService.testWorkflowProducts() });
         return;
       }
       // 版は「いま何が走っているか」の問い合わせなので読み取り (GET) だけ。 service を
@@ -238,7 +238,7 @@ export function createRequestHandler({
         try {
           versions = await collectServiceVersions(url.searchParams.getAll("service"), {
             cwd,
-            repositories: localPrService.store?.listRepositories?.() ?? [],
+            repositories: await localPrService.store?.listRepositories?.() ?? [],
             releaseState: (repository) => releaseService.releaseState(repository),
           });
         } catch (error) {
@@ -252,7 +252,7 @@ export function createRequestHandler({
       }
       if (request.method === "GET" && url.pathname === "/v1/review-work") {
         sendJson(response, 200, {
-          reviewQueue: queue.state(),
+          reviewQueue: await queue.state(),
           workers: reviewWorkers?.state() ?? { queues: [] },
         });
         return;
@@ -304,7 +304,7 @@ export function createRequestHandler({
       }
       const detail = /^\/v1\/local-prs\/([^/]+)$/.exec(url.pathname);
       if (request.method === "GET" && detail) {
-        const pullRequest = localPrService.getPullRequest(decodeURIComponent(detail[1]));
+        const pullRequest = await localPrService.getPullRequest(decodeURIComponent(detail[1]));
         sendJson(
           response,
           pullRequest ? 200 : 404,
@@ -410,7 +410,7 @@ export async function startRevisor({
   // 失敗として現れた (所有者汚染はマージ直前の clone で落ちる)。 起動時に全件を
   // 名指しで出しておく。 確認そのものが失敗しても起動は止めない。
   try {
-    const access = await inspectRegisteredRepositories(store.listRepositories());
+    const access = await inspectRegisteredRepositories(await store.listRepositories());
     for (const failure of unreachableRepositories(access)) {
       process.stderr.write(
         `Revisor cannot read a registered checkout: ${formatRepositoryAccessFailure(failure)}\n`,

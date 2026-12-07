@@ -107,7 +107,7 @@ export async function runReviewWorker({
       // その窓の投入はこの worker が拾い、解放後の投入は投入側が新しい worker を起こす。
       release();
       release = null;
-      const queuedState = context.jobs.state();
+      const queuedState = await context.jobs.state();
       if (queuedState.queued === 0) return { ran, skipped: false };
       const hasRunnableStandard = queuedState.jobs.some((job) =>
         job.status === "queued" && (job.reviewLane ?? job.request?.reviewLane) !== "fast");

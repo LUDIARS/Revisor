@@ -77,9 +77,10 @@ function newestFirst(left, right) {
 /**
  * `proposalOf` lets the caller supply the analysis lazily: list records do not
  * carry `anatomia`, and each one is megabytes, so a repository is scanned newest
- * first and stops at its first measured review.
+ * first and stops at its first measured review. `proposalOf` may return a
+ * Promise (the analysis is read from the database).
  */
-export function projectRefactoringProposals(
+export async function projectRefactoringProposals(
   repositories,
   pullRequests,
   { proposalOf = refactoringProposal } = {},
@@ -94,7 +95,7 @@ export function projectRefactoringProposals(
   const latest = new Map();
   for (const [key, reviews] of candidates) {
     for (const pr of reviews.sort(newestFirst)) {
-      const proposal = proposalOf(pr);
+      const proposal = await proposalOf(pr);
       if (proposal.status === "unmeasured") continue;
       latest.set(key, proposal);
       break;

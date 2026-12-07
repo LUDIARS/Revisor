@@ -7,19 +7,19 @@
     { "pathPattern": "(^|/)src/pr-list-revision\\.mjs$" },
     { "pathPattern": "(^|/)test/pr-list-revision\\.test\\.mjs$" },
     {
-      "pathPattern": "(^|/)src/(?:revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
+      "pathPattern": "(^|/)src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
     },
     {
-      "pathPattern": "(^|/)test/(?:revisor-db|state-store(?:-concurrency)?|job-store|job-store-columns|job-compaction|pull-request-anatomia)\\.test\\.mjs$"
+      "pathPattern": "(^|/)test/(?:revisor-db|db-port|state-store(?:-concurrency)?|job-store|job-store-columns|job-compaction|pull-request-anatomia)\\.test\\.mjs$"
     },
     {
-      "pathPattern": "src/(?:revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
+      "pathPattern": "src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
     },
     {
-      "namePattern": "openRevisorDatabase|withImmediateTransaction|withReadTransaction|resolveDbPath|displaceLegacyJson|archiveLegacyJson|resolveStatePath|resolveJobsPath"
+      "namePattern": "openRevisorDb|openSqliteRevisorDb|createDbPort|resolveDbPath|displaceLegacyJson|archiveLegacyJson|resolveStatePath|resolveJobsPath"
     },
     {
-      "pathPattern": "(^|/)test/fixtures/state-store-writer\\.mjs$"
+      "pathPattern": "(^|/)test/(?:fixtures/state-store-writer|helpers/raw-revisor-database)\\.mjs$"
     }
   ],
   "cardTemplate": "Summarise the \"persistent-review-state\" domain: shared SQLite PR/job records, database creation and migration, WAL/busy-timeout concurrency, and the boundary between persistence and review execution.",

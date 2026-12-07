@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { openRevisorDatabase } from "../src/revisor-db.mjs";
+import { openRawRevisorDatabase } from "./helpers/raw-revisor-database.mjs";
 import { LocalPrStore } from "../src/state-store.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
@@ -36,8 +36,8 @@ function createStore(path) {
   });
 }
 
-function submit(store) {
-  return store.createPullRequestIfAbsent({
+async function submit(store) {
+  return (await store.createPullRequestIfAbsent({
     repository: "LUDIARS/Revisor",
     title: "Local PR",
     body: "",
@@ -46,7 +46,7 @@ function submit(store) {
     baseRef: "main",
     headSha: "a".repeat(40),
     baseSha: "b".repeat(40),
-  }).pullRequest;
+  })).pullRequest;
 }
 
 /** 別コネクションで生の行を読む (store の射影を通さない)。 */
@@ -66,20 +66,20 @@ function rawRows(path, id) {
   }
 }
 
-test("list records leave the analysis out and single reads restore it", () => {
+test("list records leave the analysis out and single reads restore it", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    assert.equal("anatomia" in store.getPullRequest(pullRequest.id), false);
+    const pullRequest = await submit(store);
+    assert.equal("anatomia" in await store.getPullRequest(pullRequest.id), false);
 
-    store.updatePullRequest(pullRequest.id, { anatomia: ANALYSIS, checkStatus: "running" });
+    await store.updatePullRequest(pullRequest.id, { anatomia: ANALYSIS, checkStatus: "running" });
 
-    const [listed] = store.listPullRequests();
+    const [listed] = await store.listPullRequests();
     assert.equal("anatomia" in listed, false);
     assert.equal(listed.checkStatus, "running");
-    assert.deepEqual(store.getPullRequest(pullRequest.id).anatomia, ANALYSIS);
-    assert.deepEqual(store.getPullRequestAnatomia(pullRequest.id), ANALYSIS);
+    assert.deepEqual((await store.getPullRequest(pullRequest.id)).anatomia, ANALYSIS);
+    assert.deepEqual(await store.getPullRequestAnatomia(pullRequest.id), ANALYSIS);
     const raw = rawRows(path, pullRequest.id);
     assert.equal("anatomia" in raw.main, false);
     assert.deepEqual(raw.side, ANALYSIS);
@@ -89,45 +89,45 @@ test("list records leave the analysis out and single reads restore it", () => {
   }
 });
 
-test("status updates and events keep the stored analysis; a reset is kept as null", () => {
+test("status updates and events keep the stored analysis; a reset is kept as null", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    store.updatePullRequest(pullRequest.id, { anatomia: ANALYSIS });
-    store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
-    store.appendPullRequestEvent(pullRequest.id, { event: "review", message: "done" });
-    assert.deepEqual(store.getPullRequest(pullRequest.id).anatomia, ANALYSIS);
+    const pullRequest = await submit(store);
+    await store.updatePullRequest(pullRequest.id, { anatomia: ANALYSIS });
+    await store.updatePullRequest(pullRequest.id, { checkStatus: "test_ok" });
+    await store.appendPullRequestEvent(pullRequest.id, { event: "review", message: "done" });
+    assert.deepEqual((await store.getPullRequest(pullRequest.id)).anatomia, ANALYSIS);
 
     // patch 関数には解析結果を含む全体が渡る (再投入が引き継ぐ段階の成果を読む)。
     let seen;
-    store.updatePullRequestWith(pullRequest.id, (current) => {
+    await store.updatePullRequestWith(pullRequest.id, (current) => {
       seen = current.anatomia;
       return { title: "renamed" };
     });
     assert.deepEqual(seen, ANALYSIS);
-    assert.deepEqual(store.getPullRequest(pullRequest.id).anatomia, ANALYSIS);
+    assert.deepEqual((await store.getPullRequest(pullRequest.id)).anatomia, ANALYSIS);
 
-    store.updatePullRequest(pullRequest.id, { anatomia: null });
-    assert.equal(store.getPullRequest(pullRequest.id).anatomia, null);
-    assert.equal(store.getPullRequestAnatomia(pullRequest.id), null);
+    await store.updatePullRequest(pullRequest.id, { anatomia: null });
+    assert.equal((await store.getPullRequest(pullRequest.id)).anatomia, null);
+    assert.equal(await store.getPullRequestAnatomia(pullRequest.id), null);
   } finally {
     removeFixture(directory);
   }
 });
 
-test("re-submitting the same head returns the record with its analysis", () => {
+test("re-submitting the same head returns the record with its analysis", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    store.updatePullRequest(pullRequest.id, { anatomia: ANALYSIS });
+    const pullRequest = await submit(store);
+    await store.updatePullRequest(pullRequest.id, { anatomia: ANALYSIS });
 
-    const reused = submit(store);
+    const reused = await submit(store);
     assert.equal(reused.id, pullRequest.id);
     assert.deepEqual(reused.anatomia, ANALYSIS);
     assert.deepEqual(
-      store.findExactPullRequest("LUDIARS/Revisor", "a".repeat(40)).anatomia,
+      (await store.findExactPullRequest("LUDIARS/Revisor", "a".repeat(40))).anatomia,
       ANALYSIS,
     );
   } finally {
@@ -135,10 +135,10 @@ test("re-submitting the same head returns the record with its analysis", () => {
   }
 });
 
-test("opening an older database moves inline analyses out once", () => {
+test("opening an older database moves inline analyses out once", async () => {
   const { directory, path } = fixture();
   try {
-    const database = openRevisorDatabase(path);
+    const database = await openRawRevisorDatabase(path);
     const base = {
       repository: "LUDIARS/Revisor",
       title: "old",
@@ -157,8 +157,8 @@ test("opening an older database moves inline analyses out once", () => {
     database.close();
 
     const store = createStore(path);
-    for (const listed of store.listPullRequests()) assert.equal("anatomia" in listed, false);
-    const restored = store.getPullRequest("legacy-1");
+    for (const listed of await store.listPullRequests()) assert.equal("anatomia" in listed, false);
+    const restored = await store.getPullRequest("legacy-1");
     assert.deepEqual(restored.anatomia, ANALYSIS);
     assert.deepEqual(restored.anatomiaGate, { status: "passed" });
 
@@ -174,12 +174,12 @@ test("opening an older database moves inline analyses out once", () => {
   }
 });
 
-test("an analysis written inline by a process on the old code wins until the next write moves it", () => {
+test("an analysis written inline by a process on the old code wins until the next write moves it", async () => {
   const { directory, path } = fixture();
   const store = createStore(path);
   try {
-    const pullRequest = submit(store);
-    store.updatePullRequest(pullRequest.id, { anatomia: { stale: true } });
+    const pullRequest = await submit(store);
+    await store.updatePullRequest(pullRequest.id, { anatomia: { stale: true } });
 
     // 旧コードの審査ワーカーは記録全体を本体へ書く。
     const writer = new DatabaseSync(path);
@@ -194,11 +194,11 @@ test("an analysis written inline by a process on the old code wins until the nex
       writer.close();
     }
 
-    assert.equal("anatomia" in store.listPullRequests()[0], false);
-    assert.deepEqual(store.getPullRequest(pullRequest.id).anatomia, ANALYSIS);
-    assert.deepEqual(store.getPullRequestAnatomia(pullRequest.id), ANALYSIS);
+    assert.equal("anatomia" in (await store.listPullRequests())[0], false);
+    assert.deepEqual((await store.getPullRequest(pullRequest.id)).anatomia, ANALYSIS);
+    assert.deepEqual(await store.getPullRequestAnatomia(pullRequest.id), ANALYSIS);
 
-    store.appendPullRequestEvent(pullRequest.id, { event: "review", message: "done" });
+    await store.appendPullRequestEvent(pullRequest.id, { event: "review", message: "done" });
     const raw = rawRows(path, pullRequest.id);
     assert.equal("anatomia" in raw.main, false);
     assert.deepEqual(raw.side, ANALYSIS);

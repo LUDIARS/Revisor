@@ -1,3 +1,4 @@
+import { queryOne } from "./db-port.mjs";
 import { getMeta, setMeta } from "./revisor-db.mjs";
 
 // PR 記録の `reviewReport` (審査レポート本文) は `pull_request_review_reports` に置き、
@@ -43,19 +44,16 @@ export function attachReviewReport(light, reviewReport) {
 }
 
 /** 別テーブルの本文。 行が無ければ undefined (記録にキーが無かった状態)。 */
-export function readReviewReport(database, id) {
-  const row = database
-    .prepare("SELECT record FROM pull_request_review_reports WHERE id = ?")
-    .get(id);
+export async function readReviewReport(db, id) {
+  const row = await queryOne(db, "SELECT record FROM pull_request_review_reports WHERE id = ?", [id]);
   return row ? JSON.parse(row.record) : undefined;
 }
 
 /** 複数 PR の本文をまとめて読む (一覧の `include=reviewReport` 用)。 */
-export function readReviewReports(database, ids) {
-  const select = database.prepare("SELECT record FROM pull_request_review_reports WHERE id = ?");
+export async function readReviewReports(db, ids) {
   const reports = new Map();
   for (const id of ids) {
-    const row = select.get(id);
+    const row = await queryOne(db, "SELECT record FROM pull_request_review_reports WHERE id = ?", [id]);
     if (row) reports.set(id, JSON.parse(row.record));
   }
   return reports;
@@ -65,19 +63,20 @@ export function readReviewReports(database, ids) {
  * 本文を書く。 null は「本文を捨てた」 (再審査の初期化) という値なので行として残し、
  * キーごと無い (undefined) ときだけ行を消す。 往復で記録の形を変えないため。
  */
-export function writeReviewReport(database, id, reviewReport) {
+export async function writeReviewReport(tx, id, reviewReport) {
   if (reviewReport === undefined) {
-    database.prepare("DELETE FROM pull_request_review_reports WHERE id = ?").run(id);
+    await tx.exec("DELETE FROM pull_request_review_reports WHERE id = ?", [id]);
     return;
   }
-  database
-    .prepare("INSERT OR REPLACE INTO pull_request_review_reports (id, record) VALUES (?, ?)")
-    .run(id, JSON.stringify(reviewReport));
+  await tx.exec(
+    "INSERT OR REPLACE INTO pull_request_review_reports (id, record) VALUES (?, ?)",
+    [id, JSON.stringify(reviewReport)],
+  );
 }
 
 /** 本体に本文を持つ旧形式の記録を残しているか。 移行済みの database は読むだけで済ませる。 */
-export function needsReviewReportSplit(database) {
-  return !getMeta(database, SPLIT_MIGRATED_KEY);
+export async function needsReviewReportSplit(db) {
+  return !await getMeta(db, SPLIT_MIGRATED_KEY);
 }
 
 /** 1 トランザクションで移す記録の数。 実データで全件 (2,356 件・約 290 MB) が 35 秒かかった。 */
@@ -93,44 +92,44 @@ export const REVIEW_REPORT_SPLIT_BATCH = 50;
  *
  * @returns {{ moved: number, lastId: string | null, done: boolean }}
  */
-export function splitInlineReviewReportBatch(database, {
+export async function splitInlineReviewReportBatch(tx, {
   afterId = "",
   limit = REVIEW_REPORT_SPLIT_BATCH,
 } = {}) {
-  if (!needsReviewReportSplit(database)) return { moved: 0, lastId: null, done: true };
-  const ids = database
-    .prepare("SELECT id FROM pull_requests WHERE id > ? AND instr(record, ?) > 0 ORDER BY id LIMIT ?")
-    .all(afterId, INLINE_REVIEW_REPORT_MARKER, limit);
+  if (!await needsReviewReportSplit(tx)) return { moved: 0, lastId: null, done: true };
+  const ids = await tx.query(
+    "SELECT id FROM pull_requests WHERE id > ? AND instr(record, ?) > 0 ORDER BY id LIMIT ?",
+    [afterId, INLINE_REVIEW_REPORT_MARKER, limit],
+  );
   if (ids.length === 0) {
-    setMeta(database, SPLIT_MIGRATED_KEY, "1");
+    await setMeta(tx, SPLIT_MIGRATED_KEY, "1");
     return { moved: 0, lastId: null, done: true };
   }
-  const select = database.prepare("SELECT record FROM pull_requests WHERE id = ?");
-  const saveLight = database.prepare("UPDATE pull_requests SET record = ? WHERE id = ?");
   let moved = 0;
   for (const { id } of ids) {
-    const { light, reviewReport, inline } = detachReviewReport(JSON.parse(select.get(id).record));
+    const row = await queryOne(tx, "SELECT record FROM pull_requests WHERE id = ?", [id]);
+    const { light, reviewReport, inline } = detachReviewReport(JSON.parse(row.record));
     // 入れ子の値に同じキー名が在っただけの記録は、 本体に何も持っていない。 id 順の
     // カーソルで進むので、 こうした記録で同じバッチを繰り返すことはない。
     if (!inline) continue;
-    writeReviewReport(database, id, reviewReport);
-    saveLight.run(JSON.stringify(light), id);
+    await writeReviewReport(tx, id, reviewReport);
+    await tx.exec("UPDATE pull_requests SET record = ? WHERE id = ?", [JSON.stringify(light), id]);
     moved += 1;
   }
   return { moved, lastId: ids.at(-1).id, done: false };
 }
 
 /**
- * 本体に入っている本文を全件別テーブルへ移す。 `runBatch` は 1 バッチを書き込み
- * トランザクションで包んで実行する関数 (呼び出し側が持つ)。
+ * 本体に入っている本文を全件別テーブルへ移す。 1 バッチを 1 つの書き込み
+ * トランザクションにする。
  *
  * @returns 移した記録の数
  */
-export function splitInlineReviewReports(database, runBatch = (batch) => batch()) {
+export async function splitInlineReviewReports(db) {
   let afterId = "";
   let moved = 0;
   for (;;) {
-    const result = runBatch(() => splitInlineReviewReportBatch(database, { afterId }));
+    const result = await db.transaction((tx) => splitInlineReviewReportBatch(tx, { afterId }));
     moved += result.moved;
     if (result.done) return moved;
     afterId = result.lastId;
