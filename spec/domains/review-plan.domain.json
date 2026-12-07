@@ -10,13 +10,13 @@
       "pathPattern": "(^|/)(?:src/auxiliary-model-selection|test/auxiliary-model-capacity\\.test)\\.mjs$"
     },
     {
-      "pathPattern": "(^|/)src/(?:anatomia|pr-narrative|review-plan|review-stage-progress|review-strategy|reviewer|retry-review|runner|test-autofix)\\.mjs$"
+      "pathPattern": "(^|/)src/(?:anatomia|pr-narrative|review-plan|review-stage-progress|previous-review-snapshot|review-strategy|reviewer|retry-review|runner|test-autofix)\\.mjs$"
     },
     {
-      "pathPattern": "(^|/)test/(?:pr-narrative|review-plan|review-stage-progress|review-strategy|reviewer|retry-review|runner-review|test-autofix)\\.test\\.mjs$"
+      "pathPattern": "(^|/)test/(?:pr-narrative|review-plan|review-stage-progress|previous-review-snapshot|review-strategy|reviewer|retry-review|runner-review|test-autofix)\\.test\\.mjs$"
     },
     {
-      "pathPattern": "src/(?:anatomia|pr-narrative|review-plan|review-stage-progress|review-strategy|reviewer|retry-review|runner|test-autofix)\\.mjs$"
+      "pathPattern": "src/(?:anatomia|pr-narrative|review-plan|review-stage-progress|previous-review-snapshot|review-strategy|reviewer|retry-review|runner|test-autofix)\\.mjs$"
     },
     {
       "pathPattern": "(^|/)src/(?:claude\\-capacity|genius\\-review|plan\\-advisor|pull\\-request\\-diff\\-service|review\\-context|review\\-diff|review\\-work|reviewer\\-prompt|test\\-output)\\.mjs$"

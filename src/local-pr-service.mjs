@@ -49,6 +49,7 @@ import {
   retainedStageProjection,
   reviewedHeadShaOf,
 } from "./review-stage-progress.mjs";
+import { previousReviewSnapshot } from "./previous-review-snapshot.mjs";
 import { appendSourceLinks } from "./source-links.mjs";
 import {
   assertLocalVersionUnchanged,
@@ -624,7 +625,11 @@ export class LocalPrService {
       scope = { reviewMode: "full", verificationTargets: [] };
     }
     if (forceFullReview) scope = { reviewMode: "full", verificationTargets: [], riskReassessment: true };
-    const previousReview = scope.reviewMode === "verification" ? pullRequest : null;
+    // 前回の審査は再検証が読む項目だけを写す。 審査キューは写しを request に埋めず、
+    // 参照と別の表に分けて持つ (`job-previous-review.mjs`)。
+    const previousReview = scope.reviewMode === "verification"
+      ? previousReviewSnapshot(pullRequest)
+      : null;
     const reusedStages = scope.reusedStages ?? [];
     const requeued = await this.#enqueue(
       repository,

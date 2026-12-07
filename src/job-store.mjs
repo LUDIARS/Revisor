@@ -6,6 +6,23 @@ import { workerLogPath } from "./worker-spawn.mjs";
 import { normalizeReviewLane, REVIEW_LANES } from "./review-lane.mjs";
 import { resolveStatePath } from "./state-store.mjs";
 import {
+  backfillJobColumns,
+  ensureJobColumns,
+  hasUnindexedJobs,
+  JOB_SUMMARY_COLUMNS,
+  jobSummaryFromRow,
+  saveJobRow,
+} from "./job-columns.mjs";
+import { compactJobs, needsJobCompaction } from "./job-compaction.mjs";
+import {
+  attachPreviousReview,
+  detachPreviousReview,
+  dropPreviousReview,
+  ensurePreviousReviewTable,
+  storePreviousReview,
+} from "./job-previous-review.mjs";
+import { summarizeSettledRequest } from "./job-request-summary.mjs";
+import {
   archiveLegacyJson,
   displaceLegacyJson,
   getMeta,
@@ -92,6 +109,15 @@ function jobKey(request) {
   return `${request.repository}#${request.number}@${request.headSha}`;
 }
 
+function isSettledStatus(status) {
+  return status === "completed" || status === "failed";
+}
+
+// 取り出し順: fast レーンを先に、 fast はレーンに入った順の番号、 標準は投入時刻。
+// 列と索引 (`jobs_queue_order`) だけで決まる。
+const CLAIM_ORDER = "CASE WHEN review_lane = 'fast' THEN 0 ELSE 1 END,"
+  + " CASE WHEN review_lane = 'fast' THEN fast_lane_sequence END, created_at, id";
+
 export class JobStore {
   #database = null;
 
@@ -110,16 +136,34 @@ export class JobStore {
   }
 
   #db() {
-    if (this.#database) return this.#database;
+    if (this.#database) {
+      this.#repairUnindexed(this.#database);
+      return this.#database;
+    }
     try {
       const displaced = displaceLegacyJson(this.path);
       const database = openRevisorDatabase(this.path);
+      ensureJobColumns(database);
+      ensurePreviousReviewTable(database);
       this.#importLegacy(database, displaced);
+      if (needsJobCompaction(database)) {
+        compactJobs(database, (batch) => withImmediateTransaction(database, batch));
+      }
+      this.#repairUnindexed(database);
       this.#database = database;
     } catch (error) {
       throw new RevisorError(`Revisor job queue is unreadable: ${this.path}`, { cause: error });
     }
     return this.#database;
+  }
+
+  /**
+   * 列が空の行を埋める。 切り替えの途中で旧コードのプロセスが書いた行が当たる。
+   * 確かめるのは索引を引くだけなので、 揃っていれば書き込みロックを取らない。
+   */
+  #repairUnindexed(database) {
+    if (!hasUnindexedJobs(database)) return;
+    withImmediateTransaction(database, () => backfillJobColumns(database));
   }
 
   /** 旧 JSON キューを一度だけ取り込む。 取り込み済みかは database 自身が記憶する。 */
@@ -134,8 +178,7 @@ export class JobStore {
       }
       if (legacy) {
         const value = canonicalizeLegacyJobs(legacy);
-        const save = database.prepare("INSERT OR REPLACE INTO jobs (id, record) VALUES (?, ?)");
-        for (const job of value.jobs) save.run(job.id, JSON.stringify(job));
+        for (const job of value.jobs) saveJobRow(database, job);
         setMeta(database, NEXT_FAST_LANE_KEY, value.nextFastLaneSequence);
       }
       setMeta(database, JOBS_IMPORTED_KEY, "1");
@@ -155,9 +198,8 @@ export class JobStore {
     return withImmediateTransaction(database, () => run(database));
   }
 
-  // job の `request` は審査の入力一式 (前回の PR 記録を含む) で、 1 件数百 KB になる。
-  // 全件を読むと 200 件で 70 MB 近い JSON.parse になり、 キュー操作のたびにイベント
-  // ループを止めていた。 条件で絞れる操作は SQL 側で行を選んでから parse する。
+  // 行の選択は列で行い、 record は選んだ行だけを parse する。 終わった job の request は
+  // 要約なので小さいが、 走る前の job は前回の審査の参照を含む審査の入力一式を持つ。
   #jobsWhere(database, condition, ...params) {
     return database.prepare(`SELECT record FROM jobs WHERE ${condition}`).all(...params)
       .map((row) => JSON.parse(row.record));
@@ -165,95 +207,63 @@ export class JobStore {
 
   #activeJobs(database, statuses = ["queued", "running"]) {
     const placeholders = statuses.map(() => "?").join(", ");
-    return this.#jobsWhere(
-      database,
-      `json_extract(record, '$.status') IN (${placeholders})`,
-      ...statuses,
-    );
+    return this.#jobsWhere(database, `status IN (${placeholders})`, ...statuses);
   }
 
-  /**
-   * 状態表示・ローテーション用の軽い射影。 `request` 本体は読まず、 表示に要る
-   * リポジトリ・番号・レーンだけを SQLite の JSON 関数で取り出す。
-   */
+  #loadJob(database, id) {
+    const row = database.prepare("SELECT record FROM jobs WHERE id = ?").get(id);
+    return row ? JSON.parse(row.record) : null;
+  }
+
+  /** 状態表示・ローテーション用の軽い射影。 列だけを読み、 record には触れない。 */
   #jobSummaries(database) {
-    return database.prepare(`
-      SELECT id,
-        json_extract(record, '$.key') AS key,
-        json_extract(record, '$.localPrId') AS localPrId,
-        json_extract(record, '$.status') AS status,
-        json_extract(record, '$.reviewLane') AS reviewLane,
-        json_extract(record, '$.attempts') AS attempts,
-        json_extract(record, '$.claimedPid') AS claimedPid,
-        json_extract(record, '$.error') AS error,
-        json_extract(record, '$.createdAt') AS createdAt,
-        json_extract(record, '$.updatedAt') AS updatedAt,
-        json_extract(record, '$.fastLaneSequence') AS fastLaneSequence,
-        json_extract(record, '$.request.localPrId') AS requestLocalPrId,
-        json_extract(record, '$.request.repository') AS repository,
-        json_extract(record, '$.request.number') AS number,
-        json_extract(record, '$.request.reviewLane') AS requestReviewLane
-      FROM jobs
-    `).all().map((row) => ({
-      id: row.id,
-      key: row.key,
-      localPrId: row.localPrId,
-      status: row.status,
-      reviewLane: row.reviewLane,
-      attempts: row.attempts,
-      claimedPid: row.claimedPid,
-      error: row.error,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      fastLaneSequence: row.fastLaneSequence,
-      request: {
-        localPrId: row.requestLocalPrId,
-        repository: row.repository,
-        number: row.number,
-        reviewLane: row.requestReviewLane,
-      },
-    }));
-  }
-
-  #allJobs(database) {
-    return database.prepare("SELECT record FROM jobs").all()
-      .map((row) => JSON.parse(row.record));
+    return database.prepare(`SELECT ${JOB_SUMMARY_COLUMNS} FROM jobs`).all().map(jobSummaryFromRow);
   }
 
   #saveJob(database, job) {
-    database
-      .prepare("INSERT OR REPLACE INTO jobs (id, record) VALUES (?, ?)")
-      .run(job.id, JSON.stringify(job));
+    saveJobRow(database, job);
+  }
+
+  /**
+   * 終局させて保存する。 終わった job は履歴にだけ使われるので、 request は要約にし、
+   * 前回の審査の中身も消す。
+   */
+  #saveSettled(database, job) {
+    job.request = summarizeSettledRequest(job.request);
+    dropPreviousReview(database, job.id);
+    this.#saveJob(database, job);
   }
 
   #deleteJob(database, id) {
     database.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+    dropPreviousReview(database, id);
   }
 
   /**
    * 投入する。 同じ (repo, number, head) の job が未終了なら、それが既に求められている
    * 実行なのでそのまま返す。 `force` は終了済み job の履歴を残したまま新しい実行を作る
    * (同一ヘッドの再審査がここで握り潰されず、停滞 job の終局理由も失わないため)。
+   *
+   * 前回の審査は request に埋めず、 参照と別の表の中身に分けて持つ
+   * (`job-previous-review.mjs`)。 返す job には付け戻した形を返す。
    */
   async enqueue(request, { force = false } = {}) {
     const key = jobKey(request);
     return this.#mutate((database) => {
-      const matching = this.#jobsWhere(database, "json_extract(record, '$.key') = ?", key)
+      const matching = this.#jobsWhere(database, "job_key = ?", key)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
       const active = matching.find((job) => job.status === "queued" || job.status === "running");
-      if (active) return { job: active, created: false };
+      if (active) return { job: attachPreviousReview(database, active), created: false };
       if (matching[0] && !force) return { job: matching[0], created: false };
       const timestamp = this.now();
       const reviewLane = normalizeReviewLane(request.reviewLane);
+      const detached = detachPreviousReview({ ...request, reviewLane });
       const job = {
         id: this.createId(),
         key,
         localPrId: request.localPrId,
         reviewLane,
-        request: {
-          ...request,
-          reviewLane,
-        },
+        request: detached.request,
         status: "queued",
         attempts: 0,
         claimedPid: null,
@@ -268,56 +278,49 @@ export class JobStore {
           : null,
       };
       this.#saveJob(database, job);
+      if (detached.previousReview) {
+        storePreviousReview(database, job.id, detached.request, detached.previousReview, timestamp);
+      }
       this.#trim(database);
-      return { job, created: true };
+      return {
+        job: { ...job, request: { ...job.request, previousReview: detached.previousReview } },
+        created: true,
+      };
     });
   }
 
   /**
    * 実行できる job を 1 つ確保する。 確保と同時に pid を書くので、ワーカーが死んだ job は
-   * `reclaimAbandoned` から見分けられる。
+   * `reclaimAbandoned` から見分けられる。 選ぶのは列と索引だけで、 record は選んだ
+   * 1 件だけを読む。 返す job には前回の審査を付け戻す (ワーカーが審査に使う)。
    */
   async claimNext({ reviewLane = null } = {}) {
     const selectedLane = reviewLane === null ? null : normalizeReviewLane(reviewLane);
     return this.#mutate((database) => {
-      const job = this.#activeJobs(database, ["queued"])
-        .filter((candidate) => candidate.status === "queued"
-          && (selectedLane === null
-            || normalizeReviewLane(candidate.reviewLane ?? candidate.request?.reviewLane)
-              === selectedLane))
-        .sort((left, right) => {
-          if (selectedLane === null) {
-            const leftLane = normalizeReviewLane(left.reviewLane ?? left.request?.reviewLane);
-            const rightLane = normalizeReviewLane(right.reviewLane ?? right.request?.reviewLane);
-            if (leftLane !== rightLane) return leftLane === REVIEW_LANES.FAST ? -1 : 1;
-          }
-          const orderedLane = selectedLane
-            ?? normalizeReviewLane(left.reviewLane ?? left.request?.reviewLane);
-          const leftOrder = orderedLane === REVIEW_LANES.FAST
-            ? storedFastLaneSequence(left)
-            : left.createdAt;
-          const rightOrder = orderedLane === REVIEW_LANES.FAST
-            ? storedFastLaneSequence(right)
-            : right.createdAt;
-          return orderedLane === REVIEW_LANES.FAST
-            ? leftOrder - rightOrder
-            : leftOrder.localeCompare(rightOrder);
-        })[0];
-      if (!job) return null;
+      const laneCondition = selectedLane === null ? "" : " AND review_lane = ?";
+      const params = selectedLane === null ? [] : [selectedLane];
+      const candidate = database.prepare(
+        `SELECT id FROM jobs WHERE status = 'queued'${laneCondition} ORDER BY ${CLAIM_ORDER} LIMIT 1`,
+      ).get(...params);
+      if (!candidate) return null;
+      const job = this.#loadJob(database, candidate.id);
       job.status = "running";
       job.attempts += 1;
       job.claimedPid = process.pid;
       job.updatedAt = this.now();
       this.#saveJob(database, job);
-      return job;
+      return attachPreviousReview(database, job);
     });
   }
 
   /** @implements SPEC-REVIEW-FAST-LANE-DURABILITY */
   async promote(localPrId) {
     return this.#mutate((database) => {
-      const job = this.#activeJobs(database, ["queued"]).find((candidate) =>
-        candidate.localPrId === localPrId && candidate.status === "queued");
+      const job = this.#jobsWhere(
+        database,
+        "status = 'queued' AND local_pr_id = ? ORDER BY created_at LIMIT 1",
+        localPrId,
+      )[0];
       if (!job) {
         throw new RevisorError(`Queued review job for local PR '${localPrId}' was not found.`);
       }
@@ -337,18 +340,18 @@ export class JobStore {
 
   async settle(id, { status, error = null }) {
     return this.#mutate((database) => {
-      const row = database.prepare("SELECT record FROM jobs WHERE id = ?").get(id);
-      if (!row) throw new RevisorError(`Review job '${id}' was not found.`);
-      const job = JSON.parse(row.record);
+      const job = this.#loadJob(database, id);
+      if (!job) throw new RevisorError(`Review job '${id}' was not found.`);
       // A worker may finish after an operator has abandoned its job. Terminal
       // state is monotonic: that late completion must not erase the recorded
       // intervention (or resurrect a job reclaimed after worker death).
-      if (job.status === "completed" || job.status === "failed") return job;
+      if (isSettledStatus(job.status)) return job;
       job.status = status;
       job.error = error;
       job.claimedPid = null;
       job.updatedAt = this.now();
-      this.#saveJob(database, job);
+      if (isSettledStatus(status)) this.#saveSettled(database, job);
+      else this.#saveJob(database, job);
       return job;
     });
   }
@@ -376,7 +379,7 @@ export class JobStore {
           // never expose the workstation's absolute state path there.
           job.error = `The review worker died ${job.attempts} time(s); Revisor stopped retrying it.`
             + ` See the local ${basename(workerLogPath(this.path))} for the worker output.`;
-          this.#saveJob(database, job);
+          this.#saveSettled(database, job);
           exhausted.push(job);
           continue;
         }
@@ -411,33 +414,41 @@ export class JobStore {
     }
     return this.#mutate((database) => {
       const abandoned = [];
-      for (const job of this.#activeJobs(database)) {
-        if (job.localPrId !== localPrId && job.request?.localPrId !== localPrId) continue;
-        if (job.status !== "queued" && job.status !== "running") continue;
+      const candidates = this.#jobsWhere(
+        database,
+        "status IN ('queued', 'running') AND local_pr_id = ?",
+        localPrId,
+      );
+      for (const job of candidates) {
         job.status = "failed";
         job.error = reason;
         job.claimedPid = null;
         job.updatedAt = this.now();
-        this.#saveJob(database, job);
+        this.#saveSettled(database, job);
         abandoned.push(job);
       }
       return abandoned;
     });
   }
 
+  /** 1 件の完全な記録。 走る前の job には前回の審査を付け戻す。 */
   get(id) {
-    const row = this.#db().prepare("SELECT record FROM jobs WHERE id = ?").get(id);
-    return row ? JSON.parse(row.record) : null;
+    const database = this.#db();
+    const job = this.#loadJob(database, id);
+    return job ? attachPreviousReview(database, job) : null;
   }
 
+  /**
+   * 全件の記録。 前回の審査の中身は付けない (参照だけ)。 中身が要る処理は
+   * {@link get} で 1 件ずつ読むこと。
+   */
   list() {
-    return this.#allJobs(this.#db())
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+    return this.#jobsWhere(this.#db(), "1 = 1 ORDER BY created_at DESC");
   }
 
   /**
    * キューの状態。 各 job は表示用の射影 (`request` はリポジトリ・番号・レーンだけ) で、
-   * 審査の入力本体は含めない。 入力が要る処理は {@link get} で 1 件ずつ読むこと。
+   * 列だけから作る。 審査の入力本体は含めない。 入力が要る処理は {@link get} で 1 件ずつ読むこと。
    */
   state() {
     const jobs = this.#jobSummaries(this.#db())
@@ -460,16 +471,12 @@ export class JobStore {
   // 終局した job だけを古い順に落とす。 未終了の job を数合わせで消すと、実行中の
   // ワーカーが自分の job を見失う。
   #trim(database) {
-    const jobs = this.#jobSummaries(database);
-    if (jobs.length <= this.maxJobs) return;
-    let count = jobs.length;
-    const settled = jobs
-      .filter((job) => job.status === "completed" || job.status === "failed")
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-    for (const job of settled) {
-      if (count <= this.maxJobs) return;
-      this.#deleteJob(database, job.id);
-      count -= 1;
-    }
+    const { count } = database.prepare("SELECT count(*) AS count FROM jobs").get();
+    const excess = count - this.maxJobs;
+    if (excess <= 0) return;
+    const settled = database.prepare(
+      "SELECT id FROM jobs WHERE status IN ('completed', 'failed') ORDER BY created_at, id LIMIT ?",
+    ).all(excess);
+    for (const { id } of settled) this.#deleteJob(database, id);
   }
 }
