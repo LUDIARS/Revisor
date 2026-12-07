@@ -22,7 +22,7 @@ function headerLocation(root, env, name) {
     || (env.LOCALAPPDATA && join(env.LOCALAPPDATA, "Structor", "headers"));
   if (!headers || !isAbsolute(headers)) throw collectionError("structor.location-unavailable");
   outsideReviewedRepository(root, resolve(headers));
-  const directory = join(realpathSync(headers), name);
+  const directory = join(realpathSync.native(headers), name);
   outsideReviewedRepository(root, directory);
   requireHeaderDirectory(directory);
   return directory;
@@ -44,7 +44,7 @@ async function verifyRegisteredMain(manifest, root, env) {
   try {
     const { readRegisteredRepository, resolveDbPath } = await import("../revisor-db.mjs");
     const workspace = env.CONCORDIA_DB_PATH ? null : resolveWorkspaceRoot(runtimeDirectory);
-    const concordiaPath = realpathSync(resolveConcordiaDbPath(workspace, env.CONCORDIA_DB_PATH));
+    const concordiaPath = realpathSync.native(resolveConcordiaDbPath(workspace, env.CONCORDIA_DB_PATH));
     outsideReviewedRepository(root, concordiaPath);
     const registeredOrigin = await readConcordiaProjectOrigin(concordiaPath, manifest.project);
     if (ludiarsOrigin.exec(registeredOrigin)?.[1].toLowerCase() !== project) {
@@ -52,7 +52,7 @@ async function verifyRegisteredMain(manifest, root, env) {
     }
     statePath = resolve(resolveDbPath(env));
     outsideReviewedRepository(root, statePath);
-    const database = realpathSync(statePath);
+    const database = realpathSync.native(statePath);
     outsideReviewedRepository(root, database);
     repository = readRegisteredRepository(database, `LUDIARS/${project}`);
   } catch (error) {
@@ -63,7 +63,7 @@ async function verifyRegisteredMain(manifest, root, env) {
   try {
     const { resolveMergeRepositoryPath } = await import("../merge-repository.mjs");
     const { runProcess } = await import("../process.mjs");
-    const registeredRoot = realpathSync(repository.rootPath);
+    const registeredRoot = realpathSync.native(repository.rootPath);
     outsideReviewedRepository(root, registeredRoot);
     const gitEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !/^GIT_/i.test(name)));
     Object.assign(gitEnv, {
@@ -80,11 +80,11 @@ async function verifyRegisteredMain(manifest, root, env) {
       throw collectionError("structor.repository-unregistered");
     }
     const mergePath = resolveMergeRepositoryPath({ repository, statePath });
-    const mainRoot = hasMergeRepository(mergePath) ? realpathSync(mergePath) : registeredRoot;
+    const mainRoot = hasMergeRepository(mergePath) ? realpathSync.native(mergePath) : registeredRoot;
     outsideReviewedRepository(root, mainRoot);
     const topLevel = await gitRead(mainRoot, "rev-parse", "--show-toplevel");
     const commit = await gitRead(mainRoot, "cat-file", "-t", manifest.commit);
-    if (!topLevel.ok || relative(mainRoot, realpathSync(topLevel.stdout.trim())) !== "" || !commit.ok
+    if (!topLevel.ok || relative(mainRoot, realpathSync.native(topLevel.stdout.trim())) !== "" || !commit.ok
         || commit.stdout.trim() !== "commit") {
       throw collectionError("structor.main-unavailable");
     }
@@ -98,7 +98,7 @@ async function verifyRegisteredMain(manifest, root, env) {
 }
 
 export async function verifyStructorHeaders(name, { root, env = process.env, now = Date.now }) {
-  const reviewedRoot = realpathSync(root);
+  const reviewedRoot = realpathSync.native(root);
   let directory;
   try {
     directory = headerLocation(reviewedRoot, env, name);

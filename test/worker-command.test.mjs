@@ -122,3 +122,77 @@ test("recovers interrupted local PR reviews when the worker starts", async () =>
     removeFixture(directory);
   }
 });
+
+// 2026-12 の障害: jobs.state() が NOMEM を投げ、finally で段階プールが閉じて
+// 走っていた審査が「PR review worker pool closed.」で落ちた。
+test("a queue check that keeps failing closes the stage pool only after the running review ends", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "revisor-worker-queue-failure-"));
+  const queued = [{
+    id: "job-running",
+    status: "queued",
+    reviewLane: "standard",
+    request: { localPrId: "pr-1", headSha: "b".repeat(40), reviewLane: "standard" },
+  }];
+  let stateCalls = 0;
+  let closedWhileRunning = null;
+  let reviewRunning = false;
+  let releaseReview;
+  const reviewGate = new Promise((resolve) => { releaseReview = resolve; });
+  const settled = [];
+  const events = [];
+  const context = {
+    settings: { workerCount: 1, fastLaneSlots: 0 },
+    jobs: {
+      path: join(directory, "jobs.json"),
+      async reclaimAbandoned() { return { requeued: [], exhausted: [] }; },
+      async claimNext() { return queued.shift() ?? null; },
+      async settle(id, outcome) { settled.push({ id, ...outcome }); },
+      state() {
+        stateCalls += 1;
+        if (stateCalls > 1) {
+          throw Object.assign(new Error("out of memory"), {
+            code: "ERR_SQLITE_ERROR", errcode: 7, errstr: "out of memory",
+          });
+        }
+        return { queued: queued.length, jobs: queued.map((entry) => ({ ...entry })) };
+      },
+    },
+    reporter: { async running() {}, async completed() {}, async failed() {} },
+    localPrService: {
+      async recoverInterruptedReviews() { return { scanned: 0, recovered: [], failed: [] }; },
+      async sweepAutoMerge() { return { attempted: 0, merged: 0, failed: 0 }; },
+    },
+  };
+  try {
+    const working = runReviewWorker({
+      createContext: () => context,
+      createStageWorkers: () => ({
+        state() { return { queues: [] }; },
+        async run(work) { return work(); },
+        async close() { closedWhileRunning = reviewRunning; },
+      }),
+      createRunner: () => async () => {
+        reviewRunning = true;
+        await reviewGate;
+        reviewRunning = false;
+        return { conclusion: "success" };
+      },
+      signalReady: () => {},
+      log: () => {},
+      logEvent: (event) => events.push(event),
+      queueReadPolicy: { initialDelayMs: 1, maxDelayMs: 1, maxConsecutiveFailures: 3 },
+    });
+    const deadline = Date.now() + 5_000;
+    while (!events.includes("review_queue_read_gave_up")) {
+      assert.ok(Date.now() < deadline, "the worker did not give up in time");
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    assert.equal(closedWhileRunning, null);
+    releaseReview();
+    await assert.rejects(working, { name: "QueueReadUnavailableError" });
+    assert.equal(closedWhileRunning, false);
+    assert.deepEqual(settled, [{ id: "job-running", status: "completed" }]);
+  } finally {
+    removeFixture(directory);
+  }
+});

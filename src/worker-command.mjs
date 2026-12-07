@@ -25,6 +25,9 @@ export async function runReviewWorker({
   createRunner = createPrReviewRunner,
   log = (message) => process.stdout.write(`${message}\n`),
   signalReady = () => process.send?.({ type: "ready" }),
+  // キュー確認の失敗に対する再確認の間隔と諦める条件 (queue-read-backoff.mjs)。
+  queueReadPolicy,
+  logEvent,
 } = {}) {
   const context = createContext({ cwd, env });
   const presencePath = workerPresencePath(context.jobs.path);
@@ -86,6 +89,10 @@ export async function runReviewWorker({
         concurrency: context.settings.workerCount,
         reservation: context.settings.fastLaneSlots,
         run: (job) => runOne({ job, context, runner }),
+        // drain は確認に失敗しても走っている審査が終わるまで戻らない。下の finally で
+        // 段階プールを閉じても、走っている審査を「pool closed」で落とさない。
+        ...(queueReadPolicy ? { queueReadPolicy } : {}),
+        ...(logEvent ? { logEvent } : {}),
       });
       ran += drained.ran;
       // 60 秒周期のスイープの置き換え。 base が進んで squash が通るようになった Test OK は

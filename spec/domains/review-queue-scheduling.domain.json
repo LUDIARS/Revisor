@@ -6,16 +6,16 @@
   "membership": [
     { "pathPattern": "(^|/)src/worker-entry\\.mjs$" },
     {
-      "pathPattern": "(^|/)src/(?:job-store|persistent-queue|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$"
+      "pathPattern": "(^|/)src/(?:job-store|persistent-queue|queue-read-backoff|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$"
     },
     {
-      "pathPattern": "(^|/)test/(?:job-store|review-job-scheduler|review-stage-workers|worker-command|worker-pool|worker-state)\\.test\\.mjs$"
+      "pathPattern": "(^|/)test/(?:job-store|queue-read-backoff|review-job-scheduler|review-stage-workers|worker-command|worker-pool|worker-state)\\.test\\.mjs$"
     },
     {
       "pathPattern": "(^|/)src/local-contracts\\.mjs$"
     },
     {
-      "pathPattern": "src/(?:job-store|persistent-queue|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$"
+      "pathPattern": "src/(?:job-store|persistent-queue|queue-read-backoff|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$"
     },
     {
       "namePattern": "^(validateFastLanePromotion|validateReviewRetry)$"
@@ -40,6 +40,7 @@
     "lane-fifo-order",
     "reserved-worker-partition",
     "daemonless-queue-drain",
+    "queue-read-backoff",
     "manual-stalled-review-recovery"
   ],
   "specRefs": [
@@ -48,6 +49,7 @@
     "review-fast-lane — SPEC-REVIEW-FAST-LANE-AUTHORITY",
     "daemonless-cli — SPEC-DAEMONLESS-PERSISTENT-QUEUE",
     "daemonless-cli — SPEC-DAEMONLESS-WORKER-DRAIN",
+    "daemonless-cli — SPEC-DAEMONLESS-QUEUE-READ-BACKOFF",
     "crash-recovery — SPEC-MANUAL-STALLED-REVIEW-RECOVERY"
   ],
   "rationale": "Lane persistence and worker admission change together: the durable job record determines which fixed capacity partition may execute it. Keeping these mechanics in one domain prevents queue ordering, restart recovery, and stage-worker admission from interpreting the lane differently. PR lifecycle state, HTTP authorization, and UI rendering remain delegated to their existing domains."

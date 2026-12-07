@@ -21,7 +21,7 @@ const git = (cwd, ...args) => execFileSync("git",
   { cwd, encoding: "utf8", windowsHide: true }).trim();
 
 function setup(t) {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "praesidium-structor-")));
+  const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "praesidium-structor-")));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const root = join(temp, "reviewed");
   const checkout = join(temp, "registered");

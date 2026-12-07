@@ -25,7 +25,7 @@ function holdsLineDirective(path) {
  * cannot be read counts as holding one (fail closed). `cache` maps real paths to answers.
  */
 export function lineDirectiveFiles(root, listed, cache = new Map()) {
-  const realRoot = realpathSync(root);
+  const realRoot = realpathSync.native(root);
   const found = [];
   for (const path of listed) {
     let real;

@@ -47,6 +47,25 @@ presence を解放した後でキューを再確認し、積み残しがあれ�
 すると、遅いモデルレビュー 1 件が空いているテスト / Anatomia / セキュリティのワーカーを
 遊ばせたまま後続を止める。
 
+### SPEC-DAEMONLESS-QUEUE-READ-BACKOFF: キュー確認の失敗でプールを倒さない
+
+drain の中の `jobs.state()` と `jobs.claimNext()` は DB を読むので失敗しうる
+(2026-12 に SQLite の NOMEM が出た)。 失敗を drain の外へそのまま投げると、ワーカーの
+`finally` が段階ワーカープールを閉じ、走っていた審査が「PR review worker pool closed.」で
+巻き添えになる。 そこで次のようにする (`src/queue-read-backoff.mjs`、`src/review-job-scheduler.mjs`)。
+
+- 失敗しても走っている審査は止めない。 間隔を 250 ms から倍々に伸ばし (上限 30 秒) 確かめ直す。
+  1 回成功したら数え直す。
+- 連続 20 回、 または最初の失敗から 10 分たっても直らなければ諦める。 諦めるときは、
+  走っている審査が全部終わるのを待ってから `QueueReadUnavailableError` を投げる。
+  キューに残った job は次のワーカーが拾う。
+- 審査 1 件の実行が例外で終わったときも同じで、 新しい job は取らず、 ほかの走っている審査が
+  終わってから投げる。
+- 失敗ごとに `review_queue_read_failed` (warn)、 諦めたら `review_queue_read_gave_up` (error)、
+  直ったら `review_queue_read_recovered` を service log に出す。 中身はどの読み取りか・
+  エラーの種類 (名前・コード・SQLite のエラーコードと定型文)・連続回数・経過時間・次の待ち・
+  走っている審査の数だけで、 エラーメッセージ・PR の本文・差分は出さない。
+
 ### 中断の拾い直し
 
 常駐しないので判定が単純になる: `running` なのに保持プロセスが居ない job が、そのまま中断の
