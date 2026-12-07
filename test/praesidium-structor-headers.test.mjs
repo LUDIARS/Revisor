@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { createServer } from "node:http";
 import { LocalPrStore } from "../src/state-store.mjs";
 import { resolveMergeRepositoryPath } from "../src/merge-repository.mjs";
 import { resolveManagedGitRoot } from "../src/git-runtime.mjs";
@@ -20,7 +20,31 @@ const git = (cwd, ...args) => execFileSync("git",
   ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=", ...args],
   { cwd, encoding: "utf8", windowsHide: true }).trim();
 
-function setup(t) {
+// Concordia の登録の照会 (GET /v1/project-codes/:code/origin) だけを答える代わりのサーバ。
+const registeredOrigins = new Map([
+  ["Lo", "https://github.com/LUDIARS/Lorica/"],
+  ["Un", "https://github.com/LUDIARS/Unregistered"],
+]);
+
+async function startConcordia(t) {
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url}`);
+    const path = request.url ?? "";
+    const code = /^\/v1\/project-codes\/([^/]+)\/origin$/.exec(path)?.[1];
+    const decoded = code && decodeURIComponent(code);
+    const found = request.method === "GET" && decoded && registeredOrigins.has(decoded);
+    response.writeHead(found ? 200 : 404, { "content-type": "application/json" });
+    response.end(JSON.stringify(found
+      ? { code: decoded, repo_origin: registeredOrigins.get(decoded) }
+      : { error: "project_code_not_found" }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return { port: String(server.address().port), requests };
+}
+
+async function setup(t) {
   const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "praesidium-structor-")));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const root = join(temp, "reviewed");
@@ -36,22 +60,15 @@ function setup(t) {
   git(checkout, "commit", "-qm", "pending", "--allow-empty");
   const pending = git(checkout, "rev-parse", "HEAD");
   const statePath = join(temp, "revisor.db");
-  const concordiaPath = join(temp, "concordia.db");
-  const catalog = new DatabaseSync(concordiaPath);
-  try {
-    catalog.exec("CREATE TABLE project_codes (code TEXT PRIMARY KEY, repo_origin TEXT)");
-    const add = catalog.prepare("INSERT INTO project_codes VALUES (?, ?)");
-    add.run("Lo", "https://github.com/LUDIARS/Lorica/");
-    add.run("Un", "https://github.com/LUDIARS/Unregistered");
-  } finally { catalog.close(); }
+  const concordia = await startConcordia(t);
   const registration = { repository: "LUDIARS/Lorica", rootPath: checkout, baseRef: "main" };
   const registry = new LocalPrStore({ path: statePath });
   try { registry.registerRepository(registration); }
   finally { registry.close(); }
   const gitRuntime = resolveManagedGitRoot();
-  return { root, checkout, headers, commit, pending, registration, statePath, now: () => 123,
+  return { concordia, root, checkout, headers, commit, pending, registration, statePath, now: () => 123,
     env: { ...process.env, LOCALAPPDATA: localAppData, REVISOR_CONFIG_PATH: join(temp, "revisor.config.json"),
-      REVISOR_DB_PATH: statePath, CONCORDIA_DB_PATH: concordiaPath, REVISOR_GIT_TRUST_CONFIG: join(temp, "git-trust.gitconfig"),
+      REVISOR_DB_PATH: statePath, CONCORDIA_PORT: concordia.port, REVISOR_GIT_TRUST_CONFIG: join(temp, "git-trust.gitconfig"),
       STRUCTOR_HEADERS_DIR: headers, ...(gitRuntime && { REVISOR_GIT_ROOT: gitRuntime.root }) } };
 }
 
@@ -86,7 +103,7 @@ test("native header resolution prefers host configuration and keeps the missing-
 });
 
 test("verified Structor headers are passed to clang and recorded in the review preflight", async (t) => {
-  const fixture = setup(t);
+  const fixture = await setup(t);
   delete fixture.env.STRUCTOR_HEADERS_DIR;
   const { name, include } = packageFixture(fixture);
   git(fixture.root, "init", "-q", "-b", "main");
@@ -125,7 +142,7 @@ test("verified Structor headers are passed to clang and recorded in the review p
 });
 
 test("Structor ancestry is verified in Git and prefers Revisor's isolated main", async (t) => {
-  const fixture = setup(t);
+  const fixture = await setup(t);
   const { name } = packageFixture({ ...fixture, commit: fixture.pending });
   await expectError(fixture, name, "commit-not-on-main");
   const isolated = resolveMergeRepositoryPath({ repository: fixture.registration, statePath: fixture.statePath });
@@ -156,7 +173,7 @@ for (const [label, mutate, code, project] of [
   ["oversized inventory", manifest => { manifest.files[0].size = 33 * 1024 * 1024; }, "limit"],
 ]) {
   test(`Structor rejects ${label}`, async (t) => {
-    const fixture = setup(t);
+    const fixture = await setup(t);
     const { name } = packageFixture({ ...fixture, project }, mutate);
     await expectError(fixture, name, code);
   });
@@ -168,7 +185,7 @@ for (const [label, mutate, code] of [
   ["a link", include => symlinkSync(join(include, "nested"), join(include, "link"), "junction"), "unsafe-entry"],
 ]) {
   test(`Structor rejects ${label}`, async (t) => {
-    const fixture = setup(t);
+    const fixture = await setup(t);
     const { name, include } = packageFixture(fixture);
     mutate(include);
     await expectError(fixture, name, code);
@@ -176,7 +193,7 @@ for (const [label, mutate, code] of [
 }
 
 test("Structor rejects a header store inside the reviewed repository, including through a link", async (t) => {
-  const fixture = setup(t);
+  const fixture = await setup(t);
   const headers = join(fixture.root, "headers");
   const { name } = packageFixture({ ...fixture, headers });
   fixture.env.STRUCTOR_HEADERS_DIR = headers;
@@ -185,4 +202,22 @@ test("Structor rejects a header store inside the reviewed repository, including 
   symlinkSync(headers, alias, "junction");
   fixture.env.STRUCTOR_HEADERS_DIR = alias;
   await expectError(fixture, name, "inside-reviewed-repo");
+});
+
+test("Structor asks Concordia's HTTP API for the registered origin instead of opening its database", async (t) => {
+  const fixture = await setup(t);
+  const { name } = packageFixture(fixture);
+  assert.equal((await resolvePackage(fixture, name)).verified[0].commit, fixture.commit);
+  assert.deepEqual(fixture.concordia.requests, ["GET /v1/project-codes/Lo/origin"]);
+});
+
+test("Structor fails closed as registry-unavailable while Concordia is stopped", async (t) => {
+  const fixture = await setup(t);
+  const { name } = packageFixture(fixture);
+  const stopped = createServer();
+  await new Promise(resolve => stopped.listen(0, "127.0.0.1", resolve));
+  const port = String(stopped.address().port);
+  await new Promise(resolve => stopped.close(resolve));
+  fixture.env.CONCORDIA_PORT = port;
+  await expectError(fixture, name, "registry-unavailable");
 });

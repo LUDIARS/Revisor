@@ -1,5 +1,3 @@
-import { access } from "node:fs/promises";
-import { join, resolve } from "node:path";
 import { resolveServiceLoopbackUrl } from "./catalog.mjs";
 
 /**
@@ -57,80 +55,30 @@ export async function loadConcordiaContext({
       source: "concordia-http",
     };
   } catch {
-    // Concordia is optional; persisted context is attempted by the caller.
+    // Concordia is optional: when it is stopped or slow the review uses PR evidence only.
     return null;
   }
 }
 
-function parsePayload(payload) {
-  try {
-    return JSON.parse(payload);
-  } catch {
-    return payload;
-  }
-}
-
-export function resolveConcordiaDbPath(workspaceRoot, dbPath) {
-  return resolve(dbPath || join(workspaceRoot, "Concordia", "concordia.db"));
-}
-
-export async function readConcordiaProjectOrigin(path, code) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const database = new DatabaseSync(path, { readOnly: true });
-  try {
-    return database.prepare("SELECT repo_origin FROM project_codes WHERE code = ?").get(code)?.repo_origin ?? null;
-  } finally {
-    database.close();
-  }
-}
-
-export async function loadPersistedConcordiaContext({
-  workspaceRoot,
-  repository,
-  headRef,
-  dbPath,
-}) {
-  const path = resolveConcordiaDbPath(workspaceRoot, dbPath);
-  try {
-    await access(path);
-    const { DatabaseSync } = await import("node:sqlite");
-    const database = new DatabaseSync(path, { readOnly: true });
-    try {
-      const sessions = database.prepare(
-        `SELECT id, provider, repo_origin, branch
-           FROM sessions
-          WHERE repo_origin IS NOT NULL
-          ORDER BY last_seen_at DESC
-          LIMIT 200`,
-      ).all();
-      const matching = sessions.filter((session) =>
-        normalizeRepository(session.repo_origin) === normalizeRepository(repository));
-      const selected = matching.find((session) => session.branch === headRef) ?? matching[0];
-      if (!selected) return null;
-      const entries = database.prepare(
-        `SELECT payload
-           FROM (
-             SELECT id, payload
-               FROM transcript_logs
-              WHERE session_id = ?
-              ORDER BY id DESC
-              LIMIT 80
-           )
-          ORDER BY id ASC`,
-      ).all(selected.id).map((entry) => ({ payload: parsePayload(entry.payload) }));
-      return {
-        sessionId: selected.id,
-        provider: selected.provider,
-        text: conversationText(entries),
-        source: "concordia-db",
-      };
-    } finally {
-      database.close();
-    }
-  } catch {
-    // Missing, incompatible, or locked persisted context is an allowed capability loss.
-    return null;
-  }
+/**
+ * Concordia の登録で project code の登録元 (GitHub の URL) を引く。
+ * DB は開かず、Concordia の読み取り専用の口 `GET /v1/project-codes/:code/origin` を呼ぶ。
+ * 登録が無ければ null。Concordia に届かない・答えが読めないときは投げる
+ * (呼ぶ側は「確かめられない」として扱い、登録済みとは見なさない)。
+ */
+export async function readConcordiaProjectOrigin({ baseUrl, code, transport = fetch }) {
+  if (!baseUrl) throw new Error("concordia-unavailable");
+  const response = await transport(
+    `${baseUrl.replace(/\/$/, "")}/v1/project-codes/${encodeURIComponent(code)}/origin`,
+    { signal: AbortSignal.timeout(3_000) },
+  );
+  if (response.status === 404 || response.status === 400) return null;
+  if (!response.ok) throw new Error(`concordia-status-${response.status}`);
+  const body = await response.json();
+  if (body?.code !== code) throw new Error("concordia-invalid-response");
+  if (body.repo_origin === null) return null;
+  if (typeof body.repo_origin !== "string") throw new Error("concordia-invalid-response");
+  return body.repo_origin;
 }
 
 export async function notifyConcordia({

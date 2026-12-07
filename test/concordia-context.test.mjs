@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 import {
   loadConcordiaContext,
-  loadPersistedConcordiaContext,
   notifyConcordiaChat,
+  readConcordiaProjectOrigin,
 } from "../src/concordia-context.mjs";
 
 test("publishes lifecycle status to Concordia chat for Discord egress", async () => {
@@ -70,43 +67,46 @@ test("reads live Concordia context", async () => {
   assert.match(context.text, /review request/);
 });
 
-test("reads the persisted DB when Concordia is stopped", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "revisor-concordia-"));
-  const dbPath = join(directory, "concordia.db");
-  const { DatabaseSync } = await import("node:sqlite");
-  const database = new DatabaseSync(dbPath);
-  database.exec(`
-    CREATE TABLE sessions (
-      id TEXT PRIMARY KEY,
-      provider TEXT NOT NULL,
-      repo_origin TEXT,
-      branch TEXT,
-      last_seen_at INTEGER NOT NULL
-    );
-    CREATE TABLE transcript_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id TEXT NOT NULL,
-      payload TEXT NOT NULL
-    );
-  `);
-  database.prepare(
-    "INSERT INTO sessions (id, provider, repo_origin, branch, last_seen_at) VALUES (?, ?, ?, ?, ?)",
-  ).run("session-db", "codex", "LUDIARS/Revisor", "feat/review", 10);
-  database.prepare(
-    "INSERT INTO transcript_logs (session_id, payload) VALUES (?, ?)",
-  ).run("session-db", JSON.stringify({ text: "persisted request" }));
-  database.close();
-  try {
-    const context = await loadPersistedConcordiaContext({
-      workspaceRoot: directory,
-      repository: "LUDIARS/Revisor",
-      headRef: "feat/review",
-      dbPath,
-    });
-    assert.equal(context.source, "concordia-db");
-    assert.equal(context.provider, "codex");
-    assert.match(context.text, /persisted request/);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+test("live context is absent, not an error, when Concordia is stopped or answers badly", async () => {
+  const request = { baseUrl: "http://127.0.0.1:11111", repository: "LUDIARS/Revisor", headRef: "feat/review" };
+  assert.equal(await loadConcordiaContext({
+    ...request,
+    transport: async () => { throw new TypeError("fetch failed"); },
+  }), null);
+  assert.equal(await loadConcordiaContext({ ...request, transport: async () => ({ ok: false, status: 503 }) }), null);
+  assert.equal(await loadConcordiaContext({ ...request, baseUrl: null, transport: async () => assert.fail("no URL, no call") }), null);
+});
+
+test("reads a project code's registered origin over Concordia's HTTP API", async () => {
+  let url;
+  const origin = await readConcordiaProjectOrigin({
+    baseUrl: "http://127.0.0.1:11111/",
+    code: "Lo",
+    transport: async (value) => {
+      url = value;
+      return { ok: true, status: 200, json: async () => ({ code: "Lo", repo_origin: "https://github.com/LUDIARS/Lorica" }) };
+    },
+  });
+  assert.equal(url, "http://127.0.0.1:11111/v1/project-codes/Lo/origin");
+  assert.equal(origin, "https://github.com/LUDIARS/Lorica");
+});
+
+test("an unknown project code or an unset origin reads as unregistered", async () => {
+  const answer = (status, body) => async () => ({ ok: status === 200, status, json: async () => body });
+  const read = transport => readConcordiaProjectOrigin({ baseUrl: "http://127.0.0.1:11111", code: "Lo", transport });
+  assert.equal(await read(answer(404, { error: "project_code_not_found" })), null);
+  assert.equal(await read(answer(400, { error: "invalid_project_code" })), null);
+  assert.equal(await read(answer(200, { code: "Lo", repo_origin: null })), null);
+});
+
+test("a stopped or misbehaving Concordia makes the origin unverifiable instead of unregistered", async () => {
+  const read = (transport, baseUrl = "http://127.0.0.1:11111") =>
+    readConcordiaProjectOrigin({ baseUrl, code: "Lo", transport });
+  await assert.rejects(read(async () => { throw new TypeError("fetch failed"); }), /fetch failed/);
+  await assert.rejects(read(async () => ({ ok: false, status: 500 })), /concordia-status-500/);
+  await assert.rejects(read(async () => ({ ok: true, status: 200, json: async () => ({ code: "Other", repo_origin: "x" }) })),
+    /concordia-invalid-response/);
+  await assert.rejects(read(async () => ({ ok: true, status: 200, json: async () => ({ code: "Lo", repo_origin: 1 }) })),
+    /concordia-invalid-response/);
+  await assert.rejects(read(async () => assert.fail("no URL, no call"), null), /concordia-unavailable/);
 });

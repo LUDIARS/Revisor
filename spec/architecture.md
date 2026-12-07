@@ -116,9 +116,11 @@ published base commits and human-selected semantic version tags/Releases.
 - `publication-coordinator.mjs` serializes pull-request and manual publication.
 - `push-guard.mjs` installs a repository-scoped hook chain and blocks unsafe
   outgoing `main` updates as `amend_required`.
-- `concordia-context.mjs` owns optional live and persisted author context, the
-  optional Concordia loopback location, session injection, and shared chat
-  publishing.
+- `concordia-context.mjs` owns optional live author context, the optional
+  Concordia loopback location, the project-code origin lookup, session injection,
+  and shared chat publishing. Revisor reads Concordia only over its HTTP API and
+  never opens Concordia's database. When Concordia is stopped or slow, the review
+  has no author context and proceeds from PR evidence alone (`pr-only`).
 - `review-completion-notice.mjs` composes the terminal-verdict message and sends
   it to the submitting session, if there is one.
 - `pr-lifecycle-notice.mjs` composes bounded PR creation, review-result, and

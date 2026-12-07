@@ -882,10 +882,14 @@ inside the inspected repository are rejected. Other missing names fail as before
 
 Structor owns the manifest format in `spec/plan/2026-11-30-structor-design.md` §3.5.
 Praesidium requires schema version 1, a matching package name and 40-digit commit whose first
-12 digits are pinned in the name. It reads Concordia's project-code registry and Revisor's
-repository registry locally in read-only mode, matching the project code and HTTPS origin to
-a registered LUDIARS GitHub repository and checking the checkout's configured origin. The
-Concordia database is resolved from the review host workspace or host `CONCORDIA_DB_PATH`.
+12 digits are pinned in the name. It asks Concordia's read-only
+`GET /v1/project-codes/:code/origin` for the project code's registered origin and reads
+Revisor's repository registry locally in read-only mode, matching the project code and HTTPS
+origin to a registered LUDIARS GitHub repository and checking the checkout's configured origin.
+Concordia's location comes from the Excubitor catalog (or the `CONCORDIA_PORT` that Excubitor
+injects); Revisor does not open Concordia's database. An unknown code or an unset origin is
+`structor.repository-unregistered`. A stopped Concordia, an unresolvable location or an
+unreadable answer is `structor.registry-unavailable`: the package is not treated as registered.
 It checks the commit's
 ancestry against `refs/heads/main` in Revisor's isolated merge repository when it exists,
 otherwise in the registered checkout. The manifest's `ancestorOf` field is informational.

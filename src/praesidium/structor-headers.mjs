@@ -1,8 +1,8 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveWorkspaceRoot } from "../catalog.mjs";
-import { readConcordiaProjectOrigin, resolveConcordiaDbPath } from "../concordia-context.mjs";
+import { resolveManagedServicePort } from "../catalog.mjs";
+import { readConcordiaProjectOrigin } from "../concordia-context.mjs";
 import { collectionError, collectionErrorCode } from "./collection-errors.mjs";
 import { readHeaderManifest, requireHeaderDirectory, verifyHeaderTree } from "./structor-header-manifest.mjs";
 
@@ -37,16 +37,21 @@ function hasMergeRepository(path) {
   }
 }
 
+// Concordia の場所は Excubitor の catalog (Excubitor が注入した CONCORDIA_PORT を含む) から引く。
+function concordiaBaseUrl(env) {
+  return `http://127.0.0.1:${resolveManagedServicePort(runtimeDirectory, env, "concordia")}`;
+}
+
 async function verifyRegisteredMain(manifest, root, env) {
   const project = ludiarsOrigin.exec(manifest.origin)?.[1]?.toLowerCase();
   if (!project || project === "." || project === "..") throw collectionError("structor.repository-unregistered");
   let statePath, repository;
   try {
     const { readRegisteredRepository, resolveDbPath } = await import("../revisor-db.mjs");
-    const workspace = env.CONCORDIA_DB_PATH ? null : resolveWorkspaceRoot(runtimeDirectory);
-    const concordiaPath = realpathSync.native(resolveConcordiaDbPath(workspace, env.CONCORDIA_DB_PATH));
-    outsideReviewedRepository(root, concordiaPath);
-    const registeredOrigin = await readConcordiaProjectOrigin(concordiaPath, manifest.project);
+    // Concordia が止まっている・答えが読めないときは registry-unavailable で止める (登録済みと見なさない)。
+    const registeredOrigin = await readConcordiaProjectOrigin({
+      baseUrl: concordiaBaseUrl(env), code: manifest.project,
+    });
     if (ludiarsOrigin.exec(registeredOrigin)?.[1].toLowerCase() !== project) {
       throw collectionError("structor.repository-unregistered");
     }

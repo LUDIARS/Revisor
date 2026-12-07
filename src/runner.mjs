@@ -8,7 +8,6 @@ import {
 import { resolveWorkspaceRoot } from "./catalog.mjs";
 import {
   loadConcordiaContext,
-  loadPersistedConcordiaContext,
   optionalConcordiaUrl,
   targetDomainQuestion,
 } from "./concordia-context.mjs";
@@ -950,11 +949,8 @@ export function createPrReviewRunner({
       });
       const concordiaUrl = optionalConcordiaUrl(cwd, settings.concordiaContextEnabled);
       const authorContext = await resolveAuthorContext({
-        settings,
         concordiaUrl,
         request,
-        workspaceRoot,
-        env,
         transport,
       });
       // The forced model overrides author-based cross-check selection for review
@@ -1524,26 +1520,18 @@ export function createPrReviewRunner({
   };
 }
 
+// The author context comes only from Concordia's HTTP API. Revisor does not open
+// Concordia's database; when Concordia is stopped or slow, the review proceeds from
+// PR evidence alone (contextSource "pr-only").
 async function resolveAuthorContext({
-  settings,
   concordiaUrl,
   request,
-  workspaceRoot,
-  env,
   transport,
 }) {
-  const httpContext = await loadConcordiaContext({
+  return loadConcordiaContext({
     baseUrl: concordiaUrl,
     repository: request.repository,
     headRef: request.headRef,
     transport,
-  });
-  if (httpContext) return httpContext;
-  if (!settings.concordiaContextEnabled) return null;
-  return loadPersistedConcordiaContext({
-    workspaceRoot,
-    repository: request.repository,
-    headRef: request.headRef,
-    dbPath: env.CONCORDIA_DB_PATH,
   });
 }
