@@ -7,6 +7,8 @@
 //
 // SRP: 環境の組み立てだけ。 元の env は変えずに写しを返す。
 
+import { withoutDbRole } from "./db-access-boundary.mjs";
+
 /** 外す npm の設定 (Windows の環境変数は大文字小文字を区別しないので小文字で比べる)。 */
 const NPM_DEV_OMITTING_KEYS = new Set(["npm_config_production", "npm_config_only"]);
 
@@ -18,10 +20,12 @@ function omitsDev(key, value) {
   return false;
 }
 
-/** 登録テスト用の環境: 開発依存を省かせる設定だけを外した写し。 */
+/** 登録テスト用の環境: 開発依存を省かせる設定と、 状態 DB の役割の印を外した写し。 */
 export function registeredTestEnvironment(env) {
   const out = {};
-  for (const [key, value] of Object.entries(env ?? {})) {
+  // 審査対象のコードに、ワーカーの「DB に触ってよい」印を引き継がない
+  // (spec/feature/db-access-boundary.md)。
+  for (const [key, value] of Object.entries(withoutDbRole(env))) {
     if (!omitsDev(key, value)) out[key] = value;
   }
   return out;

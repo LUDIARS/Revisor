@@ -42,12 +42,18 @@ function concordiaBaseUrl(env) {
   return `http://127.0.0.1:${resolveManagedServicePort(runtimeDirectory, env, "concordia")}`;
 }
 
-async function verifyRegisteredMain(manifest, root, env) {
+async function defaultRegistry(env) {
+  const { createRevisorApiClient } = await import("../revisor-api-client.mjs");
+  const { ApiRepositoryRegistry } = await import("../revisor-api-repositories.mjs");
+  return new ApiRepositoryRegistry({ api: createRevisorApiClient({ env }) });
+}
+
+async function verifyRegisteredMain(manifest, root, env, registry) {
   const project = ludiarsOrigin.exec(manifest.origin)?.[1]?.toLowerCase();
   if (!project || project === "." || project === "..") throw collectionError("structor.repository-unregistered");
   let statePath, repository;
   try {
-    const { readRegisteredRepository, resolveDbPath } = await import("../revisor-db.mjs");
+    const { resolveDbPath } = await import("../revisor-db.mjs");
     // Concordia が止まっている・答えが読めないときは registry-unavailable で止める (登録済みと見なさない)。
     const registeredOrigin = await readConcordiaProjectOrigin({
       baseUrl: concordiaBaseUrl(env), code: manifest.project,
@@ -55,11 +61,11 @@ async function verifyRegisteredMain(manifest, root, env) {
     if (ludiarsOrigin.exec(registeredOrigin)?.[1].toLowerCase() !== project) {
       throw collectionError("structor.repository-unregistered");
     }
+    // 状態 DB の置き場は merge 用の複製の位置を決めるためだけに使う。 登録の照会は
+    // DB を開かず Revisor サーバの API で行う (spec/feature/db-access-boundary.md)。
     statePath = resolve(resolveDbPath(env));
     outsideReviewedRepository(root, statePath);
-    const database = realpathSync.native(statePath);
-    outsideReviewedRepository(root, database);
-    repository = await readRegisteredRepository(database, `LUDIARS/${project}`);
+    repository = await (registry ?? await defaultRegistry(env)).getRepository(`LUDIARS/${project}`);
   } catch (error) {
     if (collectionErrorCode(error)) throw error;
     throw collectionError("structor.registry-unavailable");
@@ -102,7 +108,7 @@ async function verifyRegisteredMain(manifest, root, env) {
   }
 }
 
-export async function verifyStructorHeaders(name, { root, env = process.env, now = Date.now }) {
+export async function verifyStructorHeaders(name, { root, env = process.env, now = Date.now, registry = null }) {
   const reviewedRoot = realpathSync.native(root);
   let directory;
   try {
@@ -118,7 +124,7 @@ export async function verifyStructorHeaders(name, { root, env = process.env, now
     if (collectionErrorCode(error)) throw error;
     throw collectionError("structor.manifest-invalid");
   }
-  await verifyRegisteredMain(manifest, reviewedRoot, env);
+  await verifyRegisteredMain(manifest, reviewedRoot, env, registry);
   const include = join(directory, "include");
   try {
     verifyHeaderTree(include, manifest);

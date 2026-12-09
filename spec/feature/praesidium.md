@@ -884,8 +884,10 @@ Structor owns the manifest format in `spec/plan/2026-11-30-structor-design.md` Â
 Praesidium requires schema version 1, a matching package name and 40-digit commit whose first
 12 digits are pinned in the name. It asks Concordia's read-only
 `GET /v1/project-codes/:code/origin` for the project code's registered origin and reads
-Revisor's repository registry locally in read-only mode, matching the project code and HTTPS
-origin to a registered LUDIARS GitHub repository and checking the checkout's configured origin.
+Revisor's repository registry through the Revisor server's loopback `GET /v1/repositories`
+(Praesidium does not open the state DB; `spec/feature/db-access-boundary.md`), matching the
+project code and HTTPS origin to a registered LUDIARS GitHub repository and checking the
+checkout's configured origin. A stopped Revisor server is `structor.registry-unavailable`.
 Concordia's location comes from the Excubitor catalog (or the `CONCORDIA_PORT` that Excubitor
 injects); Revisor does not open Concordia's database. An unknown code or an unset origin is
 `structor.repository-unregistered`. A stopped Concordia, an unresolvable location or an

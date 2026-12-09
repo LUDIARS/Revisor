@@ -8,7 +8,7 @@
       "pathPattern": "(^|/)src/(?:service-version|service-version-command|catalog-services|own-version)\\.mjs$"
     },
     {
-      "pathPattern": "(^|/)test/(?:service-version|catalog-services|server-service-versions|ui-server-health)\\.test\\.mjs$"
+      "pathPattern": "(^|/)test/(?:service-version|service-version-command|catalog-services|server-service-versions|ui-server-health)\\.test\\.mjs$"
     }
   ],
   "cardTemplate": "Summarise the service-version domain: resolve named services from the Excubitor catalog, gather the Revisor-owned version file, the published release tag, the version the running process reports over health, and the package.json on disk, then pick one representative version and name the drift between them without changing any state.",

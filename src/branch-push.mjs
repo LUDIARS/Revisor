@@ -5,7 +5,8 @@ import { githubRemoteUrl, runAuthenticatedGit } from "./authenticated-git.mjs";
 import { resolveGitHubAccess } from "./github-reachability.mjs";
 import { resolveRepositoryWorkflow, WORKFLOW_GITHUB } from "./repository-workflow.mjs";
 import { assertGitHubPublishRemoteUrl } from "./plain-git-publication.mjs";
-import { LocalPrStore, redirectLegacyStorePath, resolveStatePath } from "./state-store.mjs";
+import { createRevisorApiClient } from "./revisor-api-client.mjs";
+import { ApiRepositoryRegistry } from "./revisor-api-repositories.mjs";
 import { serviceLog } from "./service-log.mjs";
 import { git } from "./workspace.mjs";
 import { runProcess } from "./process.mjs";
@@ -145,8 +146,9 @@ export async function pushBranch({
   remoteBranch = null,
   forceWithLease = false,
   actor = null,
-  statePath = null,
   env = process.env,
+  // 登録の照会はサーバの API で行う。 `revisor push` は CLI なので状態 DB を開かない
+  // (spec/feature/db-access-boundary.md)。
   store = null,
   run = git,
   log = serviceLog,
@@ -155,7 +157,7 @@ export async function pushBranch({
   pushPlain = pushWithLocalCredentials,
 }) {
   const openStore = store
-    ?? new LocalPrStore({ path: redirectLegacyStorePath(statePath ?? resolveStatePath(env)) });
+    ?? new ApiRepositoryRegistry({ api: createRevisorApiClient({ env }) });
   const repository = await resolveRegisteredRepository({ cwd, store: openStore, run });
   const localBranch = branch
     ? assertBranchName(branch, "Branch")

@@ -15,7 +15,8 @@ import { resolveRepositoryWorkflow, WORKFLOW_GITHUB } from "./repository-workflo
 import { BRANCH_PUSH_ENV_FLAG } from "./branch-push-flag.mjs";
 import { scanOutgoingHistory } from "./outgoing-history.mjs";
 import { resolveDestinationRemotes } from "./push-destination.mjs";
-import { LocalPrStore, redirectLegacyStorePath } from "./state-store.mjs";
+import { createRevisorApiClient } from "./revisor-api-client.mjs";
+import { ApiRepositoryRegistry } from "./revisor-api-repositories.mjs";
 import { git } from "./workspace.mjs";
 import { runProcess } from "./process.mjs";
 import { contract } from './contract-runtime.mjs'; /* augur-inject:import:3bd5e66c */
@@ -212,7 +213,6 @@ function parsePushLines(input) {
 
 export async function guardMainPush({
   repoPath,
-  statePath,
   input,
   now = () => new Date().toISOString(),
   env = process.env,
@@ -220,10 +220,11 @@ export async function guardMainPush({
   authorizedBranchPublication = env[BRANCH_PUSH_ENV_FLAG] === "1",
   // pre-push arguments: the remote name (or URL) and the URL being pushed to.
   destinations = [],
+  // 登録の照会と判定結果の記録の口。 hook は AI セッションのシェルからも走るので状態 DB を
+  // 開かず、サーバの API を通す (spec/feature/db-access-boundary.md)。 サーバに届かないときは
+  // 照会できないので push を通さない (fail closed)。
+  store = new ApiRepositoryRegistry({ api: createRevisorApiClient({ env }) }),
 }) {
-  // 配布済み hook は旧 revisor.state.json のパスを焼き込んでいる。 再インストール
-  // なしで database を見つけられるよう、旧パスはここで読み替える。
-  const store = new LocalPrStore({ path: redirectLegacyStorePath(statePath), now });
   const repository = await store.findRepositoryByPath(repoPath);
   if (!repository) throw new Error(`Repository is not registered in Revisor: ${repoPath}`);
   const githubWorkflow = resolveRepositoryWorkflow(repository, env) === WORKFLOW_GITHUB;

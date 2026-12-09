@@ -6,8 +6,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { validateRepositoryRegistration } from "../src/local-contracts.mjs";
-import { runLocalPrCommand } from "../src/local-pr-commands.mjs";
-import { readRegisteredRepository } from "../src/revisor-db.mjs";
 import { LocalPrStore } from "../src/state-store.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
@@ -35,15 +33,10 @@ test("persists a registered Augur timeout and lists the default for older record
   } finally {
     database.close();
   }
-  const writes = [];
-  await runLocalPrCommand(["repo", "list", "--json"], {
-    stdout: { write: (value) => writes.push(value) },
-    createContext: () => ({ store: reloaded }),
-  });
-  const timeouts = JSON.parse(writes.join(""))
+  const timeouts = (await reloaded.listRepositories())
     .map(({ repository, augurBlockTimeoutMs }) => [repository, augurBlockTimeoutMs]);
   assert.deepEqual(timeouts, [["LUDIARS/Current", 3_600_000], ["LUDIARS/Legacy", 1_800_000]]);
-  assert.equal((await readRegisteredRepository(path, "LUDIARS/Legacy")).augurBlockTimeoutMs, 1_800_000);
+  assert.equal((await reloaded.getRepository("LUDIARS/Legacy")).augurBlockTimeoutMs, 1_800_000);
   await reloaded.registerRepository(validateRepositoryRegistration(registration));
   assert.equal((await store.getRepository("LUDIARS/Current")).augurBlockTimeoutMs, 1_800_000);
 });

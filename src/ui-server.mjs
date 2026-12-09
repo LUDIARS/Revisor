@@ -58,12 +58,12 @@ export function sendSerializedJson(response, status, body) {
   send(response, status, "application/json; charset=utf-8", body);
 }
 
-export async function readJsonBody(request, { optional = false } = {}) {
+export async function readJsonBody(request, { optional = false, maxBytes = MAX_BODY_BYTES } = {}) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new Error("Request body is too large.");
+    if (size > maxBytes) throw new Error("Request body is too large.");
     chunks.push(chunk);
   }
   const body = Buffer.concat(chunks).toString("utf8");

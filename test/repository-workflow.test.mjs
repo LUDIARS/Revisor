@@ -14,6 +14,7 @@ import {
   pushWithLocalCredentials,
 } from "../src/plain-git-publication.mjs";
 import { runLocalPrCommand } from "../src/local-pr-commands.mjs";
+import { fakeRevisorApi } from "./helpers/fake-revisor-api.mjs";
 import { resolveRepositoryWorkflow } from "../src/repository-workflow.mjs";
 import { NO_LFS_FILTER_ARGS } from "../src/workspace.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
@@ -366,21 +367,18 @@ test("the plain push accepts only the matching GitHub origin", () => {
   }
 });
 
-function commandContext(repositories, updates) {
-  return {
-    store: {
-      listRepositories: () => repositories,
-      updateRepositoryWorkflow: (repository, workflow) => {
-        const existing = repositories.find((candidate) =>
-          candidate.repository.toLowerCase() === String(repository).toLowerCase());
-        if (!existing) return null;
-        updates.push({ repository, workflow });
-        return { ...existing, workflow };
-      },
-    },
-    jobs: {},
-    localPrService: {},
+// CLI は状態 DB を開かず、サーバの API を呼ぶ。 その API の代わり。
+function commandApi(repositories, updates) {
+  const routes = {
+    "GET /v1/repositories": () => ({ repositories }),
   };
+  for (const existing of repositories) {
+    routes[`PATCH /v1/repositories/${encodeURIComponent(existing.repository)}/workflow`] = ({ workflow }) => {
+      updates.push({ repository: existing.repository, workflow });
+      return { repository: { ...existing, workflow } };
+    };
+  }
+  return fakeRevisorApi(routes);
 }
 
 test("repo set-workflow updates one registration and rejects invalid input", async () => {
@@ -393,7 +391,7 @@ test("repo set-workflow updates one registration and rejects invalid input", asy
   const options = {
     env: {},
     stdout: { write: (value) => written.push(value) },
-    createContext: () => commandContext(repositories, updates),
+    createApi: () => commandApi(repositories, updates),
   };
 
   assert.equal(
@@ -428,7 +426,7 @@ test("repo list shows the resolved workflow of every registration", async () => 
   await runLocalPrCommand(["repo", "list"], {
     env: { REVISOR_ORG_WORKFLOWS: "MELPOT=github" },
     stdout: { write: (value) => written.push(value) },
-    createContext: () => commandContext([
+    createApi: () => commandApi([
       { repository: "LUDIARS/Revisor", rootPath: "E:/Document/Ars/Revisor" },
       { repository: "MELPOT/PrivateGame", rootPath: "E:/Document/MELPOT/PrivateGame" },
       {

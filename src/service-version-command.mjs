@@ -1,14 +1,15 @@
 /**
  * `revisor version services <service...>` — 名指ししたサービスの版を答える。
  *
- * HTTP 経由 (`GET /v1/service-versions`) ではなくローカルで解決する。 「版を知りたい」
- * のは多くの場合サービスがおかしいときで、 Revisor 本体が落ちていたら答えが返らない
- * 作りでは肝心の場面で使えない。 health の到達可否はここでも個別に測るので、
- * Revisor が止まっていても他サービスの版は答えられる。
+ * health と版ファイルはこのプロセスで測る。 「版を知りたい」のは多くの場合サービスが
+ * おかしいときで、 Revisor 本体が落ちていても他サービスの版は答えられるようにしておく。
+ *
+ * 登録リポジトリと公開済みの版 (release state) は状態 DB にあるので、 サーバの API から
+ * 受け取る (CLI は DB を開かない。spec/feature/db-access-boundary.md)。 サーバに届かない
+ * ときは、 公開済みの版を空欄にして残りを答え、 そのことを書き添える。
  */
 
-import { createReviewContext } from "./review-context.mjs";
-import { ReleaseService } from "./release-service.mjs";
+import { RevisorServerUnavailableError, createRevisorApiClient } from "./revisor-api-client.mjs";
 import { collectServiceVersions, formatServiceVersionLine } from "./service-version.mjs";
 
 function selectors(args) {
@@ -21,28 +22,38 @@ function renderText(results) {
     : [`${result.requested}: not registered in Excubitor`]).join("\n");
 }
 
+async function registeredRepositories(api) {
+  try {
+    return { repositories: (await api.get("/v1/repositories")).repositories ?? [], reachable: true };
+  } catch (error) {
+    if (error instanceof RevisorServerUnavailableError) return { repositories: [], reachable: false };
+    throw error;
+  }
+}
+
 export async function runServiceVersionCommand(args, {
   cwd = process.cwd(),
   env = process.env,
   stdout = process.stdout,
-  createContext = createReviewContext,
+  createApi = () => createRevisorApiClient({ env }),
   fetchImpl = fetch,
 } = {}) {
   if (args[0] !== "version" || args[1] !== "services") return null;
-  const context = createContext({ cwd, env });
-  const releases = new ReleaseService({
-    store: context.store,
-    env,
-    publicationCoordinator: context.publicationCoordinator,
-  });
+  const api = createApi();
+  const { repositories, reachable } = await registeredRepositories(api);
   const results = await collectServiceVersions(selectors(args), {
     cwd,
-    repositories: await context.store.listRepositories(),
-    releaseState: (repository) => releases.releaseState(repository),
+    repositories,
+    releaseState: async (repository) => (await api.get(
+      `/v1/repositories/${encodeURIComponent(repository)}/release-state`,
+    )).releaseState ?? null,
     fetchImpl,
   });
+  const note = reachable
+    ? null
+    : "Revisor サーバに届かないため、公開済みの版 (release state) は空欄です。";
   stdout.write(args.includes("--json")
-    ? `${JSON.stringify({ versions: results }, null, 2)}\n`
-    : `${renderText(results)}\n`);
+    ? `${JSON.stringify({ versions: results, ...(note ? { note } : {}) }, null, 2)}\n`
+    : `${renderText(results)}${note ? `\n(${note})` : ""}\n`);
   return 0;
 }

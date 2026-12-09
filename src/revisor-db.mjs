@@ -11,6 +11,7 @@ import {
 import { dirname, join } from "node:path";
 import { resolveConfigPath } from "./config.mjs";
 import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
+import { assertDbAccessAllowed } from "./db-access-boundary.mjs";
 import { queryOne } from "./db-port.mjs";
 import { openSqliteRevisorDb } from "./sqlite-revisor-db.mjs";
 
@@ -48,20 +49,6 @@ export function parseRepositoryRecord(record) {
   return { augurBlockTimeoutMs: DEFAULT_AUGUR_BLOCK_TIMEOUT_MS, ...JSON.parse(record) };
 }
 
-export async function readRegisteredRepository(path, repository) {
-  const db = await openRevisorDb(path, { readOnly: true });
-  try {
-    const row = await queryOne(
-      db,
-      "SELECT record FROM repositories WHERE lower(json_extract(record, '$.repository')) = lower(?)",
-      [repository],
-    );
-    return row ? parseRepositoryRecord(row.record) : null;
-  } finally {
-    await db.close();
-  }
-}
-
 /**
  * `path` に旧 JSON ファイルが居るならパースして返し、ファイルを `.migrated` へ退避する。
  * SQLite file / 不在 / 空なら null。 パースできない内容は呼び出し側の「unreadable」契約へ
@@ -69,6 +56,8 @@ export async function readRegisteredRepository(path, repository) {
  * 黙って除けない。
  */
 export function displaceLegacyJson(path) {
+  // 旧 JSON の退避も状態の書き換えなので、DB を開くのと同じ境界の内側でだけ行う。
+  assertDbAccessAllowed();
   if (!existsSync(path)) return null;
   if (isSqliteFile(path)) return null;
   const raw = readFileSync(path, "utf8");
@@ -109,6 +98,8 @@ export function archiveLegacyJson(path) {
  * `readOnly` はスキーマを触らずに読むだけで開く。
  */
 export function openRevisorDb(path, { readOnly = false } = {}) {
+  // CLI・hook と宣言したプロセスでは開かない (spec/feature/db-access-boundary.md)。
+  assertDbAccessAllowed();
   return openSqliteRevisorDb(path, { readOnly });
 }
 

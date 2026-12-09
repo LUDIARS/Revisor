@@ -61,7 +61,7 @@ test("scans a detached commit refspec, blocks leakage, then accepts the amended 
     const unsafeSha = git(state.repoPath, "rev-parse", "HEAD");
     const unsafe = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `${unsafeSha} ${unsafeSha} refs/heads/main ${state.baseSha}\n`,
       authorizedPublication: true,
     });
@@ -75,7 +75,7 @@ test("scans a detached commit refspec, blocks leakage, then accepts the amended 
     const amendedSha = git(state.repoPath, "rev-parse", "HEAD");
     const safe = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `${amendedSha} ${amendedSha} refs/heads/main ${state.baseSha}\n`,
       authorizedPublication: true,
     });
@@ -99,7 +99,7 @@ test("blocks every non-main branch update before it reaches a remote", async () 
   try {
     const result = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `refs/heads/feat/private ${state.baseSha} refs/heads/feat/private ${
         "0".repeat(40)
       }\n`,
@@ -129,7 +129,7 @@ test("blocks a direct release-tag push outside Revisor publication", async () =>
   try {
     const result = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `refs/tags/v0.1.0 ${state.baseSha} refs/tags/v0.1.0 ${"0".repeat(40)}\n`,
     });
     assert.equal(result.allowed, false);
@@ -213,7 +213,7 @@ test("認可されたブランチ送出は通し、base の認可までは広げ
 
     const branch = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `refs/heads/feat/thing ${headSha} refs/heads/feat/thing ${"0".repeat(40)}\n`,
       authorizedBranchPublication: true,
     });
@@ -224,7 +224,7 @@ test("認可されたブランチ送出は通し、base の認可までは広げ
     // ブランチ送出の認可は base 送出の認可ではない。
     const base = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `${headSha} ${headSha} refs/heads/main ${state.baseSha}\n`,
       authorizedBranchPublication: true,
     });
@@ -262,7 +262,7 @@ test("新規ブランチは tip だけでなく分岐点まで遡って漏洩を
 
     const result = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `refs/heads/feat/leaky ${headSha} refs/heads/feat/leaky ${"0".repeat(40)}\n`,
       authorizedBranchPublication: true,
     });
@@ -300,7 +300,7 @@ test("途中で削除された秘密も送出履歴に残るため拒む", async
 
     const result = await guardMainPush({
       repoPath: state.repoPath,
-      statePath,
+      store,
       input: `refs/heads/feat/removed-secret ${headSha} refs/heads/feat/removed-secret ${"0".repeat(40)}\n`,
       authorizedBranchPublication: true,
     });
@@ -331,7 +331,7 @@ for (const selection of [
       git(state.repoPath, "commit", "-m", "feature");
       const safeSha = git(state.repoPath, "rev-parse", "HEAD");
       const refs = ["refs/heads/feat/ordinary", "refs/heads/main", "refs/tags/v1.0.0"];
-      const check = (sha, ref) => guardMainPush({ repoPath: state.repoPath, statePath,
+      const check = (sha, ref) => guardMainPush({ repoPath: state.repoPath, store,
         env: selection.env, authorizedPublication: false, authorizedBranchPublication: false,
         input: ["HEAD", sha, ref, ref === "refs/heads/main" ? state.baseSha : "0".repeat(40)].join(" ") + "\n" });
       for (const ref of refs) {
@@ -363,7 +363,7 @@ test("explicit Revisor workflow overrides the GitHub org default in the hook", a
   await store.registerRepository({ repository: "MELPOT/Product", rootPath: state.repoPath,
     baseRef: "main", workflow: "revisor", testCases: [{ name: "unit" }] });
   try {
-    const result = await guardMainPush({ repoPath: state.repoPath, statePath,
+    const result = await guardMainPush({ repoPath: state.repoPath, store,
       env: { REVISOR_ORG_WORKFLOWS: "MELPOT=github" },
       authorizedPublication: false, authorizedBranchPublication: false,
       input: ["HEAD", state.baseSha, "refs/heads/feat/private", "0".repeat(40)].join(" ") + "\n" });
@@ -384,7 +384,7 @@ for (const surface of ["subject", "body"]) {
       const leakySha = git(state.repoPath, "rev-parse", "HEAD");
       git(state.repoPath, "commit", "--allow-empty", "-m", "safe later message");
       const headSha = git(state.repoPath, "rev-parse", "HEAD");
-      const result = await guardMainPush({ repoPath: state.repoPath, statePath, input: `${headSha} ${headSha} refs/heads/main ${state.baseSha}\n`, authorizedPublication: true });
+      const result = await guardMainPush({ repoPath: state.repoPath, store, input: `${headSha} ${headSha} refs/heads/main ${state.baseSha}\n`, authorizedPublication: true });
       assert.equal(result.allowed, false);
       assert.equal(result.amendRequired, true);
       assert.ok(result.findings.some(f => f.rule === "github-token" && f.path === `commit/${leakySha}/message`));
@@ -404,12 +404,12 @@ for (const remoteRef of ["refs/heads/main", "refs/heads/feature", "refs/tags/v1.
       const secret = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz123456";
       git(state.repoPath, "commit", "--amend", "-m", "base", "-m", secret);
       const headSha = git(state.repoPath, "rev-parse", "HEAD");
-      const result = await guardMainPush({ repoPath: state.repoPath, statePath, input: `${headSha} ${headSha} ${remoteRef} ${"0".repeat(40)}\n`, authorizedPublication: true, authorizedBranchPublication: true });
+      const result = await guardMainPush({ repoPath: state.repoPath, store, input: `${headSha} ${headSha} ${remoteRef} ${"0".repeat(40)}\n`, authorizedPublication: true, authorizedBranchPublication: true });
       assert.equal(result.allowed, false);
       assert.equal(result.amendRequired, true);
       git(state.repoPath, "commit", "--amend", "-m", "safe base");
       const safeSha = git(state.repoPath, "rev-parse", "HEAD");
-      const safe = await guardMainPush({ repoPath: state.repoPath, statePath, input: `${safeSha} ${safeSha} ${remoteRef} ${"0".repeat(40)}\n`, authorizedPublication: true, authorizedBranchPublication: true });
+      const safe = await guardMainPush({ repoPath: state.repoPath, store, input: `${safeSha} ${safeSha} ${remoteRef} ${"0".repeat(40)}\n`, authorizedPublication: true, authorizedBranchPublication: true });
       assert.equal(safe.allowed, true);
     } finally { removeFixture(state.directory); }
   });
@@ -422,7 +422,7 @@ test("push fails closed when its configured confidential dictionary cannot be re
   await store.registerRepository({ repository: "LUDIARS/Product", rootPath: state.repoPath, baseRef: "main", testCases: [{ name: "unit" }] });
   try {
     await assert.rejects(() => guardMainPush({
-      repoPath: state.repoPath, statePath,
+      repoPath: state.repoPath, store,
       input: `${state.baseSha} ${state.baseSha} refs/heads/main ${"0".repeat(40)}\n`,
       authorizedPublication: true,
       env: { REVISOR_CONFIDENTIAL_TERMS_FILE: join(state.directory, "missing-terms.json") },

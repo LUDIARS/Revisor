@@ -21,6 +21,10 @@ import {
   unreachableRepositories,
 } from "./repository-access.mjs";
 import { ReleaseService } from "./release-service.mjs";
+import { publishPendingPublications } from "./publish-pending.mjs";
+import { PushHandoffStore } from "./push-handoff-store.mjs";
+import { cliApiRequiresTokenForRead, createCliApiHandler, isCliApi } from "./server-cli-api.mjs";
+import { validateMergeOptions } from "./server-cli-contracts.mjs";
 import { collectRepositoryChanges } from "./repository-changes.mjs";
 import { git } from "./workspace.mjs";
 import { collectServiceVersions } from "./service-version.mjs";
@@ -44,7 +48,8 @@ function isLocalApi(pathname) {
     || pathname.startsWith("/v1/local-prs/")
     || pathname === "/v1/test-workflow"
     || pathname === "/v1/review-work"
-    || pathname === "/v1/service-versions";
+    || pathname === "/v1/service-versions"
+    || isCliApi(pathname);
 }
 
 async function registeredRepository(localPrService, identifier) {
@@ -70,8 +75,17 @@ export function createRequestHandler({
   pullRequestDiffs = null,
   localPrService,
   releaseService,
+  // CLI・hook のための API (server-cli-api.mjs) が使う。 状態 DB に触るのはサーバだけなので、
+  // 以前 CLI が自分で行っていた後送と push handoff の台帳もここから行う。
+  publishPending = async () => {
+    throw new Error("Publishing pending merges is not available on this server.");
+  },
+  pushHandoffLedger = async () => {
+    throw new Error("The push handoff ledger is not available on this server.");
+  },
 }) {
   const listBody = new ListResponseCache();
+  const cliApi = createCliApiHandler({ localPrService, publishPending, pushHandoffLedger });
   const ui = createUiRequestHandler({
     env,
     sessionToken,
@@ -104,7 +118,8 @@ export function createRequestHandler({
     // 攻撃者のページが自ドメインを 127.0.0.1 に向ければ、 接続元は loopback かつ
     // ブラウザから見て same-origin になり、 CORS ヘッダが無くても本文が読める。
     // Host が 127.0.0.1 / localhost でない読み取りは、 従来どおり token を要求する。
-    const tokenFreeRead = request.method === "GET" && isLoopbackHost(host);
+    const tokenFreeRead = request.method === "GET" && isLoopbackHost(host)
+      && !cliApiRequiresTokenForRead(url.pathname);
     if (!tokenFreeRead) {
       let expected;
       try {
@@ -121,6 +136,7 @@ export function createRequestHandler({
       }
     }
     try {
+      if (await cliApi(request, response, url)) return;
       if (request.method === "POST" && url.pathname === "/v1/repositories") {
         const repository = await localPrService.registerRepository(
           validateRepositoryRegistration(await readJsonBody(request)),
@@ -259,8 +275,11 @@ export function createRequestHandler({
       }
       const merge = /^\/v1\/local-prs\/([^/]+)\/merge$/.exec(url.pathname);
       if (request.method === "POST" && merge) {
+        // 本文は任意。 CLI の `--defer-push` だけが defer_push を送る。
+        const { deferPush } = validateMergeOptions(await readJsonBody(request, { optional: true }));
         const pullRequest = await localPrService.mergePullRequest(
           decodeURIComponent(merge[1]),
+          ...(deferPush ? [{ deferPush: true }] : []),
         );
         sendJson(response, 200, { pullRequest });
         return;
@@ -359,6 +378,15 @@ export async function startRevisor({
     getPullRequest: (id) => localPrService.getPullRequest(id),
     getRepository: (repository) => localPrService.getRepository(repository),
   });
+  // push handoff の台帳は使うときに開く。 開くのは 1 回で、サーバを閉じるときに閉じる。
+  let handoffLedger = null;
+  const pushHandoffLedger = () => {
+    handoffLedger ??= PushHandoffStore.open(store.path).catch((error) => {
+      handoffLedger = null;
+      throw error;
+    });
+    return handoffLedger;
+  };
   const sessionToken = randomBytes(24).toString("base64url");
   const server = createServer(createRequestHandler({
     env,
@@ -369,6 +397,14 @@ export async function startRevisor({
     pullRequestDiffs,
     localPrService,
     releaseService,
+    publishPending: ({ repository }) => publishPendingPublications({
+      store,
+      statePath: store.path,
+      repository,
+      env,
+      publicationCoordinator: context.publicationCoordinator,
+    }),
+    pushHandoffLedger,
   }));
   const prWebSocket = attachPrWebSocket({
     server,
@@ -439,6 +475,8 @@ export async function startRevisor({
       await new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
       });
+      const ledger = await handoffLedger?.catch(() => null);
+      await ledger?.close();
     },
   };
 }

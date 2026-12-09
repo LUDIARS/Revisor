@@ -36,3 +36,12 @@ test("registered test cases run without the production setting so their preparat
   assert.equal(seen[0].NODE_ENV, undefined);
   assert.equal(seen[0].PATH, "x");
 });
+
+// 審査対象のコードへ、ワーカーの「状態 DB に触ってよい」印を引き継がない
+// (spec/feature/db-access-boundary.md)。
+test("does not hand the worker's DB role to registered tests", () => {
+  assert.deepEqual(
+    registeredTestEnvironment({ PATH: "x", REVISOR_DB_ROLE: "worker", revisor_db_role: "worker" }),
+    { PATH: "x" },
+  );
+});

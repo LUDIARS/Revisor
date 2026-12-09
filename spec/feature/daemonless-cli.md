@@ -1,6 +1,12 @@
-# バックエンド非依存の CLI 運用
+# 審査を常駐プロセスに依存させない運用
 
-Revisor の審査・マージ・PR 提出を、常駐バックエンド無しで完結させる。
+Revisor の審査を、常駐プロセスの記憶に依存させずに進める。
+
+> 2026-12 の変更: 状態 DB に触るのはサーバとサーバが起動したワーカーだけになった
+> (`db-access-boundary.md`)。CLI の投入・参照・マージはサーバの loopback API を通すので、
+> **サーバが動いている必要がある**。審査の実行が短命ワーカーにあり、サーバの記憶に依存しない
+> ことは変わらない。以下の「常駐バックエンド無しで CLI だけで運用できる」という記述は、
+> この変更より前の形を説明している。
 
 ## なぜ
 
@@ -14,9 +20,9 @@ Concordia の復旧 PR そのもの) が詰まる。 常駐プロセスが「審
 |----|--------|
 | PR 記録 | `revisor.state.json` (既存) |
 | 審査キュー | `revisor.jobs.json` (`src/job-store.mjs`) |
-| 審査の実行 | 短命ワーカー `revisor run-worker` (`src/worker-command.mjs`) |
-| 投入・参照・マージ | CLI (`src/local-pr-commands.mjs`) |
-| Web UI | `revisor serve` — **任意**。審査の進行には関与しない |
+| 審査の実行 | 短命ワーカー `revisor run-worker` (`src/worker-command.mjs`)。サーバが起動する |
+| 投入・参照・マージ | CLI (`src/local-pr-commands.mjs`) → サーバの API (`src/server-cli-api.mjs` ほか) |
+| Web UI と状態 DB の持ち主 | `revisor serve` (`db-access-boundary.md`) |
 
 キューは記憶ではなく記録にした。 投入した CLI プロセスは job を書いてワーカーの起動を
 確かめたら終わってよく、審査の完了まで生き続ける必要が無い。
@@ -109,7 +115,9 @@ revisor pr merge <number> --bypass --reason "<なぜ審査を通せないか>"
 - `--reason` は必須。 後追いレビューの対象を記録から特定できることが、この経路を許す条件。
 - マージ結果には `bypassMerge` (理由・実行者・マージ時点の checkStatus・審査済みヘッド・時刻・
   後追いレビュー済みか) が付く。 通知も `bypass_merged` として通常のマージと区別する。
-- HTTP 経路はこの引数を渡さない。 Web UI からバイパスマージはできない。
+- CLI はサーバの CLI 専用の経路 (`POST /v1/local-prs/:id/bypass-merge`) を呼ぶ。 Web UI と
+  一般のマージ経路 (`/merge`) からバイパスマージはできない。 状態 DB に触るのはサーバだけに
+  なったので、 この経路もサーバが動いている必要がある (`db-access-boundary.md`)。
 
 復旧後の後追い:
 

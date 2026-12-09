@@ -135,6 +135,11 @@ release notes are not duplicated into the repository Wiki.
 
 `guard-push` is an internal command used only by Revisor-managed Git hooks.
 
+Only the Revisor server (`revisor serve`) and the review workers it starts open
+the state database. Every other command and the managed pre-push hook call the
+server's loopback API, so they need the server to be running; `revisor
+run-worker` started by hand is refused. See `spec/feature/db-access-boundary.md`.
+
 ## Pages
 
 `/` is the pull request board and holds nothing else, so the whole first screen

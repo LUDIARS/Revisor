@@ -80,3 +80,19 @@ test("still starts the worker when the log cannot be opened", async () => {
     removeFixture(directory);
   }
 });
+
+// DB に触ってよいのはサーバとサーバが起動したワーカーだけ (spec/feature/db-access-boundary.md)。
+// 起動したワーカーにだけ印を付け、呼び出し元の環境そのものは書き換えない。
+test("marks the forked worker as started by the server without changing the caller's environment", async () => {
+  const { directory, jobsPath } = fixture();
+  const seen = [];
+  const env = { PATH: "x" };
+  try {
+    await ensureReviewWorker({ jobsPath, env, forkWorker: readyChild(seen) });
+    assert.equal(seen[0].env.REVISOR_DB_ROLE, "worker");
+    assert.equal(seen[0].env.PATH, "x");
+    assert.equal(env.REVISOR_DB_ROLE, undefined);
+  } finally {
+    removeFixture(directory);
+  }
+});

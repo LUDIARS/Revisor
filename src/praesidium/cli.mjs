@@ -2,6 +2,11 @@
 import { resolve } from "node:path";
 import { reviewedPaths } from "./files.mjs";
 import { scanRepository } from "./scan.mjs";
+import { DB_ROLES, declareProcessDbRole } from "../db-access-boundary.mjs";
+
+// Praesidium は審査の中でも AI セッションからも走る。 状態 DB は開かず、登録の照会は
+// Revisor サーバの API で行う (spec/feature/db-access-boundary.md)。
+declareProcessDbRole(DB_ROLES.CLIENT);
 
 const args = process.argv.slice(2);
 const scoped = args.length === 4 && args[2] === "--base";

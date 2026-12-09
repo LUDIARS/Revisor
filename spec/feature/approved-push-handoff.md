@@ -44,7 +44,11 @@ means create-only. SHA values are full 40-character Git object IDs.
 ```
 Status/recovery uses the same file and session: `revisor push --handoff file.json
 --session-id <id> --reconcile --json`. There is no automatic resubmission or restart.
-The ledger is `push_handoffs` in the existing Rv database. Cc audit remains in its own
+The ledger is `push_handoffs` in the existing Rv database. The CLI does not open that
+database: it reads and advances the ledger through the Revisor server's token-protected
+`/v1/push-handoffs` API, where each transition is still a single compare-and-set statement
+(`spec/feature/db-access-boundary.md`). Approval waits and the push itself stay in the CLI
+process. Cc audit remains in its own
 session events; no GitHub App token or approval capability is written into the handoff.
 
 ## Operator procedure

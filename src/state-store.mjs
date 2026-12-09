@@ -4,8 +4,10 @@ import { basename, dirname, join } from "node:path";
 import { resolveConfigPath } from "./config.mjs";
 import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { RevisorError } from "./errors.mjs";
+import { DbBoundaryError } from "./db-access-boundary.mjs";
 import { ensurePrListRevision, readPrListRevision } from "./pr-list-revision.mjs";
 import { queryOne } from "./db-port.mjs";
+import { findRepositoryByRoot } from "./repository-path.mjs";
 import {
   archiveLegacyJson,
   displaceLegacyJson,
@@ -204,6 +206,8 @@ export class LocalPrStore {
       await db?.close().catch(() => {
         // 開いた口の後始末。 元の失敗を優先する。
       });
+      // 境界で断られたのは「読めない」のではない。 理由をそのまま返す。
+      if (error instanceof DbBoundaryError) throw error;
       throw new RevisorError(`Revisor state is unreadable: ${this.path}`, { cause: error });
     }
   }
@@ -379,10 +383,7 @@ export class LocalPrStore {
   }
 
   async findRepositoryByPath(rootPath) {
-    const normalized = String(rootPath).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    return (await this.#allRepositories(await this.#database())).find((candidate) =>
-      candidate.rootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
-        === normalized) ?? null;
+    return findRepositoryByRoot(await this.#allRepositories(await this.#database()), rootPath);
   }
 
   async listRepositories() {

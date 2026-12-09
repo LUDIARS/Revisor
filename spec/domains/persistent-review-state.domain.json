@@ -4,8 +4,12 @@
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    { "pathPattern": "(^|/)src/pr-list-revision\\.mjs$" },
-    { "pathPattern": "(^|/)test/pr-list-revision\\.test\\.mjs$" },
+    {
+      "pathPattern": "(^|/)src/pr-list-revision\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)test/pr-list-revision\\.test\\.mjs$"
+    },
     {
       "pathPattern": "(^|/)src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
     },
@@ -20,6 +24,15 @@
     },
     {
       "pathPattern": "(^|/)test/(?:fixtures/state-store-writer|helpers/raw-revisor-database)\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)src/(?:db-access-boundary|repository-path)\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)test/db-access-boundary\\.test\\.mjs$"
+    },
+    {
+      "namePattern": "declareProcessDbRole|assertDbAccessAllowed|dbRoleForCommand|workerSpawnEnvironment|withoutDbRole|findRepositoryByRoot"
     }
   ],
   "cardTemplate": "Summarise the \"persistent-review-state\" domain: shared SQLite PR/job records, database creation and migration, WAL/busy-timeout concurrency, and the boundary between persistence and review execution.",
@@ -28,7 +41,8 @@
     "database-initialization",
     "legacy-state-migration",
     "process-transaction-serialization",
-    "terminal-job-state"
+    "terminal-job-state",
+    "db-access-role-boundary"
   ],
   "specRefs": [
     "spec/feature/pr-list-cache.md#spec-pr-list-revision-一覧に関係する書き込みだけで無効化する",
@@ -36,7 +50,8 @@
     "daemonless-cli — read-modify-write は BEGIN IMMEDIATE、待ち上限は busy_timeout",
     "daemonless-cli — legacy JSON state/jobs は初回 open 時に一度だけ取り込む",
     "daemonless-cli — WAL の database は読み手が書き手を壊さない",
-    "crash-recovery — SPEC-MANUAL-STALLED-REVIEW-RECOVERY"
+    "crash-recovery — SPEC-MANUAL-STALLED-REVIEW-RECOVERY",
+    "db-access-boundary — SPEC-DB-ACCESS-BOUNDARY: 状態 DB を開くのはサーバとサーバが起動したワーカーだけ"
   ],
   "rationale": "PR record と job record は同じ SQLite transaction 境界を共有する永続状態であり、HTTP / CLI / worker のどれが呼び出したかで整合性規則を変えてはならない。database 初期化と legacy migration をこの境界へ閉じ込めることで、review execution や local PR lifecycle がファイル形式・WAL・OS 権限の詳細を持たないようにする。"
 }

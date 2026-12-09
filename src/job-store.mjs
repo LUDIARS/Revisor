@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { RevisorError } from "./errors.mjs";
+import { DbBoundaryError } from "./db-access-boundary.mjs";
 import { workerLogPath } from "./worker-spawn.mjs";
 import { normalizeReviewLane, REVIEW_LANES } from "./review-lane.mjs";
 import { resolveStatePath } from "./state-store.mjs";
@@ -177,6 +178,8 @@ export class JobStore {
       await db?.close().catch(() => {
         // 開いた口の後始末。 元の失敗を優先する。
       });
+      // 境界で断られたのは「読めない」のではない。 理由をそのまま返す。
+      if (error instanceof DbBoundaryError) throw error;
       throw new RevisorError(`Revisor job queue is unreadable: ${this.path}`, { cause: error });
     }
   }

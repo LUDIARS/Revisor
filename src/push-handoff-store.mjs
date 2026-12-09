@@ -7,6 +7,14 @@ const TABLE_SCHEMA = `CREATE TABLE IF NOT EXISTS push_handoffs (
   session_id TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL,
   updated_at TEXT NOT NULL)`;
 
+/** 台帳の状態が、呼ぶ側の思っていた状態 (from) から既に動いていた。 */
+export class HandoffTransitionConflictError extends Error {
+  constructor() {
+    super("Handoff ownership changed; refusing publication");
+    this.name = "HandoffTransitionConflictError";
+  }
+}
+
 export class PushHandoffStore {
   #db;
 
@@ -47,6 +55,6 @@ export class PushHandoffStore {
       "UPDATE push_handoffs SET status=?,detail=?,updated_at=? WHERE id=? AND status=?",
       [to, JSON.stringify(detail), now, id, from],
     );
-    if (result.changes !== 1) throw new Error("Handoff ownership changed; refusing publication");
+    if (result.changes !== 1) throw new HandoffTransitionConflictError();
   }
 }

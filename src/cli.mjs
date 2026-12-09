@@ -26,6 +26,7 @@ import { runManualReleaseCommand } from "./release-local-command.mjs";
 import { runServiceVersionCommand } from "./service-version-command.mjs";
 import { runRepositoryNotifyCommand } from "./repository-notify-command.mjs";
 import { runCloudBuildCommand } from "./cloud-build/command.mjs";
+import { dbRoleForCommand, declareProcessDbRole } from "./db-access-boundary.mjs";
 
 function printHelp(stdout) {
   stdout.write([
@@ -55,9 +56,9 @@ function printHelp(stdout) {
     "  revisor repo set-workflow <owner/name> <revisor|github>  # publish via GitHub App, or plain push",
     "  revisor queue status [--json]",
     "  revisor sweep [--json]        # auto-merge the Test OK PRs that became mergeable",
-    "  revisor run-worker            # run queued reviews until the queue drains, then exit",
+    "  revisor run-worker            # started by the Revisor server only",
     "",
-    "  revisor serve                 # optional Web UI; reviews no longer depend on it",
+    "  revisor serve                 # the only process that opens the state DB; CLI and hooks call its API",
     "  dw ui  # compatibility alias for revisor serve",
     "  revisor config path",
     "  revisor config github-app status",
@@ -73,7 +74,7 @@ function printHelp(stdout) {
     "  revisor push [--repo <path>] [--branch <name>] [--remote-branch <name>]",
     "  revisor push --handoff <json-file> --session-id <Cc session> [--reconcile] [--json]",
     "               [--force-with-lease] [--actor <label>]  # 作業ブランチだけを GitHub へ送る",
-    "  revisor guard-push --repo <path> --state <path>  # managed hook only",
+    "  revisor guard-push --repo <path> [--state <path>]  # managed hook only",
     "",
   ].join("\n"));
 }
@@ -121,14 +122,15 @@ export async function main(args, {
   }
   const releaseHandled = await runManualReleaseCommand(args, { cwd, stdout, fetchImpl, env });
   if (releaseHandled !== null) return releaseHandled;
-  const versionsHandled = await runServiceVersionCommand(args, { cwd, stdout, fetchImpl });
+  const versionsHandled = await runServiceVersionCommand(args, { cwd, env, stdout, fetchImpl });
   if (versionsHandled !== null) return versionsHandled;
-  const notifyHandled = await runRepositoryNotifyCommand(args, { cwd, stdout, fetchImpl });
+  const notifyHandled = await runRepositoryNotifyCommand(args, { env, stdout });
   if (notifyHandled !== null) return notifyHandled;
   const cloudBuildHandled = await runCloudBuildCommand(args, { stdout });
   if (cloudBuildHandled !== null) return cloudBuildHandled;
-  // 審査キューは記録なので、投入も参照もマージも常駐プロセス無しで完結する。
-  const handled = await runLocalPrCommand(args, { stdin, stdout });
+  // 投入・参照・マージはサーバの loopback API を通す。 CLI は状態 DB を開かない
+  // (spec/feature/db-access-boundary.md)。
+  const handled = await runLocalPrCommand(args, { env, stdin, stdout });
   if (handled !== null) return handled;
   if (args[0] === "run-worker" && args.length === 1) {
     const outcome = await runReviewWorker();
@@ -209,7 +211,7 @@ export async function main(args, {
     return 0;
   }
   if (args[0] === "push") {
-    const handoffExit = await runPushHandoffCommand(args, { stdout });
+    const handoffExit = await runPushHandoffCommand(args, { stdout, env });
     if (handoffExit !== null) return handoffExit;
     const result = await pushBranch({
       cwd: option(args, "--repo") ?? process.cwd(),
@@ -217,6 +219,7 @@ export async function main(args, {
       remoteBranch: option(args, "--remote-branch"),
       forceWithLease: args.includes("--force-with-lease"),
       actor: option(args, "--actor"),
+      env,
     });
     stdout.write(
       `Pushed ${result.repository} ${result.branch} -> ${result.remoteBranch} `
@@ -226,13 +229,14 @@ export async function main(args, {
   }
   if (args[0] === "guard-push") {
     const repoPath = option(args, "--repo");
-    const statePath = option(args, "--state");
-    if (!repoPath || !statePath) {
-      throw new Error("guard-push requires --repo and --state.");
+    // 配布済みの hook は `--state <path>` を焼き込んでいる。 登録の照会はサーバの API で
+    // 行うので値は使わないが、 hook を入れ直さずに動くよう引数としては受け付ける。
+    if (!repoPath) {
+      throw new Error("guard-push requires --repo.");
     }
     const result = await guardMainPush({
       repoPath,
-      statePath,
+      env,
       destinations: guardPushDestinations(args),
       input: await readStdin(stdin),
     });
@@ -295,6 +299,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // concordia-session-hooks) を CLI と派生する git / ワーカーへ持ち込まない。
   applySessionHookInjectionStrip(process.env);
   try {
+    // DB に触ってよいのはサーバとサーバが起動したワーカーだけ。 それ以外のコマンドは
+    // client と宣言し、状態 DB を開こうとしたら止める (spec/feature/db-access-boundary.md)。
+    declareProcessDbRole(dbRoleForCommand(process.argv.slice(2), process.env));
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);

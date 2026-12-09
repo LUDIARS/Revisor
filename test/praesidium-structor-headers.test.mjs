@@ -44,6 +44,31 @@ async function startConcordia(t) {
   return { port: String(server.address().port), requests };
 }
 
+// Revisor サーバの登録の照会 (GET /v1/repositories) だけを答える代わりのサーバ。
+// Praesidium は状態 DB を開かず、この API で登録を引く (spec/feature/db-access-boundary.md)。
+async function startRevisor(t, statePath) {
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    requests.push(`${request.method} ${request.url}`);
+    if (request.method !== "GET" || request.url !== "/v1/repositories") {
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: "Not found." }));
+      return;
+    }
+    const store = new LocalPrStore({ path: statePath });
+    try {
+      const repositories = await store.listRepositories();
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ repositories }));
+    } finally {
+      await store.close();
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return { port: String(server.address().port), requests };
+}
+
 async function setup(t) {
   const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "praesidium-structor-")));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
@@ -65,10 +90,11 @@ async function setup(t) {
   const registry = new LocalPrStore({ path: statePath });
   try { await registry.registerRepository(registration); }
   finally { await registry.close(); }
+  const revisor = await startRevisor(t, statePath);
   const gitRuntime = resolveManagedGitRoot();
-  return { concordia, root, checkout, headers, commit, pending, registration, statePath, now: () => 123,
+  return { concordia, revisor, root, checkout, headers, commit, pending, registration, statePath, now: () => 123,
     env: { ...process.env, LOCALAPPDATA: localAppData, REVISOR_CONFIG_PATH: join(temp, "revisor.config.json"),
-      REVISOR_DB_PATH: statePath, CONCORDIA_PORT: concordia.port, REVISOR_GIT_TRUST_CONFIG: join(temp, "git-trust.gitconfig"),
+      REVISOR_DB_PATH: statePath, CONCORDIA_PORT: concordia.port, REVISOR_PORT: revisor.port, REVISOR_GIT_TRUST_CONFIG: join(temp, "git-trust.gitconfig"),
       STRUCTOR_HEADERS_DIR: headers, ...(gitRuntime && { REVISOR_GIT_ROOT: gitRuntime.root }) } };
 }
 
@@ -209,6 +235,24 @@ test("Structor asks Concordia's HTTP API for the registered origin instead of op
   const { name } = packageFixture(fixture);
   assert.equal((await resolvePackage(fixture, name)).verified[0].commit, fixture.commit);
   assert.deepEqual(fixture.concordia.requests, ["GET /v1/project-codes/Lo/origin"]);
+});
+
+test("Structor asks Revisor's HTTP API for the registered checkout instead of opening the state DB", async (t) => {
+  const fixture = await setup(t);
+  const { name } = packageFixture(fixture);
+  assert.equal((await resolvePackage(fixture, name)).verified[0].commit, fixture.commit);
+  assert.deepEqual(fixture.revisor.requests, ["GET /v1/repositories"]);
+});
+
+test("Structor fails closed as registry-unavailable while the Revisor server is stopped", async (t) => {
+  const fixture = await setup(t);
+  const { name } = packageFixture(fixture);
+  const stopped = createServer();
+  await new Promise(resolve => stopped.listen(0, "127.0.0.1", resolve));
+  const port = String(stopped.address().port);
+  await new Promise(resolve => stopped.close(resolve));
+  fixture.env.REVISOR_PORT = port;
+  await expectError(fixture, name, "registry-unavailable");
 });
 
 test("Structor fails closed as registry-unavailable while Concordia is stopped", async (t) => {

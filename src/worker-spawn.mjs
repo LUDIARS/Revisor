@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import { closeSync, fchmodSync, openSync, statSync, truncateSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { workerSpawnEnvironment } from "./db-access-boundary.mjs";
 import { isLockHeld } from "./file-lock.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("./cli.mjs", import.meta.url));
@@ -84,7 +85,9 @@ export async function ensureReviewWorker({
   try {
     child = forkWorker({
       cwd,
-      env,
+      // ワーカーはサーバが起動したものだけが状態 DB に触る。 その印を付けて渡す
+      // (spec/feature/db-access-boundary.md)。
+      env: workerSpawnEnvironment(env),
       detached: true,
       windowsHide: true,
       stdio: ["ignore", logFd ?? "ignore", logFd ?? "ignore", "ipc"],
