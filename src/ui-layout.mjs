@@ -5,6 +5,7 @@ function navigation(activeNav) {
     { href: "/", label: "PR", key: "prs" },
     { href: "/dashboard", label: "ダッシュボード", key: "dashboard" },
     { href: "/releases", label: "リリース", key: "releases" },
+    { href: "/quizzes", label: "クイズ", key: "quizzes" },
     { href: "/settings", label: "設定", key: "settings" },
   ]
     .map((item) =>

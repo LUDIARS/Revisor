@@ -1,3 +1,5 @@
+import { handleQuizRequest } from "./quiz-http.mjs";
+import { renderQuizPage } from "./ui-quiz-page.mjs";
 import {
   hasWorkflowToken,
   hasGitHubAppCredentials,
@@ -35,6 +37,7 @@ const PAGES = new Map([
   ["/dashboard", renderDashboardPage],
   ["/releases", renderReleasePage],
   ["/settings", renderSettingsPage],
+  ["/quizzes", renderQuizPage],
 ]);
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -83,6 +86,7 @@ export function createUiRequestHandler({
   pullRequestDiffs = null,
   localPrService,
   releaseService,
+  quizService = null,
 }) {
   let allowedHosts = readAllowedHosts(env);
   const listBody = new ListResponseCache();
@@ -136,6 +140,9 @@ export function createUiRequestHandler({
       return;
     }
     try {
+      if (await handleQuizRequest({
+        request, response, url, prefix: "/api/quizzes", quizService, sendJson, readJsonBody,
+      })) return;
       if (request.method === "GET" && url.pathname === "/api/settings") {
         sendJson(response, 200, {
           settings: readSettings(env),

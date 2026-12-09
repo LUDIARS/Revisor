@@ -181,6 +181,14 @@ analysis, its gates and violations become advisories too, because nobody asked
 for that evidence on that change; a skip a control planner asked for does not
 relax the gate.
 
+`/quizzes` lists the service-understanding quizzes and lets a person answer one in
+the browser. A quiz is ten four-choice questions on design and implementation,
+made either from a registered project's design documents (daily) or from the
+squashed diff of a pull request merged at an effective merge risk of 100.
+Answers are scored on submission and never affect a merge. Concordia triggers
+generation and relays the quizzes to Discord. See
+[spec/feature/service-quiz.md](spec/feature/service-quiz.md).
+
 `/settings` holds every configuration form, including project registration.
 
 ## Settings and state
@@ -261,6 +269,12 @@ POST /v1/local-prs/:id/merge workflow token
 POST /v1/local-prs/:id/retry workflow token
 POST /v1/local-prs/:id/close workflow token
 GET  /v1/test-workflow       loopback only
+GET  /v1/quizzes            loopback only
+GET  /v1/quizzes/:id        loopback only (no answers)
+POST /v1/quizzes/daily      workflow token
+POST /v1/quizzes/sweep      workflow token
+POST /v1/quizzes/:id/retry  workflow token
+POST /v1/quizzes/:id/attempts workflow token
 ```
 
 `close` はマージせずに PR を終局させる (別経路で main へ入った / 案を破棄した)。

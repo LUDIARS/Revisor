@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { runProcess } from "../src/process.mjs";
 import { renderDashboardPage } from "../src/ui-dashboard-page.mjs";
 import { renderSettingsPage } from "../src/ui-settings-page.mjs";
+import { renderQuizPage } from "../src/ui-quiz-page.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -26,6 +27,7 @@ function clientScriptPaths(directory) {
   const pages = [
     ["dashboard-client.js", renderDashboardPage("check")],
     ["settings-client.js", renderSettingsPage("check")],
+    ["quiz-client.js", renderQuizPage("check")],
   ];
   return pages.map(([name, html]) => {
     const script = /<script nonce="check">([\s\S]*)<\/script>/.exec(html);

@@ -43,6 +43,9 @@ import { relayPrChanges } from "./kvs/pr-change-feed.mjs";
 import { openRevisorKvs } from "./kvs/revisor-kvs.mjs";
 import { startRetentionSchedule } from "./retention/retention-schedule.mjs";
 import { startDualWriteCompareSchedule } from "./dual-write/compare-schedule.mjs";
+import { handleQuizRequest, isQuizPath } from "./quiz-http.mjs";
+import { QuizService } from "./quiz-service.mjs";
+import { QuizStore, resolveQuizDbPath } from "./quiz-store.mjs";
 
 function isLocalApi(pathname) {
   return pathname === "/v1/repositories"
@@ -53,7 +56,8 @@ function isLocalApi(pathname) {
     || pathname === "/v1/test-workflow"
     || pathname === "/v1/review-work"
     || pathname === "/v1/service-versions"
-    || isCliApi(pathname);
+    || isCliApi(pathname)
+    || isQuizPath(pathname, "/v1/quizzes");
 }
 
 async function registeredRepository(localPrService, identifier) {
@@ -87,6 +91,7 @@ export function createRequestHandler({
   pushHandoffLedger = async () => {
     throw new Error("The push handoff ledger is not available on this server.");
   },
+  quizService = null,
 }) {
   const listBody = new ListResponseCache();
   const cliApi = createCliApiHandler({ localPrService, publishPending, pushHandoffLedger });
@@ -98,6 +103,7 @@ export function createRequestHandler({
     pullRequestDiffs,
     localPrService,
     releaseService,
+    quizService,
   });
   return async (request, response) => {
     const host = request.headers.host ?? "127.0.0.1";
@@ -141,6 +147,9 @@ export function createRequestHandler({
     }
     try {
       if (await cliApi(request, response, url)) return;
+      if (await handleQuizRequest({
+        request, response, url, prefix: "/v1/quizzes", quizService, sendJson, readJsonBody,
+      })) return;
       if (request.method === "POST" && url.pathname === "/v1/repositories") {
         const repository = await localPrService.registerRepository(
           validateRepositoryRegistration(await readJsonBody(request)),
@@ -412,6 +421,14 @@ export async function startRevisor({
     });
     return handoffLedger;
   };
+  // クイズは審査と別の DB に置く。 生成は補助モデルで、 サーバプロセス内で非同期に走る。
+  const quizService = new QuizService({
+    store: new QuizStore({ path: resolveQuizDbPath(env) }),
+    listRepositories: () => store.listRepositories(),
+    getRepository: (repository) => localPrService.getRepository(repository),
+    listPullRequests: () => store.listPullRequests(),
+    log: (event, fields) => process.stderr.write(`Revisor quiz ${event}: ${JSON.stringify(fields)}\n`),
+  });
   const sessionToken = randomBytes(24).toString("base64url");
   const server = createServer(createRequestHandler({
     env,
@@ -430,6 +447,7 @@ export async function startRevisor({
       publicationCoordinator: context.publicationCoordinator,
     }),
     pushHandoffLedger,
+    quizService,
   }));
   const prWebSocket = attachPrWebSocket({
     server,

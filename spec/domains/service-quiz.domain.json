@@ -1,0 +1,37 @@
+{
+  "name": "service-quiz",
+  "description": "登録プロジェクトの設計資料 (デイリー) か、マージリスク 100 のままマージされた差分 (マージ差分) を題材に、設計と実装方法を問う 4 択 10 問のクイズを補助モデルで作り、形と漏出を検査して保存し、回答を決定的に採点して成績を残す。生成の起動と Discord での出題は Concordia が持つ。回答はマージ・提出の判断に使わない。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    {
+      "pathPattern": "(^|/)src/(?:quiz-model|quiz-selection|quiz-material|quiz-prompt|quiz-store|quiz-service|quiz-http|ui-quiz-page)\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)test/(?:quiz-model|quiz-selection|quiz-material|quiz-service|quiz-http)\\.test\\.mjs$|(^|/)test/quiz-fixtures\\.mjs$"
+    }
+  ],
+  "cardTemplate": "Summarise the service-quiz domain: choose the day's repository or a merged PR whose effective merge risk is 100, read committed material through git, ask the auxiliary model for ten four-choice design/implementation questions, reject malformed or leaking output, store quizzes and attempts in their own database, and score attempts deterministically without affecting merges.",
+  "mechanics": [
+    "daily-repository-rotation",
+    "merge-risk-subject-selection",
+    "committed-material-collection",
+    "auxiliary-quiz-generation",
+    "quiz-shape-validation",
+    "quiz-leakage-rejection",
+    "interrupted-generation-settlement",
+    "deterministic-attempt-scoring"
+  ],
+  "specRefs": [
+    "service-quiz — サービス理解度クイズ",
+    "SPEC-SERVICE-QUIZ-DAILY",
+    "SPEC-SERVICE-QUIZ-MERGE",
+    "SPEC-SERVICE-QUIZ-SHAPE",
+    "SPEC-SERVICE-QUIZ-GENERATION",
+    "SPEC-SERVICE-QUIZ-ATTEMPT",
+    "SPEC-SERVICE-QUIZ-API",
+    "SPEC-SERVICE-QUIZ-STORE",
+    "SPEC-SERVICE-QUIZ-ADVISORY"
+  ],
+  "rationale": "クイズは審査結果 (merge-risk) を読むだけの利用者で、審査・マージの判断には戻さない。review-gate や merge-risk に入れると回答が判定に混ざる経路が生まれるので別ドメインにし、保存も別 DB に分けた。生成は pr-narrative と同じ補助モデル経路を使うが、題材の選び方と出力の検査が別物なので narrative と共有しない。"
+}
