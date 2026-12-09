@@ -44,8 +44,8 @@ import {
 const MAX_ATTEMPTS = 2;
 
 const LEGACY_JOBS_FILE = "revisor.jobs.json";
-const JOBS_IMPORTED_KEY = "jobs_imported";
-const NEXT_FAST_LANE_KEY = "nextFastLaneSequence";
+export const JOBS_IMPORTED_KEY = "jobs_imported";
+export const NEXT_FAST_LANE_KEY = "nextFastLaneSequence";
 
 /**
  * キューの座標。 database 本体のパスであり、ワーカーの presence lock / log /

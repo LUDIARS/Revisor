@@ -130,7 +130,7 @@ node scripts/state-retention.mjs vacuum --db <revisor.db> --service-stopped --ba
 7. 動きを確かめたら、2 の写しを期限 (塊は 90 日) より長く持たない。
 
 4 と 5 を飛ばしても、新しい版のサーバが期限を当て、塊を小分けに移す。ファイルを縮めるのは 5 だけ。
-Postgres へ写す (R-7) 前に当てると、写す量も減る。
+Postgres へ写す (R-7、`state-db-copy.md`) 前に当てると、写す量も減る。写しの道具はこれを自動では当てない。
 
 ## Concordia の `/v1/privacy` との関係
 

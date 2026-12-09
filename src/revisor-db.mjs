@@ -107,18 +107,21 @@ export function archiveLegacyJson(path) {
  * (SQLite は開くたびにコードが整え、Postgres は台帳の migration を当てる)。
  * `readOnly` はスキーマを触らずに読むだけで開く。
  *
+ * `limits` はトランザクションの上限 (`db-transaction-handle.mjs`)。 既定のままにし、サービスを止めて
+ * 走らせる運用者の道具 (写しの道具) だけが長い上限を渡す。
+ *
  * `database` はどの実装で開くか (`db-target.mjs`)。 既定は env から決める。 SQLite では
  * `path` のファイルを開き、Postgres では `path` を使わない。 どちらもこの入口を通る。
  */
-export async function openRevisorDb(path, { readOnly = false, database = resolveDbTarget() } = {}) {
+export async function openRevisorDb(path, { readOnly = false, database = resolveDbTarget(), limits } = {}) {
   // CLI・hook と宣言したプロセスでは開かない (spec/feature/db-access-boundary.md)。
   assertDbAccessAllowed();
   if (database.kind === "postgres") {
     // driver (postgres.js) は Postgres を使うときだけ読み込む。
     const { openPostgresRevisorDb } = await import("./postgres/postgres-revisor-db.mjs");
-    return openPostgresRevisorDb(database.connectionUrl(), { readOnly });
+    return openPostgresRevisorDb(database.connectionUrl(), { readOnly, limits });
   }
-  return openSqliteRevisorDb(path, { readOnly });
+  return openSqliteRevisorDb(path, { readOnly, limits });
 }
 
 /** 口が SQLite のものか。 SQLite の時代の一回きりの移行や、開くたびのスキーマの整えに使う。 */
@@ -142,7 +145,7 @@ export async function setMeta(db, key, value) {
 
 // Postgres では連番を sequence で持つ (設計 §2.2)。 SQLite の meta の採番の鍵と sequence の対応。
 // SQLite から写すとき (R-7) は、meta の値 (次に渡す番号) を `setval(<sequence>, <値>, false)` で移す。
-const COUNTER_SEQUENCES = Object.freeze({
+export const COUNTER_SEQUENCES = Object.freeze({
   nextPullRequestNumber: "revisor_pull_request_number_seq",
   nextFastLaneSequence: "revisor_fast_lane_seq",
 });

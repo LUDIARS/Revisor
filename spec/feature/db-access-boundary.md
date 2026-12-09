@@ -119,6 +119,11 @@ CLI の入口 (`cli.mjs`) を通らず役割の宣言を持たないので、境
 `apply` と `vacuum` は `--service-stopped` を要求し、審査ワーカーが動いていれば断る。Revisor の
 コードはこの道具を呼ばない。
 
+状態 DB を SQLite と Postgres の間で写す道具 (`scripts/state-db-copy.mjs`、`state-db-copy.md` の
+SPEC-STATE-DB-COPY-BOUNDARY) も同じ扱いにする。サーバを止めた状態か試し実行で運用者が手で走らせ、
+本番の `REVISOR_DATABASE_URL` は読まず、運用者が env に置く作業用の DB の URL
+(`REVISOR_COPY_DATABASE_URL`) だけを使う (サービスの URL と同じなら断る)。
+
 ## 残っているもの
 
 - サーバが壊れて起動しないときに、Revisor を通さずに変更を入れる経路は無い (以前のバイパス

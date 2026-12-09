@@ -19,7 +19,8 @@ import { getMeta, setMeta } from "./revisor-db.mjs";
 // 行を消すのではなく、 巨大な行を小さな行へ書き直す。 落ちた分はファイル上の空き
 // ページになるだけで、 ファイルを縮めるには人が `VACUUM` を行う (PR の配備の注意を参照)。
 
-const COMPACTED_KEY = "jobs_compacted_v1";
+export const JOBS_COMPACTED_KEY = "jobs_compacted_v1";
+const COMPACTED_KEY = JOBS_COMPACTED_KEY;
 // 1 回のトランザクションで書き直す行の数。 大きい行は 1 件数十 MB あるので、
 // 書き込みロックを長く握らないよう小分けにする。
 const BATCH_SIZE = 10;

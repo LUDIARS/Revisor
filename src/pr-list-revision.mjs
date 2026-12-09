@@ -1,9 +1,12 @@
 import { getMeta, setMeta } from "./revisor-db.mjs";
 
-const SCHEMA_KEY = "pr_list_revision_schema";
+export const PR_LIST_REVISION_SCHEMA_KEY = "pr_list_revision_schema";
+const SCHEMA_KEY = PR_LIST_REVISION_SCHEMA_KEY;
 // 版 2 で塊の表 (pull_request_blobs) の trigger を足した。 古い版の DB は開いたときに足す。
-const SCHEMA_VERSION = "2";
-const REVISION_KEY = "pr_list_revision";
+export const PR_LIST_REVISION_SCHEMA_VERSION = "2";
+const SCHEMA_VERSION = PR_LIST_REVISION_SCHEMA_VERSION;
+export const PR_LIST_REVISION_KEY = "pr_list_revision";
+const REVISION_KEY = PR_LIST_REVISION_KEY;
 const TABLES = [
   "pull_requests",
   "pull_request_anatomia",

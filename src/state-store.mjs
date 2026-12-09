@@ -40,8 +40,8 @@ const STATE_PATH_ENV = "REVISOR_STATE_PATH";
 const QA_ELIGIBLE_CHECK_STATUSES = new Set(["queued", "running", "test_ok"]);
 const MAX_PULL_REQUEST_EVENTS = 50;
 const LEGACY_STATE_FILE = "revisor.state.json";
-const STATE_IMPORTED_KEY = "state_imported";
-const NEXT_PR_NUMBER_KEY = "nextPullRequestNumber";
+export const STATE_IMPORTED_KEY = "state_imported";
+export const NEXT_PR_NUMBER_KEY = "nextPullRequestNumber";
 
 /** エラーの文に出す置き場。 Postgres の接続 URL は出さない。 */
 export function describeLocation(store) {

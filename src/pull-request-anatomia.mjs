@@ -9,7 +9,8 @@ import { BLOB_KINDS, readBlob, writeBlob } from "./pull-request-blobs.mjs";
 // 要らないので本体から外し、 単一 PR の取得でだけ付け戻す。
 // 置き場は縮めた塊の表 (`pull-request-blobs.mjs`)。 以前の `pull_request_anatomia` に残った行も読む。
 
-const SPLIT_MIGRATED_KEY = "anatomia_split";
+export const ANATOMIA_SPLIT_KEY = "anatomia_split";
+const SPLIT_MIGRATED_KEY = ANATOMIA_SPLIT_KEY;
 // `"anatomiaGate":` を拾わないよう、 キー名を引用符とコロンまで含めて探す。
 const INLINE_ANATOMIA_MARKER = "\"anatomia\":";
 

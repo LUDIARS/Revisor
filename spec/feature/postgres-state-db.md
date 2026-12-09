@@ -2,7 +2,7 @@
 
 状態 DB (PR 記録・審査キュー・登録リポジトリ・push handoff の台帳) を、SQLite に加えて Postgres
 でも開けるようにする。DB の移行計画の R-4 にあたる。切り替え (どちらで動かすかを本番で変える)・
-SQLite からの写しはこの段では扱わない。大きな塊の置き場と保存期間は R-5 (`state-retention.md`)。
+SQLite からの写しはこの段では扱わない (R-7 の `state-db-copy.md`)。大きな塊の置き場と保存期間は R-5 (`state-retention.md`)。
 
 ## SPEC-POSTGRES-STATE-DB: どちらで開くか
 
@@ -105,6 +105,7 @@ Postgres に移っても、この置き場は変えない。
 
 - SQLite から写すとき (R-7): sequence を `meta` の次の PR 番号と次の fast lane の順番に
   `setval` する。text に入れられない値 (NUL を含む記録など) が無いかを写す前に数える。
+  → `state-db-copy.md` (`scripts/state-db-copy.mjs`) で実装した。
 - KVS を入れる段 (R-6): 書き込みの全体 lock を行ごとの lock (`SKIP LOCKED`) に変える。
 - 大きな塊の置き場 (R-5): 版 2 の `pull_request_blobs` (bytea) に決めた (`state-retention.md`)。
   写すとき (R-7) は、写す前に SQLite 側で保存期間を当てて塊を新しい置き場へ移し終えておく

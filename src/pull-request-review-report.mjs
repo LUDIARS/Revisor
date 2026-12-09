@@ -9,7 +9,8 @@ import { BLOB_KINDS, readBlob, writeBlob } from "./pull-request-blobs.mjs";
 // 1 回 4 秒前後イベントループを止めていた。 一覧には版だけを残し、 本文は単一 PR の取得で
 // 付け戻す。 `pull-request-anatomia.mjs` と同じ形。 置き場は縮めた塊の表 (`pull-request-blobs.mjs`)。
 
-const SPLIT_MIGRATED_KEY = "review_report_split";
+export const REVIEW_REPORT_SPLIT_KEY = "review_report_split";
+const SPLIT_MIGRATED_KEY = REVIEW_REPORT_SPLIT_KEY;
 // `"reviewReportVersion":` を拾わないよう、 キー名を引用符とコロンまで含めて探す。
 const INLINE_REVIEW_REPORT_MARKER = "\"reviewReport\":";
 
