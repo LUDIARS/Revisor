@@ -14,7 +14,10 @@ SQLite からの写しはこの段では扱わない (R-7 の `state-db-copy.md`
 | `postgres` | `REVISOR_DATABASE_URL` の Postgres。URL が無ければ起動を断る (SQLite へは戻らない) |
 | それ以外 | 設定の誤りとして断る |
 
-- 切り替えの手順 (R-8/R-9) が整うまで、本番の環境に `REVISOR_DB_BACKEND` を置かない。
+- `REVISOR_DB_DUAL_WRITE=1` を足すと二重書き (R-8。`state-db-dual-write.md`) になり、
+  `REVISOR_DB_BACKEND` の側が正本、もう片側が影になる。
+- 本番の環境に `REVISOR_DB_BACKEND` と `REVISOR_DB_DUAL_WRITE` を置くのは、`state-db-dual-write.md` の
+  運用者の手順に従うときだけ。二重書きを外して `postgres` だけにする切り替えは R-9。
 - 接続 URL は `PostgresTarget` の中に閉じ、`toJSON` や文字列化で出ない。受け渡しの決まりは
   `db-access-boundary.md` の SPEC-DB-ACCESS-BOUNDARY-CREDENTIALS。
 - どちらの実装も `openRevisorDb` の入口 (`assertDbAccessAllowed`) を通る。client と宣言した

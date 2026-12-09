@@ -54,6 +54,18 @@
     },
     {
       "namePattern": "openPostgresRevisorDb|migrateRevisorSchema|verifyRevisorSchema|schemaFingerprint|redactDbError|resolveDbTarget|adoptDbCredentials|withoutDbAccess|testDatabaseEnvironment"
+    },
+    {
+      "pathPattern": "(^|/)src/dual-write/[^/]+\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)test/(?:dual-write-[a-z-]+|revisor-db-contract-dual)\\.test\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)scripts/state-dual-write\\.mjs$"
+    },
+    {
+      "namePattern": "createDualWritePort|compareDualWrite|startDualWriteCompareSchedule|saveCompareResult|summarizeCompareHistory|recordDualWriteDrift|unmirrored|setCounterNext"
     }
   ],
   "cardTemplate": "Summarise the \"persistent-review-state\" domain: shared SQLite PR/job records, database creation and migration, WAL/busy-timeout concurrency, and the boundary between persistence and review execution.",
@@ -66,7 +78,9 @@
     "db-access-role-boundary",
     "postgres-migration-ledger",
     "db-error-redaction",
-    "db-credential-handoff"
+    "db-credential-handoff",
+    "dual-write-shadow-copy",
+    "nightly-dual-write-compare"
   ],
   "specRefs": [
     "spec/feature/pr-list-cache.md#spec-pr-list-revision-一覧に関係する書き込みだけで無効化する",
@@ -77,7 +91,8 @@
     "crash-recovery — SPEC-MANUAL-STALLED-REVIEW-RECOVERY",
     "db-access-boundary — SPEC-DB-ACCESS-BOUNDARY: 状態 DB を開くのはサーバとサーバが起動したワーカーだけ",
     "postgres-state-db — SPEC-POSTGRES-STATE-DB: Postgres の実装・台帳・指紋・エラーの口",
-    "db-access-boundary — 接続 URL はサーバとワーカーだけが持ち、DB が要る登録テストにだけテスト用の URL を渡す"
+    "db-access-boundary — 接続 URL はサーバとワーカーだけが持ち、DB が要る登録テストにだけテスト用の URL を渡す",
+    "state-db-dual-write — SPEC-STATE-DB-DUAL-WRITE: 二重書き・毎晩の比較・読み替えのフラグ・戻しの手順"
   ],
   "rationale": "PR record と job record は同じ SQLite transaction 境界を共有する永続状態であり、HTTP / CLI / worker のどれが呼び出したかで整合性規則を変えてはならない。database 初期化と legacy migration をこの境界へ閉じ込めることで、review execution や local PR lifecycle がファイル形式・WAL・OS 権限の詳細を持たないようにする。"
 }

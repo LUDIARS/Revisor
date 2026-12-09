@@ -42,6 +42,7 @@ import { createReviewWorkView } from "./review-work-state.mjs";
 import { relayPrChanges } from "./kvs/pr-change-feed.mjs";
 import { openRevisorKvs } from "./kvs/revisor-kvs.mjs";
 import { startRetentionSchedule } from "./retention/retention-schedule.mjs";
+import { startDualWriteCompareSchedule } from "./dual-write/compare-schedule.mjs";
 
 function isLocalApi(pathname) {
   return pathname === "/v1/repositories"
@@ -355,6 +356,8 @@ export async function startRevisor({
   createReleaseService = (options) => new ReleaseService(options),
   // 保存期間の掃除の時計 (spec/feature/state-retention.md)。 null で止める (テスト用)。
   createRetentionSchedule = startRetentionSchedule,
+  // 二重書きの毎晩の比較 (spec/feature/state-db-dual-write.md)。 二重書きを設定したときだけ。 null で止める。
+  createDualWriteCompareSchedule = startDualWriteCompareSchedule,
   // KVS (spec/feature/kvs-signals.md)。 既定は env の設定どおりで、設定が無ければ使わない。
   openKvs = () => openRevisorKvs({ env }),
 } = {}) {
@@ -488,6 +491,9 @@ export async function startRevisor({
   const retention = createRetentionSchedule && store?.database
     ? createRetentionSchedule({ path: store.path, database: store.database, jobsPath: context.jobs.path })
     : null;
+  const dualWriteCompare = createDualWriteCompareSchedule && store?.database?.kind === "dual"
+    ? createDualWriteCompareSchedule({ path: store.path, database: store.database })
+    : null;
 
   return {
     url: `http://127.0.0.1:${address.port}/`,
@@ -500,8 +506,10 @@ export async function startRevisor({
     releaseService,
     workerCount: settings.workerCount,
     retention,
+    dualWriteCompare,
     close: async () => {
       await retention?.stop();
+      await dualWriteCompare?.stop();
       prWebSocket.close();
       await new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());

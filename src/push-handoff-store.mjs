@@ -1,16 +1,19 @@
 // @implements spec/feature/approved-push-handoff.md — durable single-attempt ledger
 import { queryOne } from "./db-port.mjs";
 import { resolveDbTarget } from "./db-target.mjs";
-import { isSqliteDb, openRevisorDb } from "./revisor-db.mjs";
+import { isSqliteDb, openRevisorDb, unmirrored } from "./revisor-db.mjs";
 
 const TABLE_SCHEMA = `CREATE TABLE IF NOT EXISTS push_handoffs (
   id TEXT PRIMARY KEY, digest TEXT NOT NULL, document TEXT NOT NULL,
   session_id TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL,
   updated_at TEXT NOT NULL)`;
 
-/** SQLite の台帳の表を整える (Postgres の表は台帳の基準のスキーマにある)。 */
+/**
+ * SQLite の台帳の表を整える (Postgres の表は台帳の基準のスキーマにある)。 二重書きでは正本が
+ * SQLite のときだけ、写さずに当てる。
+ */
 export async function ensurePushHandoffTable(db) {
-  if (isSqliteDb(db)) await db.exec(TABLE_SCHEMA);
+  if (isSqliteDb(db)) await unmirrored(db).exec(TABLE_SCHEMA);
 }
 
 /** 台帳の状態が、呼ぶ側の思っていた状態 (from) から既に動いていた。 */

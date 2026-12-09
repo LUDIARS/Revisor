@@ -193,9 +193,14 @@ function createSqliteDriver(database) {
 /**
  * SQLite の状態 DB を開いて口を返す。 `readOnly` はスキーマを触らず、 読むだけで開く
  * (pre-push hook などの照会用)。
+ *
+ * `isolatedReader` は読むだけの口を、 同じファイルの口の順番待ちに並べない。 長く読む口
+ * (二重書きの毎晩の比較) が、 同じプロセスの書き込みを読み終わるまで止めないため。 読むだけの接続は
+ * 書き込みのロックを待たない (WAL では読み手が書き手を待たない) ので、 上の「スレッドごと止まる」
+ * 待ちは起きない。
  */
-export async function openSqliteRevisorDb(path, { readOnly = false, limits, clock } = {}) {
-  const turns = turnsFor(path);
+export async function openSqliteRevisorDb(path, { readOnly = false, limits, clock, isolatedReader = false } = {}) {
+  const turns = readOnly && isolatedReader ? new SerialTurns() : turnsFor(path);
   // スキーマを整える文も、 同じプロセスの別の口のトランザクションの途中には割り込ませない。
   const database = await turns.run(() => (readOnly
     ? new DatabaseSync(path, { readOnly: true })

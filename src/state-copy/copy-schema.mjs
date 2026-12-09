@@ -1,3 +1,4 @@
+import { DUAL_WRITE_DRIFT_KEY } from "../dual-write/dual-write-drift.mjs";
 import { JOBS_COMPACTED_KEY } from "../job-compaction.mjs";
 import { JOBS_IMPORTED_KEY, NEXT_FAST_LANE_KEY } from "../job-store.mjs";
 import {
@@ -126,9 +127,10 @@ export const SQLITE_SHAPE_MARKERS = Object.freeze({
 
 /**
  * その DB の上で起きたことの印。 写さない: 保存期間の掃除が最後に済んだ時刻は、掃除を当てた DB の
- * 印で、写した先ではサーバが最初の掃除の後に自分で書く。
+ * 印で、写した先ではサーバが最初の掃除の後に自分で書く。 二重書きで影へ写せなかった書き込みの記録
+ * (R-8) は、正本だった DB の上の出来事で、写した先には当てはまらない。
  */
-export const LOCAL_MARKERS = Object.freeze([RETENTION_LAST_SUCCESS_KEY]);
+export const LOCAL_MARKERS = Object.freeze([RETENTION_LAST_SUCCESS_KEY, DUAL_WRITE_DRIFT_KEY]);
 
 /** meta の鍵の扱い。 知らない鍵は写す前に断る (黙って落とさない)。 */
 export function metaKeyRole(key) {

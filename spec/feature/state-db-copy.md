@@ -12,7 +12,8 @@ tags:
 # 状態 DB の写しの道具
 
 DB の移行計画の R-7 にあたる。SQLite の状態 DB を Postgres へ写し、写せたことを確かめる道具と、
-Postgres から SQLite へ戻す道具。二重書き・毎晩の比較・切り替え (R-8 / R-9) はこの段では扱わない。
+Postgres から SQLite へ戻す道具。二重書き・毎晩の比較 (R-8) は `state-db-dual-write.md`、切り替え (R-9) は
+この段では扱わない。毎晩の比較は、この道具の突き合わせ (`verifyState`) を使う。
 
 道具は `scripts/state-db-copy.mjs` (本体は `src/state-copy/`)。Revisor のサービスもコードもこれを
 自動では走らせない。

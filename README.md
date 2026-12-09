@@ -329,8 +329,11 @@ only at test servers.
 
 The state database is SQLite (`node:sqlite`) by default. The Postgres
 implementation (`postgres` driver, loaded only when selected) is selected with
-`REVISOR_DB_BACKEND=postgres` and `REVISOR_DATABASE_URL`; do not set these in
-production until the switchover steps exist. See `spec/feature/postgres-state-db.md`.
+`REVISOR_DB_BACKEND=postgres` and `REVISOR_DATABASE_URL`. `REVISOR_DB_DUAL_WRITE=1`
+writes to both (the `REVISOR_DB_BACKEND` side is the primary) and the server compares the
+two every night; `node scripts/state-dual-write.mjs status --db <revisor.db>` shows the results.
+Set these in production only by following the operator steps in
+`spec/feature/state-db-dual-write.md`. See also `spec/feature/postgres-state-db.md`.
 
 The KVS (`garnet-app`, through `ioredis`, loaded only when selected) is off by default and is
 turned on with `REVISOR_KVS=on` and `REVISOR_KVS_URL`. It only speeds things up (queue wake-ups,

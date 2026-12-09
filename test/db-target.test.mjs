@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { inspect } from "node:util";
 import { adoptDbCredentials, forgetDbCredentials } from "../src/db-credentials.mjs";
-import { PostgresTarget, resolveDbTarget, SQLITE_TARGET } from "../src/db-target.mjs";
+import {
+  DualWriteTarget,
+  PostgresTarget,
+  primaryKind,
+  resolveDbTarget,
+  SQLITE_TARGET,
+  sqliteFileTarget,
+} from "../src/db-target.mjs";
 
 const URL_WITH_PASSWORD = "postgres://revisor_app:pw-secret@127.0.0.1:5433/revisor";
 
@@ -35,4 +42,33 @@ test("a Postgres target does not show its URL", () => {
     assert.equal(shown.includes("pw-secret"), false);
   }
   assert.throws(() => new PostgresTarget(""), /needs a connection URL/);
+});
+
+test("dual write needs the URL and makes the backend the primary", () => {
+  assert.throws(() => resolveDbTarget({ REVISOR_DB_DUAL_WRITE: "1" }), /REVISOR_DB_DUAL_WRITE=1 needs REVISOR_DATABASE_URL/);
+  assert.throws(() => resolveDbTarget({ REVISOR_DB_DUAL_WRITE: "maybe", REVISOR_DATABASE_URL: URL_WITH_PASSWORD }), /must be '1' or '0'/);
+  assert.equal(resolveDbTarget({ REVISOR_DB_DUAL_WRITE: "0", REVISOR_DATABASE_URL: URL_WITH_PASSWORD }), SQLITE_TARGET,
+    "turning dual write off is the default behaviour");
+
+  const stageD = resolveDbTarget({ REVISOR_DB_DUAL_WRITE: "1", REVISOR_DATABASE_URL: URL_WITH_PASSWORD });
+  assert.equal(stageD.kind, "dual");
+  assert.equal(stageD.primary, SQLITE_TARGET);
+  assert.equal(stageD.shadow.kind, "postgres");
+  assert.equal(primaryKind(stageD), "sqlite");
+
+  const stageE = resolveDbTarget({ REVISOR_DB_BACKEND: "postgres", REVISOR_DB_DUAL_WRITE: "true", REVISOR_DATABASE_URL: URL_WITH_PASSWORD });
+  assert.equal(stageE.primary.kind, "postgres");
+  assert.equal(stageE.shadow, SQLITE_TARGET);
+  assert.equal(primaryKind(stageE), "postgres");
+  assert.deepEqual(JSON.parse(JSON.stringify(stageE)), { kind: "dual", primary: "postgres", shadow: "sqlite" });
+  for (const shown of [JSON.stringify(stageE), inspect(stageE, { showHidden: true, depth: 5 })]) {
+    assert.equal(shown.includes("pw-secret"), false);
+  }
+});
+
+test("a dual-write target refuses two SQLite sides on one file", () => {
+  assert.throws(() => new DualWriteTarget({ primary: SQLITE_TARGET, shadow: SQLITE_TARGET }), /needs its own file/);
+  assert.throws(() => new DualWriteTarget({ primary: SQLITE_TARGET, shadow: null }), /must be a SQLite or Postgres/);
+  assert.equal(new DualWriteTarget({ primary: SQLITE_TARGET, shadow: sqliteFileTarget("other.db") }).shadow.path, "other.db");
+  assert.throws(() => sqliteFileTarget(""), /needs a path/);
 });

@@ -5,7 +5,7 @@ import { resolveConfigPath } from "./config.mjs";
 import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { RevisorError } from "./errors.mjs";
 import { DbBoundaryError } from "./db-access-boundary.mjs";
-import { resolveDbTarget } from "./db-target.mjs";
+import { primaryKind, resolveDbTarget } from "./db-target.mjs";
 import { ensurePrListRevision, readPrListRevision } from "./pr-list-revision.mjs";
 import { queryOne } from "./db-port.mjs";
 import { findRepositoryByRoot } from "./repository-path.mjs";
@@ -18,6 +18,7 @@ import {
   resolveStateAnchorPath,
   setMeta,
   takeCounter,
+  unmirrored,
 } from "./revisor-db.mjs";
 import {
   detachAnatomia,
@@ -45,7 +46,9 @@ export const NEXT_PR_NUMBER_KEY = "nextPullRequestNumber";
 
 /** エラーの文に出す置き場。 Postgres の接続 URL は出さない。 */
 export function describeLocation(store) {
-  return store.database?.kind === "postgres" ? "the Revisor Postgres database" : store.path;
+  const kind = store.database ? primaryKind(store.database) : "sqlite";
+  const location = kind === "postgres" ? "the Revisor Postgres database" : store.path;
+  return store.database?.kind === "dual" ? `${location} (dual write)` : location;
 }
 
 function testWorkflowStatus(checkStatus) {
@@ -213,16 +216,18 @@ export class LocalPrStore {
       // SQLite の時代の一回きりの移行 (旧 JSON の取り込み、解析結果とレポートの別表への分離) と
       // 一覧の版の trigger は SQLite だけで行う。 Postgres は台帳の基準のスキーマから始まり、
       // 既存のデータは写しの道具 (R-7) が移す。
-      const sqlite = this.database.kind === "sqlite";
+      // 二重書きでは正本が SQLite のときだけ当て、影へは写さない (`unmirrored`)。
+      const sqlite = primaryKind(this.database) === "sqlite";
       // 同じパスに旧 JSON が居る場合は database を作る前に読む必要がある
       // (JSON の上に SQLite は開けない)。 妥当な JSON だけが退避される。
       const displaced = sqlite ? displaceLegacyJson(this.path) : null;
       db = await openRevisorDb(this.path, { database: this.database });
       if (sqlite) {
-        await ensurePrListRevision(db);
-        await this.#importLegacy(db, displaced);
-        await this.#splitAnatomia(db);
-        await this.#splitReviewReports(db);
+        const local = unmirrored(db);
+        await ensurePrListRevision(local);
+        await this.#importLegacy(local, displaced);
+        await this.#splitAnatomia(local);
+        await this.#splitReviewReports(local);
       }
       return db;
     } catch (error) {

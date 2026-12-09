@@ -1,7 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgresTarget, SQLITE_TARGET } from "../../src/db-target.mjs";
+import { DualWriteTarget, PostgresTarget, SQLITE_TARGET, sqliteFileTarget } from "../../src/db-target.mjs";
+import { prepareStateForRetention } from "../../src/retention/retention-sweep.mjs";
 import { migrationSetKey } from "../../src/postgres/migrations.mjs";
 import { migrateRevisorSchema } from "../../src/postgres/migrator.mjs";
 import { removeFixture } from "./fixture-cleanup.mjs";
@@ -71,13 +72,27 @@ export async function postgresDatabase(scope, { migrated = true } = {}) {
 }
 
 /**
+ * 二重書きの影にする SQLite のファイルを、正本だった頃と同じ最終形に整える (アプリの開き方で一回きりの
+ * 移行を当てる)。 本番の影の SQLite は、正本として使ってきたファイルそのもの。
+ */
+export async function prepareSqliteShadow(path) {
+  await prepareStateForRetention({ path, database: SQLITE_TARGET });
+  return sqliteFileTarget(path);
+}
+
+const KINDS = new Set(["sqlite", "postgres", "dual-sqlite"]);
+
+/**
  * 実装ごとの道具。 `fresh(t)` はテスト 1 つ分の空の状態 DB を用意し、
  * `{ path, database, track }` (store に渡す置き場の基準、どの実装で開くか、閉じる物の登録) を返す。
+ * `dual-sqlite` は二重書き (正本も影も SQLite のファイル。 spec/feature/state-db-dual-write.md)。
+ * `portKind` は開いた口の `kind`。
  */
 export function revisorDbBackend(kind) {
-  if (kind !== "sqlite" && kind !== "postgres") throw new TypeError(`Unknown backend '${kind}'.`);
+  if (!KINDS.has(kind)) throw new TypeError(`Unknown backend '${kind}'.`);
   return {
     kind,
+    portKind: kind === "dual-sqlite" ? "sqlite" : kind,
     async fresh(t) {
       const scope = cleanupScope(t);
       const directory = mkdtempSync(join(tmpdir(), `revisor-${kind}-contract-`));
@@ -85,6 +100,10 @@ export function revisorDbBackend(kind) {
       const path = join(directory, "revisor.db");
       const track = (closable) => scope.track(closable);
       if (kind === "sqlite") return { path, database: SQLITE_TARGET, track };
+      if (kind === "dual-sqlite") {
+        const shadow = await prepareSqliteShadow(join(directory, "shadow.db"));
+        return { path, database: new DualWriteTarget({ primary: SQLITE_TARGET, shadow }), track, shadowPath: shadow.path };
+      }
       const database = await postgresDatabase(scope);
       return { path, database: new PostgresTarget(database.url), track };
     },

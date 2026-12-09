@@ -113,20 +113,46 @@ export function archiveLegacyJson(path) {
  * `database` はどの実装で開くか (`db-target.mjs`)。 既定は env から決める。 SQLite では
  * `path` のファイルを開き、Postgres では `path` を使わない。 どちらもこの入口を通る。
  */
-export async function openRevisorDb(path, { readOnly = false, database = resolveDbTarget(), limits } = {}) {
+export async function openRevisorDb(path, {
+  readOnly = false,
+  database = resolveDbTarget(),
+  limits,
+  isolatedReader = false,
+} = {}) {
   // CLI・hook と宣言したプロセスでは開かない (spec/feature/db-access-boundary.md)。
   assertDbAccessAllowed();
+  if (database.kind === "dual") return openDualWriteDb(path, { readOnly, database, limits, isolatedReader });
   if (database.kind === "postgres") {
     // driver (postgres.js) は Postgres を使うときだけ読み込む。
     const { openPostgresRevisorDb } = await import("./postgres/postgres-revisor-db.mjs");
     return openPostgresRevisorDb(database.connectionUrl(), { readOnly, limits });
   }
-  return openSqliteRevisorDb(path, { readOnly, limits });
+  return openSqliteRevisorDb(database.path ?? path, { readOnly, limits, isolatedReader });
+}
+
+/**
+ * 二重書きの口 (spec/feature/state-db-dual-write.md)。 読むだけの口は正本だけを開く。
+ * 影は最初の書き込みで開く (影が落ちていても正本で動く。 開けない間は写せなかった書き込みとして記録する)。
+ */
+async function openDualWriteDb(path, { readOnly, database, limits, isolatedReader }) {
+  if (readOnly) return openRevisorDb(path, { readOnly, database: database.primary, limits, isolatedReader });
+  const primary = await openRevisorDb(path, { database: database.primary, limits });
+  const { createDualWritePort } = await import("./dual-write/dual-write-port.mjs");
+  return createDualWritePort(primary, () => openRevisorDb(path, { database: database.shadow, limits }));
 }
 
 /** 口が SQLite のものか。 SQLite の時代の一回きりの移行や、開くたびのスキーマの整えに使う。 */
 export function isSqliteDb(db) {
   return db.kind === "sqlite";
+}
+
+/**
+ * 写さずに当てる口。 二重書きの口なら正本の口、それ以外はそのまま。 SQLite の一回きりの移行と
+ * 形の整え (表・列・trigger の追加、旧 JSON の取り込み) は正本の SQLite だけに当て、影へは写さない
+ * (影の Postgres は台帳の migration が、影の SQLite は正本だった頃の移行が形を持つ)。
+ */
+export function unmirrored(db) {
+  return db.unmirrored ?? db;
 }
 
 // 以下の小さな読み書きは、 口 (db) にもトランザクションの口 (tx) にも使える。
@@ -156,6 +182,8 @@ export const COUNTER_SEQUENCES = Object.freeze({
  * Postgres では sequence から取る (トランザクションが rollback されても番号は戻らない)。
  */
 export async function takeCounter(tx, key) {
+  // 二重書きの口は正本で取り、影へ「次に渡す番号」を写す (dual-write-port.mjs)。
+  if (typeof tx.takeCounter === "function") return tx.takeCounter(key);
   if (tx.kind === "postgres") {
     const sequence = COUNTER_SEQUENCES[key];
     if (!sequence) throw new TypeError(`No Postgres sequence for the counter '${key}'.`);
@@ -165,4 +193,20 @@ export async function takeCounter(tx, key) {
   const current = Number.parseInt(await getMeta(tx, key) ?? "1", 10);
   await setMeta(tx, key, current + 1);
   return current;
+}
+
+/**
+ * 採番カウンタの「次に渡す番号」を置く。 二重書きで、正本が取った番号を影へ写すときに使う。
+ * SQLite は meta、Postgres は `setval(<sequence>, next, false)` (次の nextval が next を返す。
+ * setval はトランザクションを rollback しても戻らない)。
+ */
+export async function setCounterNext(tx, key, next) {
+  if (!Number.isSafeInteger(next) || next < 1) throw new TypeError(`Invalid next value for the counter '${key}'.`);
+  if (tx.kind === "postgres") {
+    const sequence = COUNTER_SEQUENCES[key];
+    if (!sequence) throw new TypeError(`No Postgres sequence for the counter '${key}'.`);
+    await tx.query(`SELECT setval('${sequence}', ?, false)`, [next]);
+    return;
+  }
+  await setMeta(tx, key, next);
 }

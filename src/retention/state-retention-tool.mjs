@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { queryOne } from "../db-port.mjs";
-import { resolveDbTarget } from "../db-target.mjs";
+import { primaryKind, resolveDbTarget } from "../db-target.mjs";
 import { isLockHeld } from "../file-lock.mjs";
 import { LEGACY_BLOB_TABLES } from "../pull-request-blobs.mjs";
 import { isSqliteDb, openRevisorDb } from "../revisor-db.mjs";
@@ -128,7 +128,7 @@ async function sqliteFileReport(db, path) {
 }
 
 async function report(options, database, nowMs) {
-  const sqlite = database.kind === "sqlite";
+  const sqlite = primaryKind(database) === "sqlite";
   if (sqlite && !existsSync(options.db)) throw new RetentionToolError("The database file does not exist.");
   const db = await openRevisorDb(options.db, { database, readOnly: true });
   try {
@@ -149,7 +149,8 @@ async function report(options, database, nowMs) {
 
 async function apply(options, database, nowMs) {
   assertNoWorker(options.db);
-  if (database.kind === "sqlite" && !existsSync(options.db)) throw new RetentionToolError("The database file does not exist.");
+  if (primaryKind(database) === "sqlite" && !existsSync(options.db)) throw new RetentionToolError("The database file does not exist.");
+  // 二重書きの間は、消すのも両方に当てる (spec/feature/state-db-dual-write.md)。
   await prepareStateForRetention({ path: options.db, database });
   const db = await openRevisorDb(options.db, { database });
   try {
@@ -169,6 +170,9 @@ async function apply(options, database, nowMs) {
 }
 
 async function vacuum(options, database) {
+  if (database.kind === "dual") {
+    throw new RetentionToolError("vacuum is refused while dual write is configured; unset REVISOR_DB_DUAL_WRITE for this stopped-service run.");
+  }
   if (database.kind !== "sqlite") {
     throw new RetentionToolError("vacuum is for the SQLite file only; Postgres is compacted by its own nightly procedure.");
   }

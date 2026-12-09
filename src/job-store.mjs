@@ -6,7 +6,7 @@ import { DbBoundaryError } from "./db-access-boundary.mjs";
 import { workerLogPath } from "./worker-spawn.mjs";
 import { normalizeReviewLane, REVIEW_LANES } from "./review-lane.mjs";
 import { describeLocation, resolveStatePath } from "./state-store.mjs";
-import { resolveDbTarget } from "./db-target.mjs";
+import { primaryKind, resolveDbTarget } from "./db-target.mjs";
 import {
   backfillJobColumns,
   ensureJobColumns,
@@ -34,6 +34,7 @@ import {
   resolveStateAnchorPath,
   setMeta,
   takeCounter,
+  unmirrored,
 } from "./revisor-db.mjs";
 
 // 審査キューの正本。 PR 記録と同じ database に置く — 投入する CLI と実行するワーカーが
@@ -157,7 +158,7 @@ export class JobStore {
 
   async #database() {
     if (this.#db) {
-      if (this.#sqlite) await this.#repairUnindexed(this.#db);
+      if (this.#sqlite) await this.#repairUnindexed(unmirrored(this.#db));
       return this.#db;
     }
     // 同じプロセスの中で同時に初めて呼ばれても、 開くのは 1 回にする。
@@ -180,11 +181,13 @@ export class JobStore {
       const displaced = this.#sqlite ? displaceLegacyJson(this.path) : null;
       db = await openRevisorDb(this.path, { database: this.database });
       if (this.#sqlite) {
-        await ensureJobColumns(db);
-        await ensurePreviousReviewTable(db);
-        await this.#importLegacy(db, displaced);
-        if (await needsJobCompaction(db)) await compactJobs(db);
-        await this.#repairUnindexed(db);
+        // 二重書きでは正本の SQLite だけに当て、影へは写さない (`unmirrored`)。
+        const local = unmirrored(db);
+        await ensureJobColumns(local);
+        await ensurePreviousReviewTable(local);
+        await this.#importLegacy(local, displaced);
+        if (await needsJobCompaction(local)) await compactJobs(local);
+        await this.#repairUnindexed(local);
       }
       return db;
     } catch (error) {
@@ -198,7 +201,7 @@ export class JobStore {
   }
 
   get #sqlite() {
-    return this.database.kind === "sqlite";
+    return primaryKind(this.database) === "sqlite";
   }
 
   /**

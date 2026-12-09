@@ -58,9 +58,9 @@ export function defineRevisorDbContract(kind) {
 
   test(`[${kind}] the port reports its kind, commits and rolls back`, async (t) => {
     const db = await openPort(t);
-    assert.equal(db.kind, kind);
+    assert.equal(db.kind, backend.portKind);
     const result = await db.transaction(async (tx) => {
-      assert.equal(tx.kind, kind);
+      assert.equal(tx.kind, backend.portKind);
       const { changes } = await tx.exec("INSERT INTO meta (key, value) VALUES (?, ?)", ["contract-a", "1"]);
       assert.equal(changes, 1);
       return (await tx.query("SELECT value FROM meta WHERE key = ?", ["contract-a"]))[0].value;
