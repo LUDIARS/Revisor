@@ -53,7 +53,7 @@ async function verifyRegisteredMain(manifest, root, env, registry) {
   if (!project || project === "." || project === "..") throw collectionError("structor.repository-unregistered");
   let statePath, repository;
   try {
-    const { resolveDbPath } = await import("../revisor-db.mjs");
+    const { resolveStateAnchorPath } = await import("../revisor-db.mjs");
     // Concordia が止まっている・答えが読めないときは registry-unavailable で止める (登録済みと見なさない)。
     const registeredOrigin = await readConcordiaProjectOrigin({
       baseUrl: concordiaBaseUrl(env), code: manifest.project,
@@ -63,7 +63,7 @@ async function verifyRegisteredMain(manifest, root, env, registry) {
     }
     // 状態 DB の置き場は merge 用の複製の位置を決めるためだけに使う。 登録の照会は
     // DB を開かず Revisor サーバの API で行う (spec/feature/db-access-boundary.md)。
-    statePath = resolve(resolveDbPath(env));
+    statePath = resolve(resolveStateAnchorPath(env));
     outsideReviewedRepository(root, statePath);
     repository = await (registry ?? await defaultRegistry(env)).getRepository(`LUDIARS/${project}`);
   } catch (error) {

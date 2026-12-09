@@ -203,7 +203,7 @@ const BODY = `
   {"name":"unit","command":"npm","args":["test"],"cwd":".","kinds":["code","test","config"]},
   {"name":"check","command":"npm","args":["run","check"],"cwd":".","always":true}
 ]</textarea>
-        <span class="note">kinds はそのテストが担当する変更種別 (code / docs / test / config / infra / asset / generated)。未指定なら実行コードを含む変更のみを担当します。always: true は常に実行。製品を起動して確かめる種類のテストには runtime: true を付けると「動作テスト」として扱われ、通過が動作確認の必要性を下げます (例 <code>{"name":"smoke","command":"npm","args":["run","smoke"],"kinds":["code","infra"],"runtime":true}</code>)。既定値はこのリポジトリに実在する npm script だけを使うので、そのまま登録しても審査は通ります。</span>
+        <span class="note">kinds はそのテストが担当する変更種別 (code / docs / test / config / infra / asset / generated)。未指定なら実行コードを含む変更のみを担当します。always: true は常に実行。製品を起動して確かめる種類のテストには runtime: true を付けると「動作テスト」として扱われ、通過が動作確認の必要性を下げます (例 <code>{"name":"smoke","command":"npm","args":["run","smoke"],"kinds":["code","infra"],"runtime":true}</code>)。テスト用の DB (pg-test・garnet-test) が要るテストには database: true を付けると、そのテストにだけテスト用の接続 URL (TEST_DATABASE_URL・TEST_KVS_URL) が渡ります。既定値はこのリポジトリに実在する npm script だけを使うので、そのまま登録しても審査は通ります。</span>
       </div>
       <button type="submit">登録</button>
       <p id="repository-message" role="status"></p>

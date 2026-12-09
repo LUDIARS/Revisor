@@ -1,0 +1,70 @@
+# Template: DB tests on GitHub Actions with @ludiars/test-db.
+# Copy to .github/workflows/db-tests.yml and change the marked lines (# CHANGE).
+#
+# - Postgres runs as a `services:` container. Its superuser password only lets the
+#   prepare step in; the step then sets a random superuser password nobody keeps.
+# - Garnet needs arguments (ACL auth, an ACL file), which `services:` cannot pass, so it
+#   is started with `docker run` after the prepare step wrote its ACL file (hash only).
+# - Every credential the tests use is made inside the job (ci-prepare.js) and masked.
+#   No secret is stored in the repository or in GitHub settings.
+# - Both containers publish on 127.0.0.1 only. Images are pinned by digest.
+name: db-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  db-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          # Bootstrap only: valid for this job's container, replaced by ci-prepare.js.
+          POSTGRES_PASSWORD: bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C --encoding=UTF8 --auth=scram-sha-256
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      GARNET_IMAGE: ghcr.io/microsoft/garnet:2.2.14@sha256:9ea4c7f379e0366e5647c94ddbe17710d3aba434a92d974658dd90e4a3efc4ed
+      KVS_PORT: '6379'
+      GARNET_ACL_FILE: ${{ runner.temp }}/garnet/users.acl
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Make throwaway test credentials
+        env:
+          PG_ADMIN_URL: postgres://postgres:bootstrap-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
+        # CHANGE: the path where the vendored package sits (lib/test-db after vendor.mjs).
+        run: node lib/test-db/src/ci-prepare.js
+      - name: Start Garnet (memory only, ACL from the hash file)
+        run: |
+          docker run -d --name garnet-test \
+            -p 127.0.0.1:${KVS_PORT}:6379 \
+            -v "$(dirname "$GARNET_ACL_FILE"):/acl:ro" \
+            "$GARNET_IMAGE" \
+            --bind 0.0.0.0 --port 6379 --auth Acl --acl-file /acl/users.acl --memory 256m
+          for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/${KVS_PORT}) 2>/dev/null && exit 0; sleep 1; done
+          docker logs garnet-test; exit 1
+      # CHANGE: the test command of the repository (vitest or node --test).
+      - run: npm test
+      - name: Stop Garnet
+        if: always()
+        run: docker rm -f garnet-test || true

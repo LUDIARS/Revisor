@@ -5,7 +5,8 @@ import { RevisorError } from "./errors.mjs";
 import { DbBoundaryError } from "./db-access-boundary.mjs";
 import { workerLogPath } from "./worker-spawn.mjs";
 import { normalizeReviewLane, REVIEW_LANES } from "./review-lane.mjs";
-import { resolveStatePath } from "./state-store.mjs";
+import { describeLocation, resolveStatePath } from "./state-store.mjs";
+import { resolveDbTarget } from "./db-target.mjs";
 import {
   backfillJobColumns,
   ensureJobColumns,
@@ -29,7 +30,7 @@ import {
   displaceLegacyJson,
   getMeta,
   openRevisorDb,
-  resolveDbPath,
+  resolveStateAnchorPath,
   setMeta,
   takeCounter,
 } from "./revisor-db.mjs";
@@ -51,7 +52,7 @@ const NEXT_FAST_LANE_KEY = "nextFastLaneSequence";
  * 状態ファイルの名前もここから派生する。
  */
 export function resolveJobsPath(env = process.env) {
-  return resolveDbPath(env);
+  return resolveStateAnchorPath(env);
 }
 
 function resolveLegacyJobsPath(env = process.env) {
@@ -125,12 +126,16 @@ export class JobStore {
 
   constructor({
     path = resolveJobsPath(),
+    database = resolveDbTarget(),
     legacyPath,
     now = () => new Date().toISOString(),
     createId = randomUUID,
     maxJobs = 200,
   } = {}) {
+    // `path` は SQLite の DB のファイルで、ワーカーの presence / log の名前の基準でもある
+    // (Postgres でも残る)。 `database` はどの実装で開くか。
     this.path = path;
+    this.database = database;
     this.legacyPath = legacyPath ?? resolveLegacyJobsPath();
     this.now = now;
     this.createId = createId;
@@ -148,7 +153,7 @@ export class JobStore {
 
   async #database() {
     if (this.#db) {
-      await this.#repairUnindexed(this.#db);
+      if (this.#sqlite) await this.#repairUnindexed(this.#db);
       return this.#db;
     }
     // 同じプロセスの中で同時に初めて呼ばれても、 開くのは 1 回にする。
@@ -166,13 +171,17 @@ export class JobStore {
   async #open() {
     let db = null;
     try {
-      const displaced = displaceLegacyJson(this.path);
-      db = await openRevisorDb(this.path);
-      await ensureJobColumns(db);
-      await ensurePreviousReviewTable(db);
-      await this.#importLegacy(db, displaced);
-      if (await needsJobCompaction(db)) await compactJobs(db);
-      await this.#repairUnindexed(db);
+      // 列と表の整え、旧 JSON の取り込み、一回きりの掃除、列の埋め直しは SQLite の時代の
+      // 移行で、SQLite だけで行う。 Postgres は台帳の基準のスキーマから始まる。
+      const displaced = this.#sqlite ? displaceLegacyJson(this.path) : null;
+      db = await openRevisorDb(this.path, { database: this.database });
+      if (this.#sqlite) {
+        await ensureJobColumns(db);
+        await ensurePreviousReviewTable(db);
+        await this.#importLegacy(db, displaced);
+        if (await needsJobCompaction(db)) await compactJobs(db);
+        await this.#repairUnindexed(db);
+      }
       return db;
     } catch (error) {
       await db?.close().catch(() => {
@@ -180,8 +189,12 @@ export class JobStore {
       });
       // 境界で断られたのは「読めない」のではない。 理由をそのまま返す。
       if (error instanceof DbBoundaryError) throw error;
-      throw new RevisorError(`Revisor job queue is unreadable: ${this.path}`, { cause: error });
+      throw new RevisorError(`Revisor job queue is unreadable: ${describeLocation(this)}`, { cause: error });
     }
+  }
+
+  get #sqlite() {
+    return this.database.kind === "sqlite";
   }
 
   /**

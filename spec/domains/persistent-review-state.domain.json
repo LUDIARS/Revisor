@@ -1,6 +1,6 @@
 {
   "name": "persistent-review-state",
-  "description": "Revisor のローカル PR 記録と審査キューを共有 SQLite database に永続化する境界。database の初期化、WAL / busy timeout、初回作成時のファイル保護、legacy JSON の一度だけの取り込み、PR・repository・job record の保存とプロセス間トランザクションを担う。審査判定・worker 実行・HTTP 応答は持たない。",
+  "description": "Revisor のローカル PR 記録と審査キューを共有の状態 DB (SQLite と、移行先の Postgres) に永続化する境界。database の初期化、WAL / busy timeout、初回作成時のファイル保護、legacy JSON の一度だけの取り込み、Postgres の migration の台帳とスキーマの指紋、DB のエラーの口 (値を落とす)、接続 URL の受け渡し、PR・repository・job record の保存とプロセス間トランザクションを担う。審査判定・worker 実行・HTTP 応答は持たない。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
@@ -20,7 +20,7 @@
       "pathPattern": "src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
     },
     {
-      "namePattern": "openRevisorDb|openSqliteRevisorDb|createDbPort|resolveDbPath|displaceLegacyJson|archiveLegacyJson|resolveStatePath|resolveJobsPath"
+      "namePattern": "openRevisorDb|openSqliteRevisorDb|createDbPort|resolveStateAnchorPath|displaceLegacyJson|archiveLegacyJson|resolveStatePath|resolveJobsPath"
     },
     {
       "pathPattern": "(^|/)test/(?:fixtures/state-store-writer|helpers/raw-revisor-database)\\.mjs$"
@@ -33,6 +33,27 @@
     },
     {
       "namePattern": "declareProcessDbRole|assertDbAccessAllowed|dbRoleForCommand|workerSpawnEnvironment|withoutDbRole|findRepositoryByRoot"
+    },
+    {
+      "pathPattern": "(^|/)src/(?:db-error|db-target|db-credentials).mjs$"
+    },
+    {
+      "pathPattern": "(^|/)src/postgres/[^/]+.(?:mjs|sql)$"
+    },
+    {
+      "pathPattern": "(^|/)src/postgres/migrations/[^/]+.sql$"
+    },
+    {
+      "pathPattern": "(^|/)test/(?:db-error|db-target|db-credentials|sql-placeholders|postgres-migrations|revisor-db-contract-sqlite).test.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)test/db/[^/]+.test.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)test/(?:shared/revisor-db-contract|helpers/revisor-db-backend).mjs$"
+    },
+    {
+      "namePattern": "openPostgresRevisorDb|migrateRevisorSchema|verifyRevisorSchema|schemaFingerprint|redactDbError|resolveDbTarget|adoptDbCredentials|withoutDbAccess|testDatabaseEnvironment"
     }
   ],
   "cardTemplate": "Summarise the \"persistent-review-state\" domain: shared SQLite PR/job records, database creation and migration, WAL/busy-timeout concurrency, and the boundary between persistence and review execution.",
@@ -42,7 +63,10 @@
     "legacy-state-migration",
     "process-transaction-serialization",
     "terminal-job-state",
-    "db-access-role-boundary"
+    "db-access-role-boundary",
+    "postgres-migration-ledger",
+    "db-error-redaction",
+    "db-credential-handoff"
   ],
   "specRefs": [
     "spec/feature/pr-list-cache.md#spec-pr-list-revision-一覧に関係する書き込みだけで無効化する",
@@ -51,7 +75,9 @@
     "daemonless-cli — legacy JSON state/jobs は初回 open 時に一度だけ取り込む",
     "daemonless-cli — WAL の database は読み手が書き手を壊さない",
     "crash-recovery — SPEC-MANUAL-STALLED-REVIEW-RECOVERY",
-    "db-access-boundary — SPEC-DB-ACCESS-BOUNDARY: 状態 DB を開くのはサーバとサーバが起動したワーカーだけ"
+    "db-access-boundary — SPEC-DB-ACCESS-BOUNDARY: 状態 DB を開くのはサーバとサーバが起動したワーカーだけ",
+    "postgres-state-db — SPEC-POSTGRES-STATE-DB: Postgres の実装・台帳・指紋・エラーの口",
+    "db-access-boundary — 接続 URL はサーバとワーカーだけが持ち、DB が要る登録テストにだけテスト用の URL を渡す"
   ],
   "rationale": "PR record と job record は同じ SQLite transaction 境界を共有する永続状態であり、HTTP / CLI / worker のどれが呼び出したかで整合性規則を変えてはならない。database 初期化と legacy migration をこの境界へ閉じ込めることで、review execution や local PR lifecycle がファイル形式・WAL・OS 権限の詳細を持たないようにする。"
 }

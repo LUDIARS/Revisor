@@ -5,6 +5,7 @@ import { resolveConfigPath } from "./config.mjs";
 import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { RevisorError } from "./errors.mjs";
 import { DbBoundaryError } from "./db-access-boundary.mjs";
+import { resolveDbTarget } from "./db-target.mjs";
 import { ensurePrListRevision, readPrListRevision } from "./pr-list-revision.mjs";
 import { queryOne } from "./db-port.mjs";
 import { findRepositoryByRoot } from "./repository-path.mjs";
@@ -14,7 +15,7 @@ import {
   getMeta,
   openRevisorDb,
   parseRepositoryRecord,
-  resolveDbPath,
+  resolveStateAnchorPath,
   setMeta,
   takeCounter,
 } from "./revisor-db.mjs";
@@ -41,6 +42,11 @@ const MAX_PULL_REQUEST_EVENTS = 50;
 const LEGACY_STATE_FILE = "revisor.state.json";
 const STATE_IMPORTED_KEY = "state_imported";
 const NEXT_PR_NUMBER_KEY = "nextPullRequestNumber";
+
+/** エラーの文に出す置き場。 Postgres の接続 URL は出さない。 */
+export function describeLocation(store) {
+  return store.database?.kind === "postgres" ? "the Revisor Postgres database" : store.path;
+}
 
 function testWorkflowStatus(checkStatus) {
   return checkStatus === "test_ok" ? "Open / Test OK" : "Open / In Review";
@@ -135,14 +141,16 @@ async function attachHeavy(loaded, db, id) {
 
 function saveRepositoryRow(tx, record) {
   return tx.exec(
-    "INSERT OR REPLACE INTO repositories (id, record) VALUES (?, ?)",
+    "INSERT INTO repositories (id, record) VALUES (?, ?)"
+    + " ON CONFLICT(id) DO UPDATE SET record = excluded.record",
     [record.id, JSON.stringify(record)],
   );
 }
 
 function savePullRequestRow(tx, id, record) {
   return tx.exec(
-    "INSERT OR REPLACE INTO pull_requests (id, record) VALUES (?, ?)",
+    "INSERT INTO pull_requests (id, record) VALUES (?, ?)"
+    + " ON CONFLICT(id) DO UPDATE SET record = excluded.record",
     [id, JSON.stringify(record)],
   );
 }
@@ -161,13 +169,17 @@ export class LocalPrStore {
   }
 
   constructor({
-    path = resolveDbPath(),
+    path = resolveStateAnchorPath(),
+    database = resolveDbTarget(),
     legacyPath,
     now = () => new Date().toISOString(),
     createId = randomUUID,
     onEvent = () => {},
   } = {}) {
+    // `path` は SQLite の DB のファイルで、置き場の基準でもある (Postgres でも残る。
+    // revisor-db.mjs の resolveStateAnchorPath)。 `database` はどの実装で開くか。
     this.path = path;
+    this.database = database;
     this.legacyPath = legacyPath
       ?? process.env[STATE_PATH_ENV]
       ?? join(dirname(path), LEGACY_STATE_FILE);
@@ -193,14 +205,20 @@ export class LocalPrStore {
   async #open() {
     let db = null;
     try {
+      // SQLite の時代の一回きりの移行 (旧 JSON の取り込み、解析結果とレポートの別表への分離) と
+      // 一覧の版の trigger は SQLite だけで行う。 Postgres は台帳の基準のスキーマから始まり、
+      // 既存のデータは写しの道具 (R-7) が移す。
+      const sqlite = this.database.kind === "sqlite";
       // 同じパスに旧 JSON が居る場合は database を作る前に読む必要がある
       // (JSON の上に SQLite は開けない)。 妥当な JSON だけが退避される。
-      const displaced = displaceLegacyJson(this.path);
-      db = await openRevisorDb(this.path);
-      await ensurePrListRevision(db);
-      await this.#importLegacy(db, displaced);
-      await this.#splitAnatomia(db);
-      await this.#splitReviewReports(db);
+      const displaced = sqlite ? displaceLegacyJson(this.path) : null;
+      db = await openRevisorDb(this.path, { database: this.database });
+      if (sqlite) {
+        await ensurePrListRevision(db);
+        await this.#importLegacy(db, displaced);
+        await this.#splitAnatomia(db);
+        await this.#splitReviewReports(db);
+      }
       return db;
     } catch (error) {
       await db?.close().catch(() => {
@@ -208,7 +226,7 @@ export class LocalPrStore {
       });
       // 境界で断られたのは「読めない」のではない。 理由をそのまま返す。
       if (error instanceof DbBoundaryError) throw error;
-      throw new RevisorError(`Revisor state is unreadable: ${this.path}`, { cause: error });
+      throw new RevisorError(`Revisor state is unreadable: ${describeLocation(this)}`, { cause: error });
     }
   }
 

@@ -12,6 +12,8 @@ import { experienceEvidenceFor } from "./augur-evidence.mjs";
 import { runSetupTestCases, setupTestCases } from "./setup-test-cases.mjs";
 import { runWithSubmoduleRetry } from "./submodule-retry.mjs";
 import { registeredTestEnvironment } from "./test-environment.mjs";
+import { testDatabaseEnvironment } from "./db-credentials.mjs";
+import { augurBusPlanner } from "./augur-test-buses.mjs";
 import augurContract_c75f65cc from '../contracts/augur-block-timeout-outcome.contract.mjs'; /* augur-inject:contract-predicate:08cc204a */
 
 function testCwd(worktreePath, configuredCwd) {
@@ -48,6 +50,9 @@ export async function runRegisteredTests({
   worktreePath,
   testCases,
   env = process.env,
+  // テスト用の DB・KVS の URL。 `database: true` の登録テストにだけ渡す。 既定は env か、
+  // プロセスの入口で預かった値 (src/db-credentials.mjs)。
+  databaseEnv = testDatabaseEnvironment(env),
   execute = runProcess,
   platform = process.platform,
   wait,
@@ -58,8 +63,10 @@ export async function runRegisteredTests({
   if (!Array.isArray(testCases) || testCases.length === 0) {
     throw new Error("リポジトリに登録テストがありません");
   }
-  // 本番向けの NODE_ENV / npm の dev 省略を外す (test-environment.mjs)。
+  // 本番向けの NODE_ENV / npm の dev 省略と、DB の役割の印・接続 URL を外す (test-environment.mjs)。
   const testEnv = registeredTestEnvironment(env);
+  // DB が要る印の付いた登録テストにだけ、テスト用の URL を付け直す。 本番の URL は渡さない。
+  const databaseTestEnv = { ...testEnv, ...databaseEnv };
   const results = [];
   for (const test of testCases) {
     await onCheckStarted({ name: test.name });
@@ -67,7 +74,7 @@ export async function runRegisteredTests({
     const invocation = configuredProcess(
       test,
       testCwd(worktreePath, test.cwd),
-      testEnv,
+      test.database === true ? databaseTestEnv : testEnv,
       platform,
     );
     const result = await runWithSubmoduleRetry(invocation, { execute, wait, platform });
@@ -161,7 +168,13 @@ export function augurOutcome(domain, result, durationMs, timeoutMs) {
 // @ts-expect-error augur-inject
 augurOutcome = contract(augurOutcome, { ...augurContract_c75f65cc, contractId: 'C-33', mode: 'observe', sample: 1, where: 'src/ci.mjs:118', rule: 'contract-wrap', id: 'c75f65cc' }); /* augur-inject:contract-wrap:c75f65cc */
 
-async function runAugurDomainBundles({ worktreePath, targetDomains, augurFolder, augurBlockTimeoutMs, env, execute, now, headSha }) {
+function augurBlockName(domain, unit) {
+  return unit.bus === null ? domain : `${domain} / ${unit.bus}`;
+}
+
+async function runAugurDomainBundles({
+  worktreePath, targetDomains, augurFolder, augurBlockTimeoutMs, env, databaseEnv, execute, now, headSha,
+}) {
   const cliPath = join(augurFolder, "bin", "augur.mjs");
   const domains = targetDomainNames(targetDomains);
   if (domains.length === 0) {
@@ -177,16 +190,24 @@ async function runAugurDomainBundles({ worktreePath, targetDomains, augurFolder,
       durationMs: 0, runId: null, exitCode: null, reason: `${domain} の動作ブロックを実行できませんでした`,
     }));
   }
-  const outcomes = await Promise.all(domains.map(async (domain) => {
+  // DB が要るテスト (台帳の tags の `bus:<名前>`) は、テスト用の URL を挙げた bus で別に走らせ、
+  // その単位にだけ URL を渡す (augur-test-buses.mjs)。
+  const planFor = augurBusPlanner(worktreePath);
+  const units = domains.flatMap((domain) => planFor(domain).map((unit) => ({ domain, ...unit })));
+  const outcomes = await Promise.all(units.map(async (unit) => {
     const startedAt = now();
     const result = await execute({
       command: process.execPath,
-      args: [cliPath, "tests", "run", "--repo", worktreePath, "--bundle", `domain:${domain}`, "--for-revisor", "--json"],
+      args: [
+        cliPath, "tests", "run", "--repo", worktreePath, "--bundle", unit.bundle,
+        ...(unit.bus === null ? [] : ["--bus", unit.bus]),
+        "--for-revisor", "--json",
+      ],
       cwd: worktreePath,
-      env,
+      env: unit.database ? { ...env, ...databaseEnv } : env,
       timeoutMs: augurBlockTimeoutMs,
     });
-    return augurOutcome(domain, result, Math.max(0, now() - startedAt), augurBlockTimeoutMs);
+    return augurOutcome(augurBlockName(unit.domain, unit), result, Math.max(0, now() - startedAt), augurBlockTimeoutMs);
   }));
   const experience = typeof headSha === "string"
     ? experienceEvidenceFor({ worktreePath, headSha, runIds: outcomes.map((item) => item.runId) })
@@ -224,7 +245,9 @@ export async function runPlannedTests({
   if (!Array.isArray(testCases) || testCases.length === 0) {
     throw new Error("リポジトリに登録テストがありません");
   }
-  // 準備段・登録テスト・動作ブロックのどれにも本番向けの設定を渡さない (test-environment.mjs)。
+  // テスト用の DB・KVS の URL は、外す前に取り分けておき、DB が要るテストにだけ渡す。
+  const databaseEnv = testDatabaseEnvironment(env);
+  // 準備段・登録テスト・動作ブロックのどれにも本番向けの設定と接続 URL を渡さない (test-environment.mjs)。
   env = registeredTestEnvironment(env);
   const ledgerPresent = existsSync(join(worktreePath, ".augur", "tests.jsonl"));
   // This is an explicit non-code plan, not recovery from a missing code domain.
@@ -237,20 +260,22 @@ export async function runPlannedTests({
     const setup = await runSetupTestCases({
       testCases: setupTestCases(testCases),
       runCase: (testCase) => runRegisteredTests({
-        worktreePath, testCases: [testCase], env, execute, now, onCheckStarted, onCheckResult,
+        worktreePath, testCases: [testCase], env, databaseEnv, execute, now, onCheckStarted, onCheckResult,
       }),
     });
     if (!setup.ok) return setup.results;
     // 動作ブロックは 1 ドメインずつ並行に走り、返るまで個別の結果を持たない。
     // 返ってから 1 件ずつ返し、検査の粒度を報告に残す。
     const bundles = await runAugurDomainBundles({
-      worktreePath, targetDomains, augurFolder, augurBlockTimeoutMs, env, execute, now, headSha,
+      worktreePath, targetDomains, augurFolder, augurBlockTimeoutMs, env, databaseEnv, execute, now, headSha,
     });
     return [...await reportOutcomes(bundles, onCheckResult), ...setup.results];
   }
   const selected = selectedTestCases(plan, testCases);
   const executed = selected.length > 0
-    ? await runRegisteredTests({ worktreePath, testCases: selected, env, execute, now, onCheckStarted, onCheckResult })
+    ? await runRegisteredTests({
+      worktreePath, testCases: selected, env, databaseEnv, execute, now, onCheckStarted, onCheckResult,
+    })
     : [];
   let results = [...executed, ...skippedTestOutcomes(plan)];
   if (ledgerPresent) {

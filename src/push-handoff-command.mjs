@@ -1,7 +1,7 @@
 // @implements spec/feature/approved-push-handoff.md — existing push CLI handoff adapter
 import { readFileSync } from "node:fs";
 import { option } from "./local-pr-commands.mjs";
-import { resolveDbPath } from "./revisor-db.mjs";
+import { resolveStateAnchorPath } from "./revisor-db.mjs";
 import { PublicationCoordinator } from "./publication-coordinator.mjs";
 import { ApiPushHandoffLedger } from "./push-handoff-api-ledger.mjs";
 import { publishPushHandoff } from "./push-handoff.mjs";
@@ -31,7 +31,7 @@ export async function runPushHandoffCommand(args, {
   const store = new ApiRepositoryRegistry({ api });
   const result = await publishPushHandoff(input, {
     sessionId, ledger, store, env,
-    coordinator: new PublicationCoordinator({ lockPath: `${resolveDbPath(env)}.publication` }),
+    coordinator: new PublicationCoordinator({ lockPath: `${resolveStateAnchorPath(env)}.publication` }),
     reconcile: args.includes("--reconcile"),
   });
   stdout.write(args.includes("--json") ? `${JSON.stringify(result, null, 2)}\n`

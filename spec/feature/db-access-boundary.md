@@ -46,6 +46,27 @@ API を呼べる。この境界が減らすのは「DB の資格情報と、DB �
   として CLI・hook から DB を開かない」ことで、資格情報そのものの保護は、Postgres の資格情報を
   サーバの環境にだけ渡すことが担う。
 
+## SPEC-DB-ACCESS-BOUNDARY-CREDENTIALS: 接続 URL の受け渡し
+
+DB の接続 URL (`REVISOR_DATABASE_URL`、のちの `REVISOR_KVS_URL`) と、テスト用の
+`TEST_DATABASE_URL` / `TEST_KVS_URL` は、CLI の入口で `process.env` から取り出して手元に預かる
+(`src/db-credentials.mjs` の `adoptDbCredentials`)。以後に起動する子プロセスは、明示して渡さない
+限りこれらを受け取らない。
+
+- サーバが起動するワーカーには、`workerSpawnEnvironment` が預かった URL (本番とテスト用) を
+  戻す。ワーカーは審査の中で登録テストを走らせるので、テスト用の URL も要る。
+- 審査の中の登録テストの子からは、`withoutDbAccess` (`withoutDbRole` と同じ所) が役割の印と
+  接続 URL の類 (`*_DATABASE_URL` / `*_KVS_URL` / `PGPASSWORD` / `PGPASSFILE`) をまとめて外す。
+  本番の接続 URL は、どの登録テストにも渡らない。
+- テスト用の URL は、DB が要ると宣言した登録テストの子にだけ渡す。
+  - `.revisor/tests.json` の登録テストは `"database": true` を付けたものだけが受け取る
+    (既定は `false`、真偽値以外は登録の誤り)。
+  - Augur の台帳を持つリポジトリでは、`bus:<名前>` の印を付けたテストを、その bus ごとに分けて
+    `augur test --bundle ids:… --bus <名前>` で走らせる。テスト用の URL を受け取るのは、
+    `.augur/tests.config.json` の bus の `env` に `TEST_DATABASE_URL` か `TEST_KVS_URL` を
+    挙げたものの単位だけ (`src/augur-test-buses.mjs`)。
+- Postgres の実装も `openRevisorDb` の入口 (`assertDbAccessAllowed`) を通ってから接続する。
+
 ## CLI・hook が使う API
 
 呼び出しの口は `src/revisor-api-client.mjs`。
@@ -95,5 +116,6 @@ pre-push hook は登録を照会できないと push を通さない (fail close
 - サーバが壊れて起動しないときに、Revisor を通さずに変更を入れる経路は無い (以前のバイパス
   マージは CLI が DB を直接開けることが前提だった)。復旧は Excubitor でサーバを戻すか、人が git で
   直接扱う。
-- `revisor.db` のパスは、DB を開くためではなく publication lock と merge 用の複製の置き場を
-  決めるために、CLI と Praesidium も引き続き使う。Postgres へ移ったあとの置き場は R-4 以降で決める。
+- `revisor.db` のパス (`resolveStateAnchorPath`) は、DB を開くためではなく publication lock と
+  merge 用の複製の置き場を決めるために、CLI と Praesidium も引き続き使う。Postgres へ移ったあとも
+  この置き場は変えない (`postgres-state-db.md` の「状態の錨」)。

@@ -69,7 +69,8 @@ export async function writeReviewReport(tx, id, reviewReport) {
     return;
   }
   await tx.exec(
-    "INSERT OR REPLACE INTO pull_request_review_reports (id, record) VALUES (?, ?)",
+    "INSERT INTO pull_request_review_reports (id, record) VALUES (?, ?)"
+    + " ON CONFLICT(id) DO UPDATE SET record = excluded.record",
     [id, JSON.stringify(reviewReport)],
   );
 }

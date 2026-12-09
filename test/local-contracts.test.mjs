@@ -84,6 +84,8 @@ test("normalizes argv test cases and local PR metadata", () => {
     kinds: null,
     runtime: false,
     always: false,
+    // テスト用の DB の印。 付けなければ、テスト用の接続 URL は渡らない。
+    database: false,
   });
   assert.deepEqual(validatePullRequestSubmission(pullRequestInput({
     draft: true,
@@ -297,4 +299,16 @@ test("rejects notify targets that are not discord:<name>, slack:<name>, or conco
     /discord:<name>, slack:<name>, or concordia/);
   assert.throws(() => validateRepositoryRegistration({ ...base, notify: { deployed: ["discord:team"] } }),
     /not a supported event/);
+});
+
+test("a test case may ask for the test database with a boolean", () => {
+  const register = (database) => validateRepositoryRegistration({
+    repository: "LUDIARS/Revisor",
+    root_path: ROOT_PATH,
+    test_cases: [{ name: "db", command: "npm", args: ["run", "test:db"], database }],
+  }).testCases[0].database;
+  assert.equal(register(true), true);
+  assert.equal(register(false), false);
+  assert.equal(register(undefined), false);
+  assert.throws(() => register("yes"), /database must be a boolean/);
 });

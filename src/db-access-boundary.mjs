@@ -1,11 +1,12 @@
 import { RevisorError } from "./errors.mjs";
+import { withoutDbCredentials, workerCredentialEnvironment } from "./db-credentials.mjs";
 
 // DB に触ってよいプロセスの境界 (spec/feature/db-access-boundary.md、持ち主の判断 D6 の R-a)。
 //
 // 状態 DB を開いてよいのは Revisor サーバと、サーバが起動したワーカーだけ。 CLI・pre-push
 // hook・Praesidium のような「AI セッションのシェルから起動される」プロセスは、サーバの
 // loopback の API を通して読み書きする。 Postgres へ移ったあと、DB の資格情報を受け取るのは
-// Excubitor が起動するサーバだけになり、ワーカーはその環境を引き継ぐ。
+// Excubitor が起動するサーバだけになり、ワーカーはその環境を引き継ぐ (src/db-credentials.mjs)。
 //
 // この印は認証ではない。 同じ OS ユーザーのプロセスは環境変数を偽れる。 ここで守るのは
 // 「コードの経路として、CLI や hook から DB を開かない」ことで、資格情報そのものの保護は
@@ -82,12 +83,28 @@ export function dbRoleForCommand(args, env = process.env) {
   return DB_ROLES.CLIENT;
 }
 
-/** サーバ・ワーカーがワーカーを起動するときの環境。 */
+/**
+ * サーバ・ワーカーがワーカーを起動するときの環境。 入口で process.env から外して預かった
+ * DB・KVS の接続 URL (本番とテスト用) を、ワーカーにだけ付け直す (src/db-credentials.mjs)。
+ */
 export function workerSpawnEnvironment(env = process.env) {
-  return { ...env, [DB_ROLE_ENV]: DB_ROLES.WORKER };
+  return {
+    ...withoutDbCredentials(env),
+    ...workerCredentialEnvironment(env),
+    [DB_ROLE_ENV]: DB_ROLES.WORKER,
+  };
 }
 
-/** 審査の中で走らせる登録テストなどへ、DB の役割の印を渡さない。 */
+/**
+ * 審査の中で走らせる登録テストなどへ渡す環境: DB の役割の印と、DB・KVS の接続 URL
+ * (本番もテスト用も) を外す。 テスト用の URL は、DB が要る印の付いた登録テストにだけ
+ * 呼ぶ側 (`ci.mjs`) が付け直す。
+ */
+export function withoutDbAccess(env) {
+  return withoutDbCredentials(withoutDbRole(env));
+}
+
+/** DB の役割の印を外した写し。 */
 export function withoutDbRole(env) {
   const out = {};
   for (const [key, value] of Object.entries(env ?? {})) {

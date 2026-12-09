@@ -11,8 +11,8 @@ import {
 //   transaction(run, { mode }) → run(tx) の結果。 tx は query / exec を持つ
 //   close()
 //
-// 中身 (driver) は差し替えられる。 いまは node:sqlite (`sqlite-revisor-db.mjs`)。
-// Postgres の driver も同じ形で差し込む。 driver の形:
+// 中身 (driver) は差し替えられる。 node:sqlite (`sqlite-revisor-db.mjs`) と
+// Postgres (`postgres/postgres-revisor-db.mjs`)。 口と tx は driver の `kind` を持つ。 driver の形:
 //
 //   kind                       "sqlite" など
 //   singleConnection           true なら、 この口が呼び出しを 1 本ずつに並べる
@@ -87,7 +87,9 @@ export function createDbPort(driver, { limits = {}, clock = Date.now, turns: sha
 
   async function runTransaction(run, mode) {
     const connection = await driver.begin(mode);
-    const transaction = createTransactionHandle(connection, { limits: transactionLimits, clock, mode });
+    const transaction = createTransactionHandle(connection, {
+      limits: transactionLimits, clock, mode, kind: driver.kind,
+    });
     let result;
     try {
       result = await transactionScope.run(owner(), () => run(transaction.handle));

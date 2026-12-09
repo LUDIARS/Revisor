@@ -319,9 +319,17 @@ are resolved by Revisor from local refs:
 ```powershell
 npm test
 npm run check
+$env:TEST_DATABASE_URL = "postgres://<user>:<password>@127.0.0.1:<port>/postgres"
+npm run test:db
 ```
 
-Revisor uses only Node.js standard-library modules.
+`npm run test:db` runs the Postgres side of the state-database contract. It fails rather
+than skips when `TEST_DATABASE_URL` is missing; point it only at a test server.
+
+The state database is SQLite (`node:sqlite`) by default. The Postgres
+implementation (`postgres` driver, loaded only when selected) is selected with
+`REVISOR_DB_BACKEND=postgres` and `REVISOR_DATABASE_URL`; do not set these in
+production until the switchover steps exist. See `spec/feature/postgres-state-db.md`.
 
 ## License
 

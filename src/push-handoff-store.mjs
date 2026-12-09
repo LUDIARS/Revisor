@@ -1,6 +1,7 @@
 // @implements spec/feature/approved-push-handoff.md — durable single-attempt ledger
 import { queryOne } from "./db-port.mjs";
-import { openRevisorDb } from "./revisor-db.mjs";
+import { resolveDbTarget } from "./db-target.mjs";
+import { isSqliteDb, openRevisorDb } from "./revisor-db.mjs";
 
 const TABLE_SCHEMA = `CREATE TABLE IF NOT EXISTS push_handoffs (
   id TEXT PRIMARY KEY, digest TEXT NOT NULL, document TEXT NOT NULL,
@@ -18,11 +19,14 @@ export class HandoffTransitionConflictError extends Error {
 export class PushHandoffStore {
   #db;
 
-  /** 開いて表を整える。 失敗したら開いた口を閉じてから投げる。 */
-  static async open(path) {
-    const db = await openRevisorDb(path);
+  /**
+   * 開いて表を整える (SQLite だけ。 Postgres の表は台帳の基準のスキーマにある)。
+   * 失敗したら開いた口を閉じてから投げる。
+   */
+  static async open(path, { database = resolveDbTarget() } = {}) {
+    const db = await openRevisorDb(path, { database });
     try {
-      await db.exec(TABLE_SCHEMA);
+      if (isSqliteDb(db)) await db.exec(TABLE_SCHEMA);
     } catch (error) {
       await db.close();
       throw error;
@@ -44,8 +48,9 @@ export class PushHandoffStore {
   }
 
   async create(handoff, sessionId, digest, now) {
-    const result = await this.#db.exec(`INSERT OR IGNORE INTO push_handoffs
-      (id,digest,document,session_id,status,detail,updated_at) VALUES(?,?,?,?,'awaiting_approval','{}',?)`,
+    const result = await this.#db.exec(`INSERT INTO push_handoffs
+      (id,digest,document,session_id,status,detail,updated_at) VALUES(?,?,?,?,'awaiting_approval','{}',?)
+      ON CONFLICT(id) DO NOTHING`,
     [handoff.id, digest, JSON.stringify(handoff), sessionId, now]);
     return result.changes === 1;
   }

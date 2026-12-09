@@ -14,6 +14,7 @@ import { DEFAULT_AUGUR_BLOCK_TIMEOUT_MS } from "./augur-block-timeout.mjs";
 import { assertDbAccessAllowed } from "./db-access-boundary.mjs";
 import { queryOne } from "./db-port.mjs";
 import { openSqliteRevisorDb } from "./sqlite-revisor-db.mjs";
+import { resolveDbTarget } from "./db-target.mjs";
 
 // PR 記録と審査キューの正本を 1 つの database に置く。
 // JSON ファイル + rename だった頃は、外部の読み手が state を開いているだけで
@@ -40,7 +41,15 @@ function isSqliteFile(path) {
   }
 }
 
-export function resolveDbPath(env = process.env) {
+/**
+ * 状態の置き場の基準のパス。 SQLite ではこれが DB のファイルそのもの。
+ *
+ * Postgres に移った後も、このパスは置き場の基準として残す (DB のファイルとは関係なくなる):
+ * publication lock (`<基準>.publication`)・merge 用の複製 (`<基準の dir>/merge-repositories`)・
+ * ワーカーの presence と log (`<基準>.worker.*`) の名前と置き場はここから作る。 名前を変えないのは、
+ * 切り替えの途中で新旧の版のプロセスが同じロックを共有するため。
+ */
+export function resolveStateAnchorPath(env = process.env) {
   return env[DB_PATH_ENV] ?? join(dirname(resolveConfigPath(env)), "revisor.db");
 }
 
@@ -94,13 +103,27 @@ export function archiveLegacyJson(path) {
 }
 
 /**
- * 状態 DB を開いて口 (`db-port.mjs`) を返す。 書ける口はスキーマを整えてから返す。
+ * 状態 DB を開いて口 (`db-port.mjs`) を返す。 書ける口はスキーマを整えてから返す
+ * (SQLite は開くたびにコードが整え、Postgres は台帳の migration を当てる)。
  * `readOnly` はスキーマを触らずに読むだけで開く。
+ *
+ * `database` はどの実装で開くか (`db-target.mjs`)。 既定は env から決める。 SQLite では
+ * `path` のファイルを開き、Postgres では `path` を使わない。 どちらもこの入口を通る。
  */
-export function openRevisorDb(path, { readOnly = false } = {}) {
+export async function openRevisorDb(path, { readOnly = false, database = resolveDbTarget() } = {}) {
   // CLI・hook と宣言したプロセスでは開かない (spec/feature/db-access-boundary.md)。
   assertDbAccessAllowed();
+  if (database.kind === "postgres") {
+    // driver (postgres.js) は Postgres を使うときだけ読み込む。
+    const { openPostgresRevisorDb } = await import("./postgres/postgres-revisor-db.mjs");
+    return openPostgresRevisorDb(database.connectionUrl(), { readOnly });
+  }
   return openSqliteRevisorDb(path, { readOnly });
+}
+
+/** 口が SQLite のものか。 SQLite の時代の一回きりの移行や、開くたびのスキーマの整えに使う。 */
+export function isSqliteDb(db) {
+  return db.kind === "sqlite";
 }
 
 // 以下の小さな読み書きは、 口 (db) にもトランザクションの口 (tx) にも使える。
@@ -117,11 +140,25 @@ export async function setMeta(db, key, value) {
   );
 }
 
+// Postgres では連番を sequence で持つ (設計 §2.2)。 SQLite の meta の採番の鍵と sequence の対応。
+// SQLite から写すとき (R-7) は、meta の値 (次に渡す番号) を `setval(<sequence>, <値>, false)` で移す。
+const COUNTER_SEQUENCES = Object.freeze({
+  nextPullRequestNumber: "revisor_pull_request_number_seq",
+  nextFastLaneSequence: "revisor_fast_lane_seq",
+});
+
 /**
  * 採番カウンタを 1 つ進め、進める前の値を返す。 未初期化は 1 から始まる。
  * 書き込みのトランザクションの中で呼ぶこと (読んでから書くまでに割り込まれないため)。
+ * Postgres では sequence から取る (トランザクションが rollback されても番号は戻らない)。
  */
 export async function takeCounter(tx, key) {
+  if (tx.kind === "postgres") {
+    const sequence = COUNTER_SEQUENCES[key];
+    if (!sequence) throw new TypeError(`No Postgres sequence for the counter '${key}'.`);
+    // 名前は上の固定の表から来る。 外からの入力は混ざらない。
+    return (await queryOne(tx, `SELECT nextval('${sequence}') AS value`)).value;
+  }
   const current = Number.parseInt(await getMeta(tx, key) ?? "1", 10);
   await setMeta(tx, key, current + 1);
   return current;

@@ -4,8 +4,8 @@
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    { "pathPattern": "(^|/)src/(?:ci|review-work|test-environment)\\.mjs$" },
-    { "pathPattern": "(^|/)test/(?:ci|review-work|test-environment)\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:ci|review-work|test-environment|augur-test-buses)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:ci|ci-database-env|review-work|test-environment)\\.test\\.mjs$" },
     {
       "pathPattern": "(^|/)(?:src/auxiliary-model-selection|test/auxiliary-model-capacity\\.test)\\.mjs$"
     },

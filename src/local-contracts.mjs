@@ -183,7 +183,18 @@ function testCase(value, index) {
     cwd,
     timeoutMs,
     ...testCaseCoverage(value, index),
+    database: testCaseNeedsDatabase(value, index),
   };
+}
+
+// テスト用の DB (pg-test・garnet-test) が要る登録テストの印。 印の付いたテストの子にだけ、
+// ワーカーが `TEST_DATABASE_URL`・`TEST_KVS_URL` を渡す (spec/feature/db-access-boundary.md)。
+// 印の無いテストには渡さない。 本番の接続 URL はどちらにも渡さない。
+function testCaseNeedsDatabase(value, index) {
+  if (value.database !== undefined && typeof value.database !== "boolean") {
+    throw new Error(`test_cases[${index}].database must be a boolean.`);
+  }
+  return value.database === true;
 }
 
 // Coverage metadata lets the review plan run a documentation edit without paying

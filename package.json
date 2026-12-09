@@ -22,12 +22,17 @@
     "test": "node --test --test-reporter=spec test/*.test.mjs",
     "check": "node scripts/check-syntax.mjs",
     "install:git": "node scripts/install-managed-git.mjs",
-    "start": "node src/cli.mjs serve"
+    "start": "node src/cli.mjs serve",
+    "test:db": "node --test --test-reporter=spec test/db/*.test.mjs"
   },
   "engines": {
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "@ludiars/one-shot": "file:lib/lapilli/packages/one-shot"
+    "@ludiars/one-shot": "file:lib/lapilli/packages/one-shot",
+    "postgres": "3.4.9"
+  },
+  "devDependencies": {
+    "@ludiars/test-db": "file:lib/test-db"
   }
 }

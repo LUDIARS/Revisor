@@ -381,7 +381,7 @@ export async function startRevisor({
   // push handoff の台帳は使うときに開く。 開くのは 1 回で、サーバを閉じるときに閉じる。
   let handoffLedger = null;
   const pushHandoffLedger = () => {
-    handoffLedger ??= PushHandoffStore.open(store.path).catch((error) => {
+    handoffLedger ??= PushHandoffStore.open(store.path, { database: store.database }).catch((error) => {
       handoffLedger = null;
       throw error;
     });

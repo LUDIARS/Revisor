@@ -52,7 +52,7 @@ export function normalizeTransactionLimits(limits = {}) {
  * 始めた接続 (`query` / `exec` を持つ)。 返す `handle` を呼ぶ側へ渡し、
  * `finish()` で終わりの確認、 `end()` で口を閉じる。
  */
-export function createTransactionHandle(connection, { limits, clock, mode }) {
+export function createTransactionHandle(connection, { limits, clock, mode, kind }) {
   const startedAt = clock();
   let lastActivityAt = startedAt;
   let ended = false;
@@ -88,6 +88,7 @@ export function createTransactionHandle(connection, { limits, clock, mode }) {
   };
 
   const handle = Object.freeze({
+    kind,
     mode,
     query: (sql, params = []) => operate("query", sql, params),
     exec: (sql, params = []) => operate("exec", sql, params),

@@ -41,7 +41,8 @@ export async function writeAnatomia(tx, id, anatomia) {
     return;
   }
   await tx.exec(
-    "INSERT OR REPLACE INTO pull_request_anatomia (id, record) VALUES (?, ?)",
+    "INSERT INTO pull_request_anatomia (id, record) VALUES (?, ?)"
+    + " ON CONFLICT(id) DO UPDATE SET record = excluded.record",
     [id, JSON.stringify(anatomia)],
   );
 }

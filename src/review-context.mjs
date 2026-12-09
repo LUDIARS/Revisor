@@ -20,7 +20,8 @@ import { PublicationCoordinator } from "./publication-coordinator.mjs";
 import { notifyReviewCompletion } from "./review-completion-notice.mjs";
 import { deliverCompletionNotice } from "./completion-notice-delivery.mjs";
 import { notifyReviewRestart } from "./review-restart-notice.mjs";
-import { resolveDbPath } from "./revisor-db.mjs";
+import { resolveStateAnchorPath } from "./revisor-db.mjs";
+import { resolveDbTarget } from "./db-target.mjs";
 import { LocalPrStore } from "./state-store.mjs";
 
 /**
@@ -42,9 +43,11 @@ export function createReviewContext({
   notifyRepository = notifyRepositoryEvent,
 } = {}) {
   const settings = readSettings(env);
-  const statePath = stateStore?.path ?? resolveDbPath(env);
-  const store = stateStore ?? new LocalPrStore({ path: statePath, onEvent });
-  const jobs = jobStore ?? new JobStore({ path: resolveJobsPath(env) });
+  const statePath = stateStore?.path ?? resolveStateAnchorPath(env);
+  // PR 記録と審査キューは同じ DB に置く。 どの実装で開くかも env から 1 回だけ決める。
+  const database = stateStore?.database ?? resolveDbTarget(env);
+  const store = stateStore ?? new LocalPrStore({ path: statePath, database, onEvent });
+  const jobs = jobStore ?? new JobStore({ path: resolveJobsPath(env), database });
   // Promise chain だけでは別プロセスの CLI / worker / server を直列化できない。
   // state と同じ設定領域に publication lock を置き、base ref を進める全経路で共有する。
   const publicationCoordinator = new PublicationCoordinator({

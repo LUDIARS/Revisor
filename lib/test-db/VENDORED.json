@@ -1,0 +1,23 @@
+{
+  "source": "LUDIARS/Excubitor packages/test-db",
+  "commit": "cfb66cb97258bcb3f1f4ef61345a166562344aee",
+  "files": {
+    "package.json": "9a50e4f374b61427b659d7eba3d7bce309d77814fd683395e141eb67675c955c",
+    "src/ci-prepare.js": "ab847d433de7c67c3a8c4a420a5d03c6589ebfc6c74a6dbfa1a2db3169369270",
+    "src/env.js": "017222bd0e50a7bf8f5ef77e6a6bd1ed8daabe8d1f9543ca231892b03e913cd1",
+    "src/guard.js": "5cf20f2af672eb13e93514680effa48539eb3bc3134cbced8ad19c09f2aab5c8",
+    "src/hooks.js": "cc7091a13787e9dbfd692c1a92ca73c8436676eb32404f34634654844d33075f",
+    "src/index.d.ts": "ac29249ef57c19a5c8637b42fca4773be6aa511323753d293f61a53dc5db28ff",
+    "src/index.js": "b105724fd8d66b1398d8bf49d7f7b566c32a36b87d6ff4157ce7192390f8cda3",
+    "src/kvs.js": "1d9ded07a4c421c2866bef29c2135477380910d55cab9830c3c182f7fa2e75ea",
+    "src/names.js": "7c0ae69714cadc6e09fbb44543d8fe8ed9d839caee74f563c48a6ed00b0b4da8",
+    "src/node-test.d.ts": "b905fe5038dbde9a1d5c3ce49966cf778e8b5bec4ab7c1f20c76621c3149619a",
+    "src/node-test.js": "6d39f036ae6ef3d304b3dee8624d87ee315988759a0ef6198a248ad6eb928256",
+    "src/postgres.js": "7147c6326e16b59e6c2345d986cabde62729d57e682227adaf086e90b03bff25",
+    "src/scram.js": "55372614656b1e946956099f192820121e4896f879bd6ea78fc7aa35c7774b4d",
+    "src/vitest.d.ts": "b905fe5038dbde9a1d5c3ce49966cf778e8b5bec4ab7c1f20c76621c3149619a",
+    "src/vitest.js": "43a8590513a9e181c0607eccf7bea6c8309a756ba39a112b74bb1b5132aa5f58",
+    "templates/github-actions-db-tests.yml": "67a6edf97f21df64eecec44267e08d6bedcd2d0d2ae19a072f24f449062e1426",
+    "vendor.mjs": "54b8af537d169c0a9bc14ce9785737f501a5065dc02957239457af8bbf209838"
+  }
+}

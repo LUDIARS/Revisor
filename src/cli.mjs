@@ -27,6 +27,7 @@ import { runServiceVersionCommand } from "./service-version-command.mjs";
 import { runRepositoryNotifyCommand } from "./repository-notify-command.mjs";
 import { runCloudBuildCommand } from "./cloud-build/command.mjs";
 import { dbRoleForCommand, declareProcessDbRole } from "./db-access-boundary.mjs";
+import { adoptDbCredentials } from "./db-credentials.mjs";
 
 function printHelp(stdout) {
   stdout.write([
@@ -302,6 +303,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // DB に触ってよいのはサーバとサーバが起動したワーカーだけ。 それ以外のコマンドは
     // client と宣言し、状態 DB を開こうとしたら止める (spec/feature/db-access-boundary.md)。
     declareProcessDbRole(dbRoleForCommand(process.argv.slice(2), process.env));
+    // DB・KVS の接続 URL は process.env から外してこのプロセスの中にだけ持つ。 子プロセス
+    // (git・審査の AI・登録テスト) へは既定で渡らず、ワーカーと DB が要る登録テストにだけ
+    // 付け直す (src/db-credentials.mjs)。
+    adoptDbCredentials(process.env);
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
