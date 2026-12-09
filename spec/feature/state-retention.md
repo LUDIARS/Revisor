@@ -88,7 +88,9 @@ Discord・Slack の利用者の ID は Revisor の状態 DB には入らない (
 - 状態 DB の持ち主の Revisor サーバ (`revisor serve`) が、起動の 1 分後に 1 回、その後 6 時間ごとに
   当てる (`src/retention/retention-schedule.mjs`)。timer はプロセスを生かし続けない。
 - 1 回の流れ: 表を揃える (SQLite の一回きりの移行) → PR の期限 (1 件 1 トランザクション。中で記録を
-  読み直して判断する) → 記録の無い塊を消す → job と push handoff の期限 → 以前の置き場の塊を
+  読み直して判断する) → 記録の無い塊を消す → job と push handoff の期限 (終わった job は 200 行ずつ。
+  Postgres では全体の lock を取らずに `FOR UPDATE SKIP LOCKED` で取り、取り出しと互いを待たない。
+  `kvs-signals.md` の SPEC-KVS-SIGNALS-ROW-LOCKS) → 以前の置き場の塊を
   最大 20 バッチ移す → `meta` の `retention.last_success_at` を書く → ワーカーが居なければ
   ワーカーのログを回す。
 - サーバのログに出すのは数だけ (`Revisor retention: pullRequestsDeleted=… blobsRemoved=…`)。

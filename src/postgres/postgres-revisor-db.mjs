@@ -8,11 +8,12 @@ import { toPostgresPlaceholders } from "./sql-placeholders.mjs";
 // 呼ぶ側はこのファイルを直接使わない (`revisor-db.mjs` の `openRevisorDb` を使う)。
 //
 // - SQL は SQLite と同じ `?` の位置パラメータで受け、`$n` に置き換えて送る。
-// - 書き込みのトランザクションは、この DB の中で 1 つだけの advisory lock
+// - 書き込みのトランザクション ("write") は、この DB の中で 1 つだけの advisory lock
 //   (`pg_advisory_xact_lock`) を取ってから進める。 SQLite の BEGIN IMMEDIATE と同じく、
-//   書き込みは 1 本ずつ通り、読んでから書く処理 (採番・PR の更新・取り出し) が
-//   割り込まれない。 取り出しを行のロック (`FOR UPDATE SKIP LOCKED`) に分けるのは KVS と
-//   合わせる作業 (R-6)。
+//   書き込みは 1 本ずつ通り、読んでから書く処理 (採番・PR の更新) が割り込まれない。
+// - 審査キューの書き込み ("rows") は全体の lock を取らない。 触る行を `FOR UPDATE`、
+//   取り出しと掃除は `FOR UPDATE SKIP LOCKED` で取り (`db-row-lock.mjs`)、PR の書き込みとも
+//   互いとも待ち合わせない (R-6)。
 // - 読むトランザクションは REPEATABLE READ READ ONLY (1 つのスナップショットで読む)。
 // - driver のエラーはすべて `redactDbError` を通す (DETAIL・パラメータ・SQL を落とす)。
 
@@ -38,7 +39,7 @@ function statementOn(target) {
 async function beginOn(sql, mode) {
   const connection = await guarded(() => sql.reserve());
   try {
-    await connection.unsafe(mode === "write" ? BEGIN_WRITE : BEGIN_READ);
+    await connection.unsafe(mode === "read" ? BEGIN_READ : BEGIN_WRITE);
     if (mode === "write") await connection.unsafe(WRITE_LOCK);
   } catch (error) {
     await connection.unsafe("ROLLBACK").catch(() => {

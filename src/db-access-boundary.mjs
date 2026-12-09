@@ -101,7 +101,19 @@ export function workerSpawnEnvironment(env = process.env) {
  * 呼ぶ側 (`ci.mjs`) が付け直す。
  */
 export function withoutDbAccess(env) {
-  return withoutDbCredentials(withoutDbRole(env));
+  return withoutKvsSwitch(withoutDbCredentials(withoutDbRole(env)));
+}
+
+// KVS を使うかの印 (`kvs/kvs-target.mjs` の REVISOR_KVS)。 URL を外した子に印だけが残ると、
+// その子が Revisor を起動したときに「URL が無い」で止まる。 登録テストには渡さない。
+const KVS_SWITCH_ENV = "REVISOR_KVS";
+
+function withoutKvsSwitch(env) {
+  const out = {};
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (key.toUpperCase() !== KVS_SWITCH_ENV) out[key] = value;
+  }
+  return out;
 }
 
 /** DB の役割の印を外した写し。 */

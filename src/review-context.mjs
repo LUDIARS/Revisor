@@ -23,6 +23,7 @@ import { notifyReviewRestart } from "./review-restart-notice.mjs";
 import { resolveStateAnchorPath } from "./revisor-db.mjs";
 import { resolveDbTarget } from "./db-target.mjs";
 import { LocalPrStore } from "./state-store.mjs";
+import { NO_KVS } from "./kvs/revisor-kvs.mjs";
 
 /**
  * PR 記録 / キュー / 審査サービスの組み立て。
@@ -41,6 +42,8 @@ export function createReviewContext({
   startWorker,
   postWebhook = postDiscordWebhook,
   notifyRepository = notifyRepositoryEvent,
+  // KVS (`kvs/revisor-kvs.mjs`)。 投入の合図に使う。 既定は使わない。
+  kvs = NO_KVS,
 } = {}) {
   const settings = readSettings(env);
   const statePath = stateStore?.path ?? resolveStateAnchorPath(env);
@@ -101,6 +104,7 @@ export function createReviewContext({
     cwd,
     env,
     onWorkerError,
+    kvs,
     ...(startWorker ? { startWorker } : {}),
   });
   localPrService = createLocalPrService();
@@ -129,5 +133,5 @@ export function createReviewContext({
     });
   }
 
-  return { settings, store, jobs, queue, reporter, localPrService, publicationCoordinator };
+  return { settings, store, jobs, queue, reporter, localPrService, publicationCoordinator, kvs };
 }

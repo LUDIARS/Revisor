@@ -74,6 +74,21 @@ export function defineRevisorDbContract(kind) {
     assert.equal(await getMeta(db, "contract-a"), "1");
   });
 
+  test(`[${kind}] a row-lock transaction commits, rolls back and reports its mode`, async (t) => {
+    const db = await openPort(t);
+    await db.transaction(async (tx) => {
+      assert.equal(tx.mode, "rows");
+      await tx.exec("INSERT INTO meta (key, value) VALUES (?, ?)", ["rows-a", "1"]);
+    }, { mode: "rows" });
+    await assert.rejects(db.transaction(async (tx) => {
+      await tx.exec("INSERT INTO meta (key, value) VALUES (?, ?)", ["rows-b", "1"]);
+      throw new Error("boom");
+    }, { mode: "rows" }), /boom/);
+    assert.equal(await getMeta(db, "rows-a"), "1");
+    assert.equal(await getMeta(db, "rows-b"), null);
+    await assert.rejects(db.transaction(async () => {}, { mode: "table" }), /Unknown transaction mode/);
+  });
+
   test(`[${kind}] exec counts the changed rows and upserts keep one row`, async (t) => {
     const db = await openPort(t);
     await setMeta(db, "contract-upsert", "1");

@@ -1,0 +1,29 @@
+{
+  "name": "kvs-signals",
+  "description": "Revisor が KVS (garnet-app) へ出す速さと通知のための合図の境界。許可した項目だけを通し TTL の無い書き込みを拒む唯一の口、キーの接頭辞 (revisor: とテストの test:...:) の強制、仕事の合図・ワーカーの presence・段階プールの稼働と段階の進み・UI への変更通知、KVS が無い・落ちているときに状態 DB だけで動き続ける振る舞いを担う。キューの正本・排他・PR の記録は持たない (状態 DB の側)。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    { "pathPattern": "(^|/)src/kvs/[^/]+\\.mjs$" },
+    { "pathPattern": "(^|/)src/review-work-state\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:kvs-port|kvs-target|kvs-signals)\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/helpers/fake-kvs\\.mjs$" },
+    { "namePattern": "^(createKvsPort|openRevisorKvs|createRevisorKvs|resolveKvsTarget|announceJobQueued|listenForJobWake|holdWorkerPresence|announcePrChanged|relayPrChanges|createPoolStatusPublisher|createReviewWorkView)$" }
+  ],
+  "cardTemplate": "Summarise the \"kvs-signals\" domain: the single allow-listed KVS port with mandatory TTLs and enforced key prefix, the wake/presence/progress/UI-change signals, and how Revisor falls back to the state database when the KVS is absent or down.",
+  "mechanics": [
+    "kvs-allow-list",
+    "kvs-mandatory-ttl",
+    "kvs-key-prefix",
+    "kvs-fail-soft",
+    "queue-wake-signal",
+    "worker-presence-marker",
+    "cross-process-ui-notice"
+  ],
+  "specRefs": [
+    "kvs-signals — SPEC-KVS-SIGNALS-INVENTORY: 今のイベントと状態の棚卸し",
+    "kvs-signals — SPEC-KVS-SIGNALS-PORT: KVS へ出す唯一の口",
+    "kvs-signals — SPEC-KVS-SIGNALS-FAILURE: KVS が無い・落ちているとき"
+  ],
+  "rationale": "KVS はメモリだけで消えうる置き場なので、正しさに関わるものを置かず、何を置くかを 1 つの口と許可リストに閉じ込める。合図の仕組みをこの境界に集めることで、キューやワーカーのコードが KVS の有無や障害を個別に扱わずに済む。"
+}

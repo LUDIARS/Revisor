@@ -323,13 +323,19 @@ $env:TEST_DATABASE_URL = "postgres://<user>:<password>@127.0.0.1:<port>/postgres
 npm run test:db
 ```
 
-`npm run test:db` runs the Postgres side of the state-database contract. It fails rather
-than skips when `TEST_DATABASE_URL` is missing; point it only at a test server.
+`npm run test:db` runs the Postgres side of the state-database contract and the KVS tests.
+It fails rather than skips when `TEST_DATABASE_URL` or `TEST_KVS_URL` is missing; point them
+only at test servers.
 
 The state database is SQLite (`node:sqlite`) by default. The Postgres
 implementation (`postgres` driver, loaded only when selected) is selected with
 `REVISOR_DB_BACKEND=postgres` and `REVISOR_DATABASE_URL`; do not set these in
 production until the switchover steps exist. See `spec/feature/postgres-state-db.md`.
+
+The KVS (`garnet-app`, through `ioredis`, loaded only when selected) is off by default and is
+turned on with `REVISOR_KVS=on` and `REVISOR_KVS_URL`. It only speeds things up (queue wake-ups,
+worker presence, stage progress, UI change notices); the state database stays the source of
+truth, and Revisor keeps working when the KVS is down. See `spec/feature/kvs-signals.md`.
 
 ## License
 

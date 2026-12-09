@@ -1,4 +1,6 @@
 import { JobStore, resolveJobsPath } from "./job-store.mjs";
+import { announceJobQueued } from "./kvs/job-wake.mjs";
+import { NO_KVS } from "./kvs/revisor-kvs.mjs";
 import { ensureReviewWorker } from "./worker-spawn.mjs";
 
 /** @implements SPEC-DAEMONLESS-PERSISTENT-QUEUE */
@@ -21,6 +23,8 @@ export class PersistentPrReviewQueue {
     cwd = process.cwd(),
     env = process.env,
     onWorkerError = ignoreWorkerError,
+    // KVS の「仕事が来た」合図 (`kvs/job-wake.mjs`)。 既定は使わない。
+    kvs = NO_KVS,
   } = {}) {
     if (
       !reporter
@@ -34,6 +38,7 @@ export class PersistentPrReviewQueue {
     this.cwd = cwd;
     this.env = env;
     this.onWorkerError = onWorkerError;
+    this.kvs = kvs;
   }
 
   /** @implements SPEC-DAEMONLESS-PERSISTENT-QUEUE */
@@ -42,24 +47,27 @@ export class PersistentPrReviewQueue {
     // enqueue 後・state の jobId 記録前に投入プロセスが落ちた場合は、既存 queued job の
     // reporter を再実行して state を補修する。running を queued へ巻き戻してはいけない。
     if (created || job.status === "queued") await this.reporter.queued(job);
-    await this.#wake();
+    await this.#wake(job);
     return job;
   }
 
   /** @implements SPEC-REVIEW-FAST-LANE-AUTHORITY */
   async promote(localPrId) {
     const job = await this.jobs.promote(localPrId);
-    await this.#wake();
+    await this.#wake(job);
     return job;
   }
 
   /**
-   * ワーカーの起動失敗で投入そのものを失敗させない。 job は記録済みなので、次の投入や
+   * 合図を流してからワーカーを起こす。 ワーカーの起動失敗で投入そのものを失敗させない。 job は記録済みなので、次の投入や
    * `revisor run-worker` の手動実行、`revisor sweep` から必ず拾い直せる。
    *
    * @implements SPEC-DAEMONLESS-PERSISTENT-QUEUE
    */
-  async #wake() {
+  async #wake(job) {
+    // 走っているワーカーには KVS の合図で知らせる (取りこぼしてもワーカーの確認が拾う)。
+    // 失敗しても投げない (`revisor-kvs.mjs`)。
+    if (job?.status === "queued") await announceJobQueued(this.kvs, { lane: job.reviewLane });
     try {
       await this.startWorker({ jobsPath: this.jobs.path, cwd: this.cwd, env: this.env });
     } catch (error) {

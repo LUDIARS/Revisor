@@ -25,6 +25,7 @@ import {
 } from "./job-previous-review.mjs";
 import { summarizeSettledRequest } from "./job-request-summary.mjs";
 import { queryOne } from "./db-port.mjs";
+import { forUpdate, lockKey } from "./db-row-lock.mjs";
 import {
   archiveLegacyJson,
   displaceLegacyJson,
@@ -236,10 +237,14 @@ export class JobStore {
     }
   }
 
-  /** 読んでから書く処理を 1 つの書き込みトランザクションで行う。 run は DB 以外を待たないこと。 */
+  /**
+   * 読んでから書く処理を 1 つの書き込みトランザクションで行う。 run は DB 以外を待たないこと。
+   * Postgres では全体の書き込み lock を取らず ("rows")、触る行を lock する (`db-row-lock.mjs`)。
+   * PR の記録の書き込みと審査キューの書き込みが互いを待たない。
+   */
   async #mutate(run) {
     const db = await this.#database();
-    return db.transaction(run);
+    return db.transaction(run, { mode: "rows" });
   }
 
   // 行の選択は列で行い、 record は選んだ行だけを parse する。 終わった job の request は
@@ -249,13 +254,8 @@ export class JobStore {
     return rows.map((row) => JSON.parse(row.record));
   }
 
-  #activeJobs(db, statuses = ["queued", "running"]) {
-    const placeholders = statuses.map(() => "?").join(", ");
-    return this.#jobsWhere(db, `status IN (${placeholders})`, statuses);
-  }
-
-  async #loadJob(db, id) {
-    const row = await queryOne(db, "SELECT record FROM jobs WHERE id = ?", [id]);
+  async #loadJob(db, id, { lock = false } = {}) {
+    const row = await queryOne(db, `SELECT record FROM jobs WHERE id = ?${lock ? forUpdate(db) : ""}`, [id]);
     return row ? JSON.parse(row.record) : null;
   }
 
@@ -289,7 +289,9 @@ export class JobStore {
   async enqueue(request, { force = false } = {}) {
     const key = jobKey(request);
     return this.#mutate(async (tx) => {
-      const matching = (await this.#jobsWhere(tx, "job_key = ?", [key]))
+      // 同じ key の投入を 1 本ずつにし、在る行は lock して最新を読む (終局・取り出しと競らない)。
+      await lockKey(tx, "revisor.job-key", key);
+      const matching = (await this.#jobsWhere(tx, `job_key = ? ORDER BY id${forUpdate(tx)}`, [key]))
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
       const active = matching.find((job) => job.status === "queued" || job.status === "running");
       if (active) return { job: await attachPreviousReview(tx, active), created: false };
@@ -337,9 +339,11 @@ export class JobStore {
     return this.#mutate(async (tx) => {
       const laneCondition = selectedLane === null ? "" : " AND review_lane = ?";
       const params = selectedLane === null ? [] : [selectedLane];
+      // 他の取り出し・掃除・更新が持っている行は待たずに飛ばす (Postgres の SKIP LOCKED)。
       const candidate = await queryOne(
         tx,
-        `SELECT id FROM jobs WHERE status = 'queued'${laneCondition} ORDER BY ${CLAIM_ORDER} LIMIT 1`,
+        `SELECT id FROM jobs WHERE status = 'queued'${laneCondition} ORDER BY ${CLAIM_ORDER} LIMIT 1`
+          + forUpdate(tx, { skipLocked: true }),
         params,
       );
       if (!candidate) return null;
@@ -358,7 +362,7 @@ export class JobStore {
     return this.#mutate(async (tx) => {
       const [job] = await this.#jobsWhere(
         tx,
-        "status = 'queued' AND local_pr_id = ? ORDER BY created_at LIMIT 1",
+        `status = 'queued' AND local_pr_id = ? ORDER BY created_at LIMIT 1${forUpdate(tx)}`,
         [localPrId],
       );
       if (!job) {
@@ -380,7 +384,7 @@ export class JobStore {
 
   async settle(id, { status, error = null }) {
     return this.#mutate(async (tx) => {
-      const job = await this.#loadJob(tx, id);
+      const job = await this.#loadJob(tx, id, { lock: true });
       if (!job) throw new RevisorError(`Review job '${id}' was not found.`);
       // A worker may finish after an operator has abandoned its job. Terminal
       // state is monotonic: that late completion must not erase the recorded
@@ -407,7 +411,8 @@ export class JobStore {
     return this.#mutate(async (tx) => {
       const requeued = [];
       const exhausted = [];
-      for (const job of await this.#activeJobs(tx, ["running"])) {
+      // 終局しかけの行 (持ち主のワーカーが settle 中) は飛ばす。 次の拾い直しで見る。
+      for (const job of await this.#jobsWhere(tx, `status = 'running'${forUpdate(tx, { skipLocked: true })}`)) {
         if (job.status !== "running" || !processIsGone(job.claimedPid)) continue;
         job.claimedPid = null;
         job.updatedAt = this.now();
@@ -456,7 +461,8 @@ export class JobStore {
       const abandoned = [];
       const candidates = await this.#jobsWhere(
         tx,
-        "status IN ('queued', 'running') AND local_pr_id = ?",
+        // 行は id の順に lock する (投入と同じ順。 互いに待ち合って止まらないように)。
+        `status IN ('queued', 'running') AND local_pr_id = ? ORDER BY id${forUpdate(tx)}`,
         [localPrId],
       );
       for (const job of candidates) {

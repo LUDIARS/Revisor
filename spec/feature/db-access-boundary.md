@@ -48,7 +48,7 @@ API を呼べる。この境界が減らすのは「DB の資格情報と、DB �
 
 ## SPEC-DB-ACCESS-BOUNDARY-CREDENTIALS: 接続 URL の受け渡し
 
-DB の接続 URL (`REVISOR_DATABASE_URL`、のちの `REVISOR_KVS_URL`) と、テスト用の
+DB の接続 URL (`REVISOR_DATABASE_URL`、KVS の `REVISOR_KVS_URL`) と、テスト用の
 `TEST_DATABASE_URL` / `TEST_KVS_URL` は、CLI の入口で `process.env` から取り出して手元に預かる
 (`src/db-credentials.mjs` の `adoptDbCredentials`)。以後に起動する子プロセスは、明示して渡さない
 限りこれらを受け取らない。
@@ -56,7 +56,8 @@ DB の接続 URL (`REVISOR_DATABASE_URL`、のちの `REVISOR_KVS_URL`) と、�
 - サーバが起動するワーカーには、`workerSpawnEnvironment` が預かった URL (本番とテスト用) を
   戻す。ワーカーは審査の中で登録テストを走らせるので、テスト用の URL も要る。
 - 審査の中の登録テストの子からは、`withoutDbAccess` (`withoutDbRole` と同じ所) が役割の印と
-  接続 URL の類 (`*_DATABASE_URL` / `*_KVS_URL` / `PGPASSWORD` / `PGPASSFILE`) をまとめて外す。
+  接続 URL の類 (`*_DATABASE_URL` / `*_KVS_URL` / `PGPASSWORD` / `PGPASSFILE`) と、KVS を使う印
+  (`REVISOR_KVS`、`kvs-signals.md`) をまとめて外す。
   本番の接続 URL は、どの登録テストにも渡らない。
 - テスト用の URL は、DB が要ると宣言した登録テストの子にだけ渡す。
   - `.revisor/tests.json` の登録テストは `"database": true` を付けたものだけが受け取る

@@ -1,4 +1,5 @@
 import { queryOne } from "../db-port.mjs";
+import { forUpdate } from "../db-row-lock.mjs";
 import { dropOrphanPreviousReviews } from "../job-previous-review.mjs";
 import { ensurePushHandoffTable } from "../push-handoff-store.mjs";
 
@@ -31,20 +32,26 @@ export async function planQueueRetention(db, { cutoffs }) {
   };
 }
 
+// 終わった job の掃除は、審査キューと同じ行の lock で行う (`db-row-lock.mjs`)。 Postgres では
+// 全体の書き込み lock を取らず、他が持っている行 (取り出し・終局の途中) は飛ばして次の掃除で消す。
+// 取り出しは queued の行しか見ないので、掃除 (終わった行) と取り出しは同じ行を取り合わない。
 async function deleteSettledJobs(db, cutoff) {
   let deleted = 0;
   for (;;) {
-    const removed = await db.transaction(async (tx) => {
-      const ids = (await tx.query(`SELECT id FROM jobs WHERE ${SETTLED_JOBS} ORDER BY id LIMIT ?`, [cutoff, JOB_BATCH]))
-        .map((row) => row.id);
+    const { removed, seen } = await db.transaction(async (tx) => {
+      const ids = (await tx.query(
+        `SELECT id FROM jobs WHERE ${SETTLED_JOBS} ORDER BY id LIMIT ?${forUpdate(tx, { skipLocked: true })}`,
+        [cutoff, JOB_BATCH],
+      )).map((row) => row.id);
+      let count = 0;
       for (const id of ids) {
         await tx.exec("DELETE FROM job_previous_reviews WHERE job_id = ?", [id]);
-        await tx.exec("DELETE FROM jobs WHERE id = ?", [id]);
+        count += (await tx.exec("DELETE FROM jobs WHERE id = ?", [id])).changes;
       }
-      return ids.length;
-    });
+      return { removed: count, seen: ids.length };
+    }, { mode: "rows" });
     deleted += removed;
-    if (removed < JOB_BATCH) return deleted;
+    if (seen < JOB_BATCH) return deleted;
   }
 }
 

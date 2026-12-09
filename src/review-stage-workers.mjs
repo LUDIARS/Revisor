@@ -25,6 +25,11 @@ const STAGE_QUEUES = Object.freeze([
   },
 ]);
 
+/** 段階プールの id から表示の名前 (KVS には id と数だけを置き、名前はここから引く)。 */
+export const STAGE_QUEUE_LABELS = Object.freeze(Object.fromEntries(
+  STAGE_QUEUES.map((definition) => [definition.id, definition.label]),
+));
+
 function queueForStage(stage) {
   return STAGE_QUEUES.find((queue) => queue.stages.has(stage)) ?? null;
 }

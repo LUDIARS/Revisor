@@ -313,6 +313,19 @@ const CONTROLLER_SOURCE = `
     }));
   }
 
+  // KVS を使うときだけ届く、PR ごとの段階の進み (段階名・局面・時刻だけ)。
+  let reviewProgress = {};
+  const STAGE_PHASE_LABELS = {
+    started: '開始', completed: '完了', ci_started: 'テスト開始', ci_result: 'テスト結果',
+  };
+
+  function progressNote(entry) {
+    const progress = entry.localPrId ? reviewProgress[entry.localPrId] : null;
+    if (!progress || !progress.stage) return [];
+    return [element('span', null,
+      '段階: ' + progress.stage + ' ' + (STAGE_PHASE_LABELS[progress.phase] || ''))];
+  }
+
   function workItem(entry) {
     const item = element('li', entry.status === 'running' ? 'running' : 'queued');
     const request = entry.request || entry;
@@ -327,11 +340,13 @@ const CONTROLLER_SOURCE = `
       ...(entry.reviewLane === 'fast' || request.reviewLane === 'fast'
         ? [element('span', 'warn', 'ファストレーン')]
         : []),
+      ...progressNote(entry),
     );
     return item;
   }
 
   function renderReviewWork(state) {
+    reviewProgress = state.progress || {};
     const queues = state.workers?.queues || [];
     const totalWorkers = queues.reduce((sum, queue) => sum + (queue.workers?.configured || 0), 0);
     const idleWorkers = queues.reduce((sum, queue) => sum + (queue.workers?.idle || 0), 0);
@@ -348,7 +363,9 @@ const CONTROLLER_SOURCE = `
         queue.label + ' — 実行 ' + (workers.running || 0) + ' / 空き ' + (workers.idle || 0),
       ));
       const work = [...(queue.running || []), ...(queue.queued || [])];
-      if (work.length === 0) card.append(paragraph('待機中の工程はありません。'));
+      // KVS から読んだ数だけの状態 (詳細はこの PC の状態ファイルにだけある) は、待ちの数を出す。
+      if (work.length === 0 && queue.queuedCount > 0) card.append(paragraph('待機中の工程 ' + queue.queuedCount + ' 件'));
+      else if (work.length === 0) card.append(paragraph('待機中の工程はありません。'));
       else card.append(Object.assign(document.createElement('ul'), {
         className: 'review-work-items',
       }));

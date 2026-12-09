@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@ludiars/one-shot": "file:lib/lapilli/packages/one-shot",
+    "ioredis": "5.11.1",
     "postgres": "3.4.9"
   },
   "devDependencies": {

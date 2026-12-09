@@ -39,7 +39,7 @@ export class DbPortMisuseError extends Error {
   }
 }
 
-const TRANSACTION_MODES = new Set(["write", "read"]);
+const TRANSACTION_MODES = new Set(["write", "rows", "read"]);
 
 // いま開いているトランザクションの持ち主 (順番待ち、 無ければ口)。 口をまたいで見る。
 const transactionScope = new AsyncLocalStorage();
@@ -123,7 +123,10 @@ export function createDbPort(driver, { limits = {}, clock = Date.now, turns: sha
 
     /**
      * `run(tx)` を 1 つのトランザクションで行う。 `mode: "write"` は書き込みのロックを
-     * 先に取る (SQLite の BEGIN IMMEDIATE)。 `mode: "read"` は同じスナップショットで読む。
+     * 先に取る (SQLite の BEGIN IMMEDIATE、Postgres は DB 全体の advisory lock)。
+     * `mode: "rows"` も書き込みだが、Postgres では全体の lock を取らず、触る行を
+     * `FOR UPDATE` (`db-row-lock.mjs`) で守る (審査キュー)。 SQLite では "write" と同じ。
+     * `mode: "read"` は同じスナップショットで読む。
      * run が投げたら rollback して、 そのエラーを投げ直す。
      */
     async transaction(run, { mode = "write" } = {}) {

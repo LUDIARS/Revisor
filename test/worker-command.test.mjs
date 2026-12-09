@@ -196,3 +196,83 @@ test("a queue check that keeps failing closes the stage pool only after the runn
     removeFixture(directory);
   }
 });
+
+test("with the KVS the worker holds a presence, publishes progress and PR changes, and cleans up", async () => {
+  const { createKvsPort } = await import("../src/kvs/kvs-port.mjs");
+  const { createRevisorKvs } = await import("../src/kvs/revisor-kvs.mjs");
+  const { fakeClient, FakeKvsServer, fakeSubscriber, recordingLog } = await import("./helpers/fake-kvs.mjs");
+  const directory = mkdtempSync(join(tmpdir(), "revisor-worker-kvs-"));
+  const server = new FakeKvsServer();
+  let kvsClosed = false;
+  const kvs = createRevisorKvs({
+    port: createKvsPort({ client: fakeClient(server), subscriber: fakeSubscriber(server) }),
+    close: async () => { kvsClosed = true; },
+    log: recordingLog(),
+  });
+  kvs.connectionStatus("client", "ready");
+  const pullRequestId = "0b5c6c1e-3f0e-4c55-9d7a-2a0f2b8f4e11";
+  const queued = [{
+    id: "job-1",
+    status: "queued",
+    reviewLane: "standard",
+    request: { localPrId: pullRequestId, headSha: "c".repeat(40), reviewLane: "standard" },
+  }];
+  let contextOptions;
+  let presenceDuringReview = null;
+  let runnerOptions;
+  const context = {
+    settings: { workerCount: 1, fastLaneSlots: 0 },
+    jobs: {
+      path: join(directory, "jobs.json"),
+      async reclaimAbandoned() { return { requeued: [], exhausted: [] }; },
+      async claimNext() { return queued.shift() ?? null; },
+      async settle() {},
+      state() { return { queued: queued.length, jobs: queued.map((entry) => ({ ...entry })) }; },
+    },
+    reporter: {
+      async running() {},
+      async completed() {},
+      async failed() {},
+      async reviewStageStarted() {},
+    },
+    localPrService: {
+      async recoverInterruptedReviews() { return { scanned: 0, recovered: [], failed: [] }; },
+      async sweepAutoMerge() { return { attempted: 0, merged: 0, failed: 0 }; },
+    },
+  };
+  try {
+    const outcome = await runReviewWorker({
+      openKvs: async () => kvs,
+      createContext: (options) => { contextOptions = options; return context; },
+      createStageWorkers: ({ onStateChange }) => ({
+        state() { return { queues: [{ id: "review", workers: { configured: 1, idle: 1, running: 0 }, queued: [] }] }; },
+        async run(work) { onStateChange(this.state()); return work(); },
+        async close() {},
+      }),
+      createRunner: (options) => {
+        runnerOptions = options;
+        return async () => {
+          presenceDuringReview = server.value("revisor:worker:presence");
+          await options.onReviewStageStarted({ localPrId: pullRequestId, stage: "review", jobId: "job-1" });
+          contextOptions.onEvent({ type: "pull_request.updated", pullRequestId });
+          await new Promise((resolve) => setImmediate(resolve));
+          return { conclusion: "success" };
+        };
+      },
+      signalReady: () => {},
+    });
+    assert.deepEqual(outcome, { ran: 1, skipped: false });
+    assert.equal(contextOptions.kvs, kvs, "the queue in the worker's context uses the same KVS");
+    assert.match(presenceDuringReview ?? "", /^[0-9a-f]{32}$/);
+    assert.equal(server.value("revisor:worker:presence"), null, "the presence is removed when the worker ends");
+    assert.equal(server.value("revisor:worker:pool"), null, "the pool status is removed when the worker ends");
+    assert.deepEqual(server.hgetall(`revisor:review:progress:${pullRequestId}`).stage, "review");
+    const channels = server.published.map((entry) => entry.channel);
+    assert.ok(channels.includes("revisor:pr:changed"));
+    assert.ok(channels.includes("revisor:work:changed"));
+    assert.equal(typeof runnerOptions.onReviewCiStarted, "function");
+    assert.equal(kvsClosed, true);
+  } finally {
+    removeFixture(directory);
+  }
+});

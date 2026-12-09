@@ -38,7 +38,9 @@ import {
 } from "./ui-server.mjs";
 import { LIST_STATES, ListResponseCache, parseListIncludes, renderListResponse } from "./pr-list-cache.mjs";
 import { ensureReviewWorker } from "./worker-spawn.mjs";
-import { readWorkerState } from "./worker-state.mjs";
+import { createReviewWorkView } from "./review-work-state.mjs";
+import { relayPrChanges } from "./kvs/pr-change-feed.mjs";
+import { openRevisorKvs } from "./kvs/revisor-kvs.mjs";
 import { startRetentionSchedule } from "./retention/retention-schedule.mjs";
 
 function isLocalApi(pathname) {
@@ -268,9 +270,12 @@ export function createRequestHandler({
         return;
       }
       if (request.method === "GET" && url.pathname === "/v1/review-work") {
+        const reviewQueue = await queue.state();
         sendJson(response, 200, {
-          reviewQueue: await queue.state(),
-          workers: reviewWorkers?.state() ?? { queues: [] },
+          reviewQueue,
+          workers: await reviewWorkers?.state() ?? { queues: [] },
+          // PR ごとの段階の進み (KVS を使うときだけ。 spec/feature/kvs-signals.md)。
+          progress: await reviewWorkers?.progress?.(reviewQueue) ?? {},
         });
         return;
       }
@@ -350,11 +355,14 @@ export async function startRevisor({
   createReleaseService = (options) => new ReleaseService(options),
   // 保存期間の掃除の時計 (spec/feature/state-retention.md)。 null で止める (テスト用)。
   createRetentionSchedule = startRetentionSchedule,
+  // KVS (spec/feature/kvs-signals.md)。 既定は env の設定どおりで、設定が無ければ使わない。
+  openKvs = () => openRevisorKvs({ env }),
 } = {}) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("Revisor port must be an integer from 1 to 65535.");
   }
   const eventStream = new PrEventStream();
+  const kvs = await openKvs();
   // サーバは審査を実行しない。 UI と読み書き API を提供し、投入されたキューは短命ワーカー
   // (`revisor run-worker`) が空にする。 これで審査の進行がサーバの生存に依存しなくなり、
   // サーバを落としたまま CLI だけで運用できる。
@@ -363,15 +371,26 @@ export async function startRevisor({
     env,
     onEvent: eventStream.publish,
     stateStore,
+    kvs,
     onWorkerError: (error) => process.stderr.write(
       `Revisor could not start a review worker: ${error.message}\n`,
     ),
   });
   const { settings, store, queue, localPrService } = context;
   // 段階ワーカーのプールは審査を実行するプロセス (短命ワーカー) が持つ。 サーバ側は
-  // その状態をメモリでは知り得ないので、 ワーカーが書いた状態ファイルを読んで返す。
-  // 読み取り専用の窓であり、 サーバがプールを所有するわけではない (close も持たない)。
-  const reviewWorkers = { state: () => readWorkerState(context.jobs.path) };
+  // その状態をメモリでは知り得ないので、 ワーカーが書いた状態ファイル (KVS を使うときは
+  // KVS の数も) を読んで返す。 読み取り専用の窓であり、 サーバがプールを所有するわけではない
+  // (close も持たない)。
+  const reviewWorkers = createReviewWorkView({ jobsPath: context.jobs.path, kvs });
+  // ワーカーが書いた PR の変化を KVS から受けて、 UI へ同じ形のイベントで配る。
+  const stopRelay = await relayPrChanges(kvs, {
+    load: (id) => store.getPullRequest(id),
+    publish: eventStream.publish,
+  });
+  const releaseKvs = async () => {
+    stopRelay();
+    await kvs.close();
+  };
   const releaseService = createReleaseService({
     store,
     env,
@@ -427,6 +446,7 @@ export async function startRevisor({
   } catch (error) {
     prWebSocket.close();
     await reviewWorkers?.close?.();
+    await releaseKvs();
     throw error;
   }
   const address = server.address();
@@ -434,6 +454,7 @@ export async function startRevisor({
     prWebSocket.close();
     await reviewWorkers?.close?.();
     server.close();
+    await releaseKvs();
     throw new Error("Could not resolve the Revisor address.");
   }
   // 中断された審査の拾い直しも、 base が進んでマージ可能になった Test OK の回収も、
@@ -487,6 +508,7 @@ export async function startRevisor({
       });
       const ledger = await handoffLedger?.catch(() => null);
       await ledger?.close();
+      await releaseKvs();
     },
   };
 }

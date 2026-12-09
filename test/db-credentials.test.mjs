@@ -39,6 +39,7 @@ test("registered tests never see a connection URL or the DB role", () => {
     REVISOR_DB_ROLE: "worker",
     REVISOR_DATABASE_URL: PRODUCTION,
     Revisor_Kvs_Url: "redis://x",
+    Revisor_Kvs: "on",
     TEST_DATABASE_URL: TEST_DB,
     TEST_KVS_URL: TEST_KVS,
     CONCORDIA_DATABASE_URL: "postgres://other",
@@ -48,7 +49,7 @@ test("registered tests never see a connection URL or the DB role", () => {
   };
   assert.deepEqual(registeredTestEnvironment(env), { PATH: "x", DATABASE_NAME: "kept" });
   assert.deepEqual(withoutDbAccess(env), { PATH: "x", DATABASE_NAME: "kept" });
-  assert.deepEqual(Object.keys(withoutDbCredentials(env)).sort(), ["DATABASE_NAME", "PATH", "REVISOR_DB_ROLE"]);
+  assert.deepEqual(Object.keys(withoutDbCredentials(env)).sort(), ["DATABASE_NAME", "PATH", "REVISOR_DB_ROLE", "Revisor_Kvs"]);
 });
 
 test("the test URLs come from the env first, then from what the entry adopted", (t) => {

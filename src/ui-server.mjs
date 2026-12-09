@@ -195,9 +195,12 @@ export function createUiRequestHandler({
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/review-work") {
+        const reviewQueue = await queue.state();
         sendJson(response, 200, {
-          reviewQueue: await queue.state(),
-          workers: reviewWorkers?.state() ?? { queues: [] },
+          reviewQueue,
+          workers: await reviewWorkers?.state() ?? { queues: [] },
+          // PR ごとの段階の進み (KVS を使うときだけ。 spec/feature/kvs-signals.md)。
+          progress: await reviewWorkers?.progress?.(reviewQueue) ?? {},
         });
         return;
       }

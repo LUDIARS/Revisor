@@ -321,3 +321,65 @@ test("one failing review does not abort the other running reviews", async () => 
   await assert.rejects(draining, /runner broke/);
   assert.equal(slowFinished, true);
 });
+
+test("with the KVS wake signal the drain waits 30 s between checks and claims at once on a wake", async () => {
+  const queued = [{ id: "standard-1", status: "queued", reviewLane: "standard" }];
+  const started = [];
+  const pauses = [];
+  let finishFirst;
+  const firstDone = new Promise((resolve) => { finishFirst = resolve; });
+  let wakeNow;
+  const wake = {
+    listening: () => true,
+    next: () => new Promise((resolve) => { wakeNow = resolve; }),
+  };
+  const drained = drainReviewJobs({
+    jobs: {
+      state: () => ({ jobs: queued.map((job) => ({ ...job })) }),
+      async claimNext({ reviewLane }) {
+        const index = queued.findIndex((job) => job.reviewLane === reviewLane);
+        return index < 0 ? null : queued.splice(index, 1)[0];
+      },
+    },
+    concurrency: 3,
+    reservation: 1,
+    wake,
+    // 時計は進めない。 間隔だけを記録する (合図が無ければ 30 秒待ったままになる)。
+    sleep: (ms) => { pauses.push(ms); return new Promise(() => {}); },
+    run: async (job) => {
+      started.push(job.id);
+      if (job.id === "standard-1") await firstDone;
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ["standard-1"]);
+  assert.deepEqual(pauses, [30_000]);
+  queued.push({ id: "standard-2", status: "queued", reviewLane: "standard" });
+  wakeNow();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ["standard-1", "standard-2"]);
+  finishFirst();
+  assert.deepEqual(await drained, { ran: 2 });
+});
+
+test("without a listening wake signal the drain keeps the short check interval", async () => {
+  const pauses = [];
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
+  const queued = [{ id: "standard-1", status: "queued", reviewLane: "standard" }];
+  const drained = drainReviewJobs({
+    jobs: {
+      state: () => ({ jobs: queued.map((job) => ({ ...job })) }),
+      claimNext: async () => queued.shift() ?? null,
+    },
+    concurrency: 1,
+    reservation: 0,
+    wake: { listening: () => false, next: () => new Promise(() => {}) },
+    sleep: (ms) => { pauses.push(ms); return new Promise(() => {}); },
+    run: async () => { await done; },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pauses, [250]);
+  finish();
+  assert.deepEqual(await drained, { ran: 1 });
+});

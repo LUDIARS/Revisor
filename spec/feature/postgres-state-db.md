@@ -57,9 +57,11 @@ SQLite からの写しはこの段では扱わない (R-7 の `state-db-copy.md`
 
 ## SPEC-POSTGRES-STATE-DB-TRANSACTIONS: 書き込みの順番
 
-- 書き込みの transaction は、始めに transaction の advisory lock
+- 書き込みの transaction (`mode: "write"`) は、始めに transaction の advisory lock
   (`revisor.state-write`) を取る。SQLite の `BEGIN IMMEDIATE` と同じく、書き込みを 1 本ずつに
-  する。行ごとの lock (`SKIP LOCKED`) に変えるのは KVS を入れる段 (R-6) で行う。
+  する。
+- 審査キュー (jobs) の書き込みは `mode: "rows"` で、全体の lock を取らずに行の lock
+  (`FOR UPDATE` / `FOR UPDATE SKIP LOCKED`) で守る (R-6。`kvs-signals.md` の SPEC-KVS-SIGNALS-ROW-LOCKS)。
 - 読み取りの transaction は `REPEATABLE READ READ ONLY`。
 - placeholder は今までの `?` のまま書き、`src/postgres/sql-placeholders.mjs` が `$n` に直す。
   文字列・識別子・注釈・dollar quote の中の `?` は直さない。
@@ -106,7 +108,8 @@ Postgres に移っても、この置き場は変えない。
 - SQLite から写すとき (R-7): sequence を `meta` の次の PR 番号と次の fast lane の順番に
   `setval` する。text に入れられない値 (NUL を含む記録など) が無いかを写す前に数える。
   → `state-db-copy.md` (`scripts/state-db-copy.mjs`) で実装した。
-- KVS を入れる段 (R-6): 書き込みの全体 lock を行ごとの lock (`SKIP LOCKED`) に変える。
+- KVS を入れる段 (R-6): 審査キューの書き込みを行ごとの lock (`SKIP LOCKED`) に変えた
+  (`kvs-signals.md`)。PR の記録の書き込みは全体の lock のまま。
 - 大きな塊の置き場 (R-5): 版 2 の `pull_request_blobs` (bytea) に決めた (`state-retention.md`)。
   写すとき (R-7) は、写す前に SQLite 側で保存期間を当てて塊を新しい置き場へ移し終えておく
   (`scripts/state-retention.mjs apply`)。それでも版 1 の text の表に行が残っていれば、

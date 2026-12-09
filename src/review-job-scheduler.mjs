@@ -9,11 +9,22 @@ import {
   QueueReadUnavailableError,
 } from "./queue-read-backoff.mjs";
 import { serviceLog } from "./service-log.mjs";
+import { IDLE_QUEUE_CHECK_MS } from "./kvs/job-wake.mjs";
 
 const DEFAULT_QUEUE_CHECK_INTERVAL_MS = 250;
 
-function wait(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+// 合図を受けないときの形 (KVS を使わない既定)。
+const NO_WAKE = Object.freeze({ listening: () => false, next: () => new Promise(() => {}) });
+
+function wait(milliseconds, { signal } = {}) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, milliseconds);
+    // 先に別のものが解けたら時計を外す (30 秒の時計がプロセスの終わりを引き延ばさないように)。
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
 }
 
 function queuedLane(job) {
@@ -43,6 +54,10 @@ async function readQueue(operation, read) {
  * job can arrive while standard work is already running. A short read-only check
  * keeps the reserved capacity responsive without repeatedly mutating the queue.
  *
+ * KVS の合図 (`wake`) を受けている間は、確認の間隔を `wakeCheckIntervalMs` (30 秒) に伸ばし、
+ * 合図が来たらすぐ確認する。 合図を受けていない間 (KVS が無い・落ちた) は今までどおり
+ * `queueCheckIntervalMs` (250 ms) で確認する。 合図を取りこぼしても、長い方の間隔で拾う。
+ *
  * キュー確認・取り出しの失敗は drain を終わらせない。走っている審査はそのまま進め、
  * 間隔を伸ばして確かめ直す。諦めるときも、走っている審査が終わるまで待ってから
  * 投げる。呼び手 (worker-command) は投げられたあとで段階プールを閉じるので、
@@ -57,6 +72,9 @@ export async function drainReviewJobs({
   run,
   reservation,
   queueCheckIntervalMs = DEFAULT_QUEUE_CHECK_INTERVAL_MS,
+  // KVS の「仕事が来た」合図 (`kvs/job-wake.mjs`) を受けている間の確認の間隔。
+  wakeCheckIntervalMs = IDLE_QUEUE_CHECK_MS,
+  wake = NO_WAKE,
   queueReadPolicy = {},
   logEvent = serviceLog,
   sleep = wait,
@@ -166,9 +184,16 @@ export async function drainReviewJobs({
         : 0;
       return heldFast > 0 ? { ran, heldFast } : { ran };
     }
-    await Promise.race([
-      ...active,
-      sleep(queueCheckIntervalMs),
-    ]);
+    const listening = wake.listening();
+    const pause = new AbortController();
+    try {
+      await Promise.race([
+        ...active,
+        sleep(listening ? wakeCheckIntervalMs : queueCheckIntervalMs, { signal: pause.signal }),
+        ...(listening ? [wake.next()] : []),
+      ]);
+    } finally {
+      pause.abort();
+    }
   }
 }

@@ -35,7 +35,7 @@
       "namePattern": "declareProcessDbRole|assertDbAccessAllowed|dbRoleForCommand|workerSpawnEnvironment|withoutDbRole|findRepositoryByRoot"
     },
     {
-      "pathPattern": "(^|/)src/(?:db-error|db-target|db-credentials).mjs$"
+      "pathPattern": "(^|/)src/(?:db-error|db-target|db-credentials|db-row-lock).mjs$"
     },
     {
       "pathPattern": "(^|/)src/postgres/[^/]+.(?:mjs|sql)$"

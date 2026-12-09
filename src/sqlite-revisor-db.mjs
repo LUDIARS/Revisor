@@ -179,7 +179,8 @@ function createSqliteDriver(database) {
     // 書き込みは先に書き込みロックを取る (BEGIN IMMEDIATE)。 取れない間は busy_timeout
     // の範囲で待つ。 これが旧 file lock の役割を担う (SPEC-DAEMONLESS-PROCESS-LOCKS)。
     begin(mode) {
-      database.exec(mode === "write" ? "BEGIN IMMEDIATE" : "BEGIN");
+      // "rows" (行の lock で守る書き込み) も SQLite ではファイル全体の書き込みロックになる。
+      database.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
       return connection;
     },
     close() {
