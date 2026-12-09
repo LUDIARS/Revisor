@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 // 持ち主・権限・統計は含めない (配備先のロールに依らず同じ値になるように)。
 
 /** 台帳の最新の版を当てたスキーマの指紋。 */
-export const EXPECTED_SCHEMA_FINGERPRINT = "8fd40528b47197acd5c398d7d749306116eb1439e9bb14ccc3b37b49253a179a";
+export const EXPECTED_SCHEMA_FINGERPRINT = "3d0ef9543552e54921164cffe6749579c649e9172d1baa79dd940fa19b915412";
 
 const FINGERPRINT_SQL = `
 WITH target AS (SELECT oid FROM pg_namespace WHERE nspname = current_schema())

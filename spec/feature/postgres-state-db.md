@@ -2,7 +2,7 @@
 
 状態 DB (PR 記録・審査キュー・登録リポジトリ・push handoff の台帳) を、SQLite に加えて Postgres
 でも開けるようにする。DB の移行計画の R-4 にあたる。切り替え (どちらで動かすかを本番で変える)・
-SQLite からの写し・blob の置き場はこの段では扱わない。
+SQLite からの写しはこの段では扱わない。大きな塊の置き場と保存期間は R-5 (`state-retention.md`)。
 
 ## SPEC-POSTGRES-STATE-DB: どちらで開くか
 
@@ -38,8 +38,16 @@ SQLite からの写し・blob の置き場はこの段では扱わない。
   ずれとして見つける。
 - 読み取り専用で開くときは適用せず、台帳と fingerprint を確かめるだけにする。
 
+版の一覧:
+
+| 版 | 名前 | 中身 |
+|---|---|---|
+| 1 | `baseline` | SQLite の最終形を写した基準のスキーマ (R-4) |
+| 2 | `pull_request_blobs` | 大きな塊を縮めて置く表 (R-5、`state-retention.md` の SPEC-STATE-RETENTION-BLOBS)。版 1 の text の塊の表は残す |
+
 表の形は SQLite と同じ列を持つ。違いは次のとおり。
 
+- 大きな塊の本文 (`pull_request_blobs.body`) は bytea (SQLite は BLOB)。アプリが gzip で縮める。
 - 記録 (`record` 列) は jsonb ではなく text に入れる。NUL を含む文字列とキーの順を SQLite と
   同じに保つため。
 - 文字列のキーは `COLLATE "C"` にする。並びを SQLite (バイト順) とそろえる。
@@ -98,4 +106,7 @@ Postgres に移っても、この置き場は変えない。
 - SQLite から写すとき (R-7): sequence を `meta` の次の PR 番号と次の fast lane の順番に
   `setval` する。text に入れられない値 (NUL を含む記録など) が無いかを写す前に数える。
 - KVS を入れる段 (R-6): 書き込みの全体 lock を行ごとの lock (`SKIP LOCKED`) に変える。
-- blob を移す段 (R-5): 大きな本文の置き場 (bytea か外の store) を決め、版 2 以降で足す。
+- 大きな塊の置き場 (R-5): 版 2 の `pull_request_blobs` (bytea) に決めた (`state-retention.md`)。
+  写すとき (R-7) は、写す前に SQLite 側で保存期間を当てて塊を新しい置き場へ移し終えておく
+  (`scripts/state-retention.mjs apply`)。それでも版 1 の text の表に行が残っていれば、
+  そのまま写してよい (アプリが優先して読み、掃除が移す)。版 1 の塊の表を落とすのは切り替えの後の版。

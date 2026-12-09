@@ -39,6 +39,7 @@ import {
 import { LIST_STATES, ListResponseCache, parseListIncludes, renderListResponse } from "./pr-list-cache.mjs";
 import { ensureReviewWorker } from "./worker-spawn.mjs";
 import { readWorkerState } from "./worker-state.mjs";
+import { startRetentionSchedule } from "./retention/retention-schedule.mjs";
 
 function isLocalApi(pathname) {
   return pathname === "/v1/repositories"
@@ -347,6 +348,8 @@ export async function startRevisor({
   createPullRequestDiffService = (options) => new PullRequestDiffService(options),
   stateStore,
   createReleaseService = (options) => new ReleaseService(options),
+  // 保存期間の掃除の時計 (spec/feature/state-retention.md)。 null で止める (テスト用)。
+  createRetentionSchedule = startRetentionSchedule,
 } = {}) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("Revisor port must be an integer from 1 to 65535.");
@@ -460,6 +463,11 @@ export async function startRevisor({
     );
   }
 
+  // 保存期間の掃除は DB の持ち主のサーバが持つ。 実体の DB を持たない差し替えの store では走らせない。
+  const retention = createRetentionSchedule && store?.database
+    ? createRetentionSchedule({ path: store.path, database: store.database, jobsPath: context.jobs.path })
+    : null;
+
   return {
     url: `http://127.0.0.1:${address.port}/`,
     queue,
@@ -470,7 +478,9 @@ export async function startRevisor({
     localPrService,
     releaseService,
     workerCount: settings.workerCount,
+    retention,
     close: async () => {
+      await retention?.stop();
       prWebSocket.close();
       await new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());

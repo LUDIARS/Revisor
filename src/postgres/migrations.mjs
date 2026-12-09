@@ -15,11 +15,13 @@ import { readFileSync } from "node:fs";
 
 const MIGRATION_FILES = Object.freeze([
   { version: 1, name: "baseline", file: "0001_baseline.sql" },
+  { version: 2, name: "pull_request_blobs", file: "0002_pull_request_blobs.sql" },
 ]);
 
 /** 当て済みの版の checksum (SHA-256、改行を LF にそろえた本文)。 版を足すときは行を足すだけ。 */
 export const FROZEN_CHECKSUMS = Object.freeze({
   1: "92cb6dc02cd0e87821f7e1b0eb547299173642c93484a184cb4e76a3cbdd5cff",
+  2: "7666eec640466816d2ff8b2cf6692a89877306466490b31608e2490a5d13be6e",
 });
 
 /** Windows の checkout (autocrlf) でも同じ本文・同じ checksum になるよう、改行を LF にそろえる。 */

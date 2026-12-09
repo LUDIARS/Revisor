@@ -59,7 +59,26 @@ test("keeps the log across restarts and truncates it only when oversized", async
 
     writeFileSync(logPath, "x".repeat(9 * 1024 * 1024));
     await ensureReviewWorker({ jobsPath, forkWorker: readyChild([]) });
-    assert.equal(statSync(logPath).size, 0, "an oversized log is truncated when reopened");
+    assert.match(readFileSync(logPath, "utf8"), /^# revisor worker log since \S+\n$/,
+      "an oversized log is truncated when reopened and starts a new segment");
+  } finally {
+    removeFixture(directory);
+  }
+});
+
+// ワーカーのログは 14 日で回す (spec/feature/state-retention.md)。 区切りの始まりは先頭の行。
+test("starts a new log segment once the current one is 14 days old", async () => {
+  const { directory, jobsPath } = fixture();
+  const logPath = workerLogPath(jobsPath);
+  const start = Date.parse("2026-12-01T00:00:00.000Z");
+  try {
+    await ensureReviewWorker({ jobsPath, forkWorker: readyChild([]), now: () => start });
+    assert.equal(readFileSync(logPath, "utf8"), "# revisor worker log since 2026-12-01T00:00:00.000Z\n");
+    writeFileSync(logPath, "worker output from the first day\n", { flag: "a" });
+    await ensureReviewWorker({ jobsPath, forkWorker: readyChild([]), now: () => start + 13 * 86_400_000 });
+    assert.match(readFileSync(logPath, "utf8"), /first day/, "a 13-day-old segment is kept");
+    await ensureReviewWorker({ jobsPath, forkWorker: readyChild([]), now: () => start + 15 * 86_400_000 });
+    assert.equal(readFileSync(logPath, "utf8"), "# revisor worker log since 2026-12-16T00:00:00.000Z\n");
   } finally {
     removeFixture(directory);
   }

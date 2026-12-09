@@ -38,9 +38,26 @@ test("the migrated schema has the expected fingerprint", async (t) => {
   assert.equal(actual, EXPECTED_SCHEMA_FINGERPRINT, `schema fingerprint is now ${actual}`);
   const shape = await readSchemaShape((text) => sql.unsafe(text));
   for (const table of ["meta", "repositories", "pull_requests", "pull_request_anatomia",
-    "pull_request_review_reports", "jobs", "job_previous_reviews", "push_handoffs", "schema_migrations"]) {
+    "pull_request_review_reports", "jobs", "job_previous_reviews", "push_handoffs", "pull_request_blobs", "schema_migrations"]) {
     assert.ok(shape.includes(`table\t${table}\tr`), `${table} is in the schema`);
   }
+});
+
+test("a database at version 1 with data gets version 2 and keeps its rows", async (t) => {
+  const { sql } = await emptyDatabase(t);
+  const [baseline] = revisorMigrations();
+  await sql.unsafe(`CREATE TABLE schema_migrations (
+    version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL,
+    applied_at timestamptz NOT NULL DEFAULT now())`);
+  await sql.unsafe(baseline.sql).simple();
+  await sql`INSERT INTO schema_migrations (version, name, checksum) VALUES (1, 'baseline', ${baseline.checksum})`;
+  await sql`INSERT INTO pull_request_anatomia (id, record) VALUES ('pr-1', '{"a":1}')`;
+  assert.deepEqual(await migrateRevisorSchema(sql), [2]);
+  const [{ record }] = await sql`SELECT record FROM pull_request_anatomia WHERE id = 'pr-1'`;
+  assert.equal(record, '{"a":1}', "version 2 leaves the version 1 rows for the application to move");
+  const [{ storage }] = await sql`SELECT attstorage AS storage FROM pg_attribute
+    WHERE attrelid = 'pull_request_blobs'::regclass AND attname = 'body'`;
+  assert.equal(storage, "e", "the already compressed body is not compressed again by TOAST");
 });
 
 test("two processes opening a fresh database at once apply the baseline exactly once", async (t) => {

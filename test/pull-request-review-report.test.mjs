@@ -12,6 +12,7 @@ import {
 } from "../src/pull-request-review-report.mjs";
 import { LocalPrStore } from "../src/state-store.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
+import { decodeBlob } from "../src/pull-request-blobs.mjs";
 
 const REPORT = Object.freeze({
   version: 3,
@@ -50,7 +51,10 @@ function rawRows(path, id) {
   const database = new DatabaseSync(path, { readOnly: true });
   try {
     const main = database.prepare("SELECT record FROM pull_requests WHERE id = ?").get(id);
-    const side = database.prepare("SELECT record FROM pull_request_review_reports WHERE id = ?").get(id);
+    // 塊は縮めた表 (pull_request_blobs) に置く。 版 1 の text の表には書かない。
+    assert.equal(database.prepare("SELECT 1 AS present FROM pull_request_review_reports WHERE id = ?").get(id), undefined);
+    const blob = database.prepare("SELECT encoding, sha256, body FROM pull_request_blobs WHERE pull_request_id = ? AND kind = 'review_report'").get(id);
+    const side = blob ? { record: JSON.stringify(decodeBlob(blob)) } : undefined;
     const split = database.prepare("SELECT value FROM meta WHERE key = 'review_report_split'").get();
     return {
       main: JSON.parse(main.record),

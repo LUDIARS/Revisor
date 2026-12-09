@@ -111,6 +111,14 @@ pre-push hook は登録を照会できないと push を通さない (fail close
 もこの hook を通るので、ワーカーが動いている間にサーバを止めると、その間の公開は失敗して保留に
 落ち、`revisor publish-pending` で後送する。
 
+## 運用者の保守の道具
+
+保存期間を既存の DB に当てる道具 (`scripts/state-retention.mjs`、`state-retention.md` の
+SPEC-STATE-RETENTION-EXISTING-DB) は、サーバを止めた状態で運用者が手で走らせ、DB を直接開く。
+CLI の入口 (`cli.mjs`) を通らず役割の宣言を持たないので、境界の印では断られない。書き込む
+`apply` と `vacuum` は `--service-stopped` を要求し、審査ワーカーが動いていれば断る。Revisor の
+コードはこの道具を呼ばない。
+
 ## 残っているもの
 
 - サーバが壊れて起動しないときに、Revisor を通さずに変更を入れる経路は無い (以前のバイパス

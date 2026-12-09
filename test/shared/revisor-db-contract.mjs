@@ -295,17 +295,17 @@ export function defineRevisorDbContract(kind) {
     assert.equal(settled.request.previousReview ?? null, null);
   });
 
-  test(`[${kind}] abandoning ends only the jobs of that PR and trimming keeps unsettled jobs`, async (t) => {
+  test(`[${kind}] abandoning ends only the jobs of that PR and settled jobs are not trimmed by count`, async (t) => {
     const { make } = await openStores(t, { createId: counter("job"), now: ticking() });
-    const jobs = make(JobStore, { maxJobs: 2 });
+    const jobs = make(JobStore);
     await jobs.enqueue(jobRequest({ localPrId: "pr-a", headSha: "a1" }));
     await jobs.enqueue(jobRequest({ localPrId: "pr-b", number: 2, headSha: "b1" }));
     const abandoned = await jobs.abandonForLocalPr("pr-a", "stalled");
     assert.deepEqual(abandoned.map((job) => job.error), ["stalled"]);
     await jobs.enqueue(jobRequest({ localPrId: "pr-c", number: 3, headSha: "c1" }));
     const remaining = await jobs.list();
-    assert.equal(remaining.length, 2, "the settled job was trimmed");
-    assert.deepEqual(remaining.map((job) => job.localPrId).sort(), ["pr-b", "pr-c"]);
+    assert.equal(remaining.length, 3, "settled jobs leave by the retention period, not by a count");
+    assert.deepEqual(remaining.map((job) => job.localPrId).sort(), ["pr-a", "pr-b", "pr-c"]);
   });
 
   test(`[${kind}] parallel claims from two queues never take the same job`, async (t) => {

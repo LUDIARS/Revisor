@@ -1,15 +1,23 @@
 import { getMeta, setMeta } from "./revisor-db.mjs";
 
 const SCHEMA_KEY = "pr_list_revision_schema";
+// 版 2 で塊の表 (pull_request_blobs) の trigger を足した。 古い版の DB は開いたときに足す。
+const SCHEMA_VERSION = "2";
 const REVISION_KEY = "pr_list_revision";
-const TABLES = ["pull_requests", "pull_request_anatomia", "pull_request_review_reports", "repositories"];
+const TABLES = [
+  "pull_requests",
+  "pull_request_anatomia",
+  "pull_request_review_reports",
+  "pull_request_blobs",
+  "repositories",
+];
 
 /** @implements SPEC-PR-LIST-REVISION */
 export async function ensurePrListRevision(db) {
-  if (await getMeta(db, SCHEMA_KEY) === "1") return;
+  if (await getMeta(db, SCHEMA_KEY) === SCHEMA_VERSION) return;
   await db.transaction(async (tx) => {
     // Another process may have installed the triggers while we waited for the lock.
-    if (await getMeta(tx, SCHEMA_KEY) === "1") return;
+    if (await getMeta(tx, SCHEMA_KEY) === SCHEMA_VERSION) return;
     if (await getMeta(tx, REVISION_KEY) === null) await setMeta(tx, REVISION_KEY, "0");
     for (const table of TABLES) {
       for (const operation of ["INSERT", "UPDATE", "DELETE"]) {
@@ -22,7 +30,7 @@ export async function ensurePrListRevision(db) {
           END`);
       }
     }
-    await setMeta(tx, SCHEMA_KEY, "1");
+    await setMeta(tx, SCHEMA_KEY, SCHEMA_VERSION);
   });
 }
 

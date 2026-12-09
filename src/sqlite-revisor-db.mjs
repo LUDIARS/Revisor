@@ -21,6 +21,20 @@ const BASE_SCHEMA = Object.freeze([
   "CREATE TABLE IF NOT EXISTS pull_request_anatomia (id TEXT PRIMARY KEY, record TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS pull_request_review_reports (id TEXT PRIMARY KEY, record TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, record TEXT NOT NULL)",
+  // PR の大きな塊 (解析結果・審査レポート本文) を gzip で縮めて置く (src/pull-request-blobs.mjs)。
+  // Postgres の版 2 (src/postgres/migrations/0002_pull_request_blobs.sql) と同じ列。
+  `CREATE TABLE IF NOT EXISTS pull_request_blobs (
+    pull_request_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('anatomia', 'review_report')),
+    attempt_id TEXT,
+    encoding TEXT NOT NULL CHECK (encoding = 'gzip'),
+    sha256 TEXT NOT NULL,
+    raw_bytes INTEGER NOT NULL,
+    stored_bytes INTEGER NOT NULL,
+    body BLOB NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (pull_request_id, kind)
+  )`,
 ]);
 
 // 同じプロセスで同じファイルを開いた口は、 接続が別でも 1 本ずつ通す。

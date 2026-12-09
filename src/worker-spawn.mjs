@@ -1,8 +1,9 @@
 import { fork } from "node:child_process";
-import { closeSync, fchmodSync, openSync, statSync, truncateSync } from "node:fs";
+import { closeSync, fchmodSync, openSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { workerSpawnEnvironment } from "./db-access-boundary.mjs";
 import { isLockHeld } from "./file-lock.mjs";
+import { rotateWorkerLog } from "./retention/worker-log-retention.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("./cli.mjs", import.meta.url));
 
@@ -28,16 +29,16 @@ export function workerLogPath(jobsPath) {
 }
 
 /**
- * ワーカーログを追記モードで開く。 肥大した場合は開くときだけ切り詰める
- * (稼働中の rename は Windows で失敗するため)。 開けない場合は null を返し、
+ * ワーカーログを追記モードで開く。 保存期間 (14 日) を過ぎたか肥大した場合は、 開くときだけ
+ * 切り詰めて新しい区切りを始める (稼働中の rename は Windows で失敗するため。
+ * `retention/worker-log-retention.mjs`)。 開けない場合は null を返し、
  * ログが取れないことを理由に起動そのものを止めない。
  */
-function openWorkerLog(jobsPath) {
+function openWorkerLog(jobsPath, nowMs) {
   const path = workerLogPath(jobsPath);
   let fd = null;
   try {
-    const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
-    if (size > WORKER_LOG_MAX_BYTES) truncateSync(path, 0);
+    rotateWorkerLog(path, { nowMs, maxBytes: WORKER_LOG_MAX_BYTES });
     fd = openSync(path, "a", 0o600);
     // Worker output can contain checkout paths and diagnostics from invoked
     // tools, so keep the local diagnostic log private like the state files.
@@ -70,6 +71,7 @@ export async function ensureReviewWorker({
   env = process.env,
   forkWorker = (options) => fork(CLI_PATH, ["run-worker"], options),
   readyTimeoutMs = 15_000,
+  now = Date.now,
 } = {}) {
   // presence は起動したワーカー自身が自分の生存期間だけ保持する。 ここで取ってしまうと、
   // 起動した子が自分の presence を取れない。 判定は「生きている保持者が居るか」だけ。
@@ -80,7 +82,7 @@ export async function ensureReviewWorker({
   // 出力はファイル fd へ直接向ける。 親が pipe で受けると、 親 (serve) が先に
   // 終わったときに子が EPIPE で死ぬ。 fd は子へ渡ったら親側では閉じる — 開いたまま
   // 抱えると、 次の起動でログを掴んだままの残骸になる。
-  const logFd = openWorkerLog(jobsPath);
+  const logFd = openWorkerLog(jobsPath, now());
   let child;
   try {
     child = forkWorker({

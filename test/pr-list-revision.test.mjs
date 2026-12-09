@@ -100,7 +100,7 @@ test("installation is idempotent, preserves existing records, and missing tokens
     assert.equal((await readPrListRevision(rawPort(database))), before);
     assert.equal(database.prepare("SELECT record FROM pull_requests WHERE id = ?").get("existing").record,
       '{"status":"open"}');
-    assert.equal(database.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name LIKE 'pr_list_revision_%'").get().n, 12);
+    assert.equal(database.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name LIKE 'pr_list_revision_%'").get().n, 15);
     other.prepare("DELETE FROM meta WHERE key = ?").run("pr_list_revision");
     assert.equal((await readPrListRevision(rawPort(database))), null);
   });

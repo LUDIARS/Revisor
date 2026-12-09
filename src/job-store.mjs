@@ -130,7 +130,6 @@ export class JobStore {
     legacyPath,
     now = () => new Date().toISOString(),
     createId = randomUUID,
-    maxJobs = 200,
   } = {}) {
     // `path` は SQLite の DB のファイルで、ワーカーの presence / log の名前の基準でもある
     // (Postgres でも残る)。 `database` はどの実装で開くか。
@@ -139,7 +138,11 @@ export class JobStore {
     this.legacyPath = legacyPath ?? resolveLegacyJobsPath();
     this.now = now;
     this.createId = createId;
-    this.maxJobs = maxJobs;
+  }
+
+  /** DB を開き、 SQLite の一回きりの移行を済ませる (保存期間の掃除の前に表を揃える)。 */
+  async ready() {
+    await this.#database();
   }
 
   /** 開いた口を閉じる。 短命の CLI が使い終えたときに呼ぶ。 */
@@ -275,11 +278,6 @@ export class JobStore {
     await this.#saveJob(tx, job);
   }
 
-  async #deleteJob(tx, id) {
-    await tx.exec("DELETE FROM jobs WHERE id = ?", [id]);
-    await dropPreviousReview(tx, id);
-  }
-
   /**
    * 投入する。 同じ (repo, number, head) の job が未終了なら、それが既に求められている
    * 実行なのでそのまま返す。 `force` は終了済み job の履歴を残したまま新しい実行を作る
@@ -322,7 +320,6 @@ export class JobStore {
       if (detached.previousReview) {
         await storePreviousReview(tx, job.id, detached.request, detached.previousReview, timestamp);
       }
-      await this.#trim(tx);
       return {
         job: { ...job, request: { ...job.request, previousReview: detached.previousReview } },
         created: true,
@@ -509,18 +506,5 @@ export class JobStore {
       },
       jobs,
     };
-  }
-
-  // 終局した job だけを古い順に落とす。 未終了の job を数合わせで消すと、実行中の
-  // ワーカーが自分の job を見失う。
-  async #trim(tx) {
-    const { count } = await queryOne(tx, "SELECT count(*) AS count FROM jobs");
-    const excess = count - this.maxJobs;
-    if (excess <= 0) return;
-    const settled = await tx.query(
-      "SELECT id FROM jobs WHERE status IN ('completed', 'failed') ORDER BY created_at, id LIMIT ?",
-      [excess],
-    );
-    for (const { id } of settled) await this.#deleteJob(tx, id);
   }
 }

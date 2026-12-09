@@ -159,6 +159,11 @@ export class LocalPrStore {
   #db = null;
   #opening = null;
 
+  /** DB を開き、 SQLite の一回きりの移行を済ませる (保存期間の掃除の前に表を揃える)。 */
+  async ready() {
+    await this.#database();
+  }
+
   /** Release the connection owned by short-lived CLI operations. */
   async close() {
     const opening = this.#opening;
@@ -319,8 +324,9 @@ export class LocalPrStore {
   async #savePullRequest(tx, record, { anatomiaTouched = true, reviewReportTouched = true } = {}) {
     const { light, anatomia, reviewReport } = detachHeavy(record);
     await savePullRequestRow(tx, record.id, light);
-    if (anatomiaTouched) await writeAnatomia(tx, record.id, anatomia);
-    if (reviewReportTouched) await writeReviewReport(tx, record.id, reviewReport);
+    const blobOptions = { attemptId: record.jobId ?? null, at: this.now() };
+    if (anatomiaTouched) await writeAnatomia(tx, record.id, anatomia, blobOptions);
+    if (reviewReportTouched) await writeReviewReport(tx, record.id, reviewReport, blobOptions);
   }
 
   /** 一覧の `include=reviewReport` 用。 指定した PR の本文だけを読む。 */
@@ -546,11 +552,17 @@ export class LocalPrStore {
     return outcome.pullRequest;
   }
 
+  /**
+   * イベントを 1 つ足す。 大きな塊 (解析結果・レポート本文) は読まない (遅れて読む)。 返す記録は
+   * 一覧用の形 (塊を持たない)。 本体に塊が残っている旧形式の記録だけ、 付けて別の表へ移す。
+   */
   async appendPullRequestEvent(id, event) {
     const updated = await this.#mutate(async (tx) => {
       const loaded = await this.#loadPullRequest(tx, id);
       if (!loaded) throw new RevisorError(`Local PR '${id}' was not found.`);
-      const record = await attachHeavy(loaded, tx, id);
+      const legacyInline = loaded.inline || loaded.reportInline;
+      // 塊を本体に持たない記録は、一覧用の形 (レポートの版を含む) のまま書き直す。
+      const record = legacyInline ? await attachHeavy(loaded, tx, id) : loaded.light;
       const lifecycleEvents = Array.isArray(record.lifecycleEvents)
         ? record.lifecycleEvents
         : [];
@@ -562,6 +574,10 @@ export class LocalPrStore {
       });
       record.lifecycleEvents = lifecycleEvents.slice(-MAX_PULL_REQUEST_EVENTS);
       record.updatedAt = this.now();
+      if (!legacyInline) {
+        await savePullRequestRow(tx, id, record);
+        return attachReviewReport(record, undefined);
+      }
       await this.#savePullRequest(tx, record, {
         anatomiaTouched: loaded.inline,
         reviewReportTouched: loaded.reportInline,

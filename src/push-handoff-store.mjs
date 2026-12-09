@@ -8,6 +8,11 @@ const TABLE_SCHEMA = `CREATE TABLE IF NOT EXISTS push_handoffs (
   session_id TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL,
   updated_at TEXT NOT NULL)`;
 
+/** SQLite の台帳の表を整える (Postgres の表は台帳の基準のスキーマにある)。 */
+export async function ensurePushHandoffTable(db) {
+  if (isSqliteDb(db)) await db.exec(TABLE_SCHEMA);
+}
+
 /** 台帳の状態が、呼ぶ側の思っていた状態 (from) から既に動いていた。 */
 export class HandoffTransitionConflictError extends Error {
   constructor() {
@@ -26,7 +31,7 @@ export class PushHandoffStore {
   static async open(path, { database = resolveDbTarget() } = {}) {
     const db = await openRevisorDb(path, { database });
     try {
-      if (isSqliteDb(db)) await db.exec(TABLE_SCHEMA);
+      await ensurePushHandoffTable(db);
     } catch (error) {
       await db.close();
       throw error;

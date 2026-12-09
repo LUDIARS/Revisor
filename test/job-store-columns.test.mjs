@@ -5,12 +5,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { JobStore } from "../src/job-store.mjs";
+import { applyQueueRetention } from "../src/retention/queue-retention.mjs";
+import { retentionCutoffs } from "../src/retention/retention-policy.mjs";
+import { openRevisorDb } from "../src/revisor-db.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 // jobs 表を軽くする (R0-2): キューの値は列で読み、 前回の審査は参照で持ち、
 // 終わった job の request は要約にする。
 
-function storeFixture({ maxJobs } = {}) {
+function storeFixture() {
   const directory = mkdtempSync(join(tmpdir(), "revisor-job-columns-"));
   let sequence = 0;
   return {
@@ -19,7 +22,6 @@ function storeFixture({ maxJobs } = {}) {
       path: join(directory, "revisor.db"),
       createId: () => `job-${++sequence}`,
       now: () => new Date(1_700_000_000_000 + sequence * 1_000).toISOString(),
-      ...(maxJobs ? { maxJobs } : {}),
     }),
   };
 }
@@ -245,17 +247,25 @@ test("a row written by an older process without columns is picked up", async () 
   }
 });
 
-test("trimming old settled jobs also removes their previous review rows", async () => {
-  const fixture = storeFixture({ maxJobs: 2 });
+test("the retention removes old settled jobs together with their previous review rows", async () => {
+  const fixture = storeFixture();
   try {
     const first = await fixture.store.enqueue(request({ previousReview: previousReview() }));
     // 中身を消し損ねた行を作る (掃除の経路の後始末を確かめる)。
     withRawDatabase(fixture.store.path, (database) => {
       database.prepare("UPDATE jobs SET status = 'completed' WHERE id = ?").run(first.job.id);
     });
-    await fixture.store.enqueue(request({ localPrId: "pr-2", number: 2, headSha: "bbb" }));
-    await fixture.store.enqueue(request({ localPrId: "pr-3", number: 3, headSha: "ccc" }));
+    const queued = await fixture.store.enqueue(request({ localPrId: "pr-2", number: 2, headSha: "bbb" }));
+    const db = await openRevisorDb(fixture.store.path);
+    try {
+      // 30 日後に掃除する。 終わった job だけが消え、待っている job は残る。
+      const result = await applyQueueRetention(db, { cutoffs: retentionCutoffs(Date.parse("2024-01-01T00:00:00.000Z")) });
+      assert.equal(result.jobsDeleted, 1);
+    } finally {
+      await db.close();
+    }
     assert.equal(await fixture.store.get(first.job.id), null);
+    assert.equal((await fixture.store.get(queued.job.id)).status, "queued");
     assert.deepEqual(previousReviewRows(fixture.store.path), []);
   } finally {
     removeFixture(fixture.directory);

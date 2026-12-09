@@ -38,3 +38,12 @@ test("the baseline keeps the dialect decisions of the SQLite shape", () => {
   assert.match(sql, /CREATE SEQUENCE revisor_pull_request_number_seq/);
   assert.match(sql, /CREATE SEQUENCE revisor_fast_lane_seq/);
 });
+
+test("version 2 adds the compressed blob table and leaves the version 1 text tables in place", () => {
+  const { sql } = revisorMigrations()[1];
+  assert.match(sql, /CREATE TABLE pull_request_blobs \(/);
+  assert.match(sql, /\bbody bytea NOT NULL/);
+  assert.match(sql, /PRIMARY KEY \(pull_request_id, kind\)/);
+  assert.match(sql, /CREATE TRIGGER pr_list_revision_pull_request_blobs/);
+  assert.doesNotMatch(sql, /DROP TABLE/, "the version 1 tables stay until the switch-over");
+});

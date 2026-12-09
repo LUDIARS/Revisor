@@ -1,12 +1,13 @@
 import { queryOne } from "./db-port.mjs";
 import { getMeta, setMeta } from "./revisor-db.mjs";
+import { BLOB_KINDS, readBlob, writeBlob } from "./pull-request-blobs.mjs";
 
 // PR 記録の `reviewReport` (審査レポート本文) は `pull_request_review_reports` に置き、
 // `pull_requests.record` には入れない。 レポートは登録チェック単位の出力を持ち、 全件で
 // PR 記録の 9 割超 (2026-10-02 実測 277 MB / 290 MB) を占める。 本体に入れたままだと、
 // 一覧・リポジトリ一覧・Test Workflow・自動マージのスイープが毎回 DB 全体を JSON.parse し、
 // 1 回 4 秒前後イベントループを止めていた。 一覧には版だけを残し、 本文は単一 PR の取得で
-// 付け戻す。 `pull-request-anatomia.mjs` と同じ形。
+// 付け戻す。 `pull-request-anatomia.mjs` と同じ形。 置き場は縮めた塊の表 (`pull-request-blobs.mjs`)。
 
 const SPLIT_MIGRATED_KEY = "review_report_split";
 // `"reviewReportVersion":` を拾わないよう、 キー名を引用符とコロンまで含めて探す。
@@ -44,17 +45,16 @@ export function attachReviewReport(light, reviewReport) {
 }
 
 /** 別テーブルの本文。 行が無ければ undefined (記録にキーが無かった状態)。 */
-export async function readReviewReport(db, id) {
-  const row = await queryOne(db, "SELECT record FROM pull_request_review_reports WHERE id = ?", [id]);
-  return row ? JSON.parse(row.record) : undefined;
+export function readReviewReport(db, id) {
+  return readBlob(db, id, BLOB_KINDS.REVIEW_REPORT);
 }
 
 /** 複数 PR の本文をまとめて読む (一覧の `include=reviewReport` 用)。 */
 export async function readReviewReports(db, ids) {
   const reports = new Map();
   for (const id of ids) {
-    const row = await queryOne(db, "SELECT record FROM pull_request_review_reports WHERE id = ?", [id]);
-    if (row) reports.set(id, JSON.parse(row.record));
+    const report = await readReviewReport(db, id);
+    if (report !== undefined) reports.set(id, report);
   }
   return reports;
 }
@@ -62,17 +62,13 @@ export async function readReviewReports(db, ids) {
 /**
  * 本文を書く。 null は「本文を捨てた」 (再審査の初期化) という値なので行として残し、
  * キーごと無い (undefined) ときだけ行を消す。 往復で記録の形を変えないため。
+ * 試行の id は本文の `attemptId` (無ければ引数の `attemptId`)。
  */
-export async function writeReviewReport(tx, id, reviewReport) {
-  if (reviewReport === undefined) {
-    await tx.exec("DELETE FROM pull_request_review_reports WHERE id = ?", [id]);
-    return;
-  }
-  await tx.exec(
-    "INSERT INTO pull_request_review_reports (id, record) VALUES (?, ?)"
-    + " ON CONFLICT(id) DO UPDATE SET record = excluded.record",
-    [id, JSON.stringify(reviewReport)],
-  );
+export function writeReviewReport(tx, id, reviewReport, { attemptId = null, at } = {}) {
+  const attempt = typeof reviewReport?.attemptId === "string" && reviewReport.attemptId
+    ? reviewReport.attemptId
+    : attemptId;
+  return writeBlob(tx, id, BLOB_KINDS.REVIEW_REPORT, reviewReport, { attemptId: attempt, at });
 }
 
 /** 本体に本文を持つ旧形式の記録を残しているか。 移行済みの database は読むだけで済ませる。 */
@@ -113,7 +109,7 @@ export async function splitInlineReviewReportBatch(tx, {
     // 入れ子の値に同じキー名が在っただけの記録は、 本体に何も持っていない。 id 順の
     // カーソルで進むので、 こうした記録で同じバッチを繰り返すことはない。
     if (!inline) continue;
-    await writeReviewReport(tx, id, reviewReport);
+    await writeReviewReport(tx, id, reviewReport, { attemptId: light.jobId ?? null });
     await tx.exec("UPDATE pull_requests SET record = ? WHERE id = ?", [JSON.stringify(light), id]);
     moved += 1;
   }
