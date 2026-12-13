@@ -5,7 +5,21 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { resolveDbPath, withImmediateTransaction } from "./revisor-db.mjs";
+import { resolveStateAnchorPath } from "./revisor-db.mjs";
+
+// quizzes.db は審査の状態 DB (SQLite / Postgres の port) と別の SQLite ファイルなので、
+// 書き込みの直列化はここで BEGIN IMMEDIATE を直接取る。
+function withImmediateTransaction(database, work) {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    database.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try { database.exec("ROLLBACK"); } catch { /* the original error matters */ }
+    throw error;
+  }
+}
 
 export const QUIZ_DB_FILE = "quizzes.db";
 const DEFAULT_LIST_LIMIT = 30;
@@ -13,7 +27,7 @@ const MAX_LIST_LIMIT = 200;
 
 /** @implements SPEC-SERVICE-QUIZ-STORE */
 export function resolveQuizDbPath(env = process.env) {
-  return join(dirname(resolveDbPath(env)), QUIZ_DB_FILE);
+  return join(dirname(resolveStateAnchorPath(env)), QUIZ_DB_FILE);
 }
 
 function openQuizDatabase(path) {
