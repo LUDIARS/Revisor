@@ -8,12 +8,14 @@
 #include "worker/worker_spawn.hpp"
 
 #include "lapilli/fs.hpp"
+#include "lapilli/process.hpp"
 #include "lapilli/test/check.hpp"
 
 #include <chrono>
-#include <cstdlib>
+#include <optional>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -190,8 +192,10 @@ LAPILLI_TEST("a start that fails is reported as the spawn error") {
 
 #ifndef _WIN32
 LAPILLI_TEST("the real worker starts, drains an empty queue and ends") {
-    const char* binary = std::getenv("REVISOR_NATIVE_BIN");
-    if (binary == nullptr || *binary == '\0') return;
+    const std::optional<std::string> binary_value =
+        lapilli::process::env_get(lapilli::process::current_environment(), "REVISOR_NATIVE_BIN");
+    if (!binary_value || binary_value->empty()) return;
+    const std::string binary = *binary_value;
     TempDir dir;
     EnvList env = {{"PATH", "/usr/bin:/bin"}, {"HOME", dir.text()}, {"XDG_CONFIG_HOME", dir.text("config")}};
     const revisor::cli::Env store_env(worker_spawn_environment(env));
@@ -199,6 +203,7 @@ LAPILLI_TEST("the real worker starts, drains an empty queue and ends") {
     {
         revisor::store::declare_process_db_role(revisor::store::DbRole::server);
         revisor::store::JobStore jobs(store_env);
+        jobs.ready();
         jobs_path = jobs.path();
         jobs.close();
     }
@@ -210,6 +215,7 @@ LAPILLI_TEST("the real worker starts, drains an empty queue and ends") {
     const EnsureWorkerResult result = ensure_review_worker(options);
     LAPILLI_CHECK(result.started);
     LAPILLI_CHECK(result.pid > 0);
+    LAPILLI_CHECK(result.log_path.has_value());
     const auto deadline = std::chrono::steady_clock::now() + 10s;
     std::string log;
     while (std::chrono::steady_clock::now() < deadline) {
@@ -217,6 +223,8 @@ LAPILLI_TEST("the real worker starts, drains an empty queue and ends") {
         if (log.find("review(s) completed") != std::string::npos) break;
         std::this_thread::sleep_for(20ms);
     }
+    if (log.find("Revisor worker: 0 review(s) completed.") == std::string::npos)
+        std::cerr << "worker log: " << log << '\n';
     LAPILLI_CHECK(log.find("Revisor worker: 0 review(s) completed.") != std::string::npos);
 }
 #endif

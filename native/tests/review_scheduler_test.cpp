@@ -6,11 +6,12 @@
 #include "worker/review_worker.hpp"
 #include "worker/stage_child.hpp"
 
+#include "lapilli/process.hpp"
 #include "lapilli/test/check.hpp"
 
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
+#include <optional>
 #include <future>
 #include <map>
 #include <mutex>
@@ -626,8 +627,10 @@ LAPILLI_TEST("each review concern has its own pool and an unknown stage is refus
 // ---- the review-stage child ----
 
 LAPILLI_TEST("the stage child reports progress and the stage's error") {
-    const char* binary = std::getenv("REVISOR_NATIVE_BIN");
-    if (binary == nullptr || *binary == '\0') return;
+    const std::optional<std::string> binary_value =
+        lapilli::process::env_get(lapilli::process::current_environment(), "REVISOR_NATIVE_BIN");
+    if (!binary_value || binary_value->empty()) return;
+    const std::string binary = *binary_value;
     ChildStageOptions options;
     options.executable = binary;
     const StageLauncher launch = child_stage_launcher(options);
