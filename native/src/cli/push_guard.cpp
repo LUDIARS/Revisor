@@ -317,6 +317,10 @@ void update_push_guard(ApiClient& api, const Json* repository_name, Json push_gu
 
 } // namespace
 
+std::optional<std::pair<std::string, std::string>> non_special_location(std::string_view opaque) {
+    return non_special_host_path(opaque);
+}
+
 std::string now_iso() {
     const auto now = std::chrono::system_clock::now();
     const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();

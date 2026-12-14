@@ -6,6 +6,7 @@
 #include "cli/local_pr_commands.hpp"
 #include "cli/push_guard.hpp"
 #include "cli/service_versions.hpp"
+#include "cli/push_command.hpp"
 #include "cli/simple_commands.hpp"
 #include "common/node_path.hpp"
 #include "common/js_value.hpp"
@@ -188,7 +189,7 @@ int run(const Args& args, const Io& io) {
         io.out << write_local_version(repo ? *repo : node_path::cwd(), args[2]) << "\n";
         return 0;
     }
-    if (args[0] == "push") not_ported(args, 1);
+    if (args[0] == "push") return run_push_command(args, env, io);
     if (args[0] == "guard-push") return run_guard_push(args, env, io);
     if ((args[0] != "serve" && args[0] != "ui") || args.size() != 1) {
         throw CliError("Unknown command '" + join_args(args) + "'.");

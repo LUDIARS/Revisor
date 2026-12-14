@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const cli = join(repoRoot, "src/cli.mjs");
@@ -237,6 +238,8 @@ writeFileSync(join(work, "Excubitor", "catalog", "services.yaml"), [
   "services:",
   "  - code: other",
   "    port: 1",
+  "  - code: concordia",
+  `    port: ${port}`,
   "  - code: revisor",
   "    name: Revisor",
   `    port: ${port}`,
@@ -331,6 +334,140 @@ writeFileSync(join(files, "zero.json"), "0");
 writeFileSync(join(files, "string.json"), "\"text\"");
 
 const ok = (body) => [200, body];
+
+// Checkouts for `push` (the branch push). Example/Tool uses the GitHub workflow, so the push goes
+// with the environment's own Git credentials to origin; the case environment rewrites that origin
+// (url.<bare>.pushInsteadOf) to a local bare repository, so nothing leaves the machine.
+const toolOrigin = "https://github.com/Example/Tool.git";
+const toolSshOrigin = "ssh://git@github.com/Example/Tool.git";
+function branchCheckout(name, origin) {
+  const dir = join(work, "repos", name);
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "base");
+  git(dir, "checkout", "-q", "-b", "feat/x");
+  writeFileSync(join(dir, "b.txt"), "b\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "feature");
+  if (origin) git(dir, "remote", "add", "origin", origin);
+  return dir;
+}
+const branchRepo = branchCheckout("branch", toolOrigin);
+const sshBranchRepo = branchCheckout("branch-ssh", toolSshOrigin);
+const portBranchRepo = branchCheckout("branch-port", "ssh://git@github.com:22/Example/Tool.git");
+const otherOriginRepo = branchCheckout("branch-other", "https://example.invalid/Example/Tool.git");
+const noOriginRepo = branchCheckout("branch-none", null);
+// A pre-push hook that refuses and reports the authorization flags the push carried.
+const hookRepo = branchCheckout("branch-hook", toolOrigin);
+writeFileSync(join(hookRepo, ".git", "hooks", "pre-push"),
+  "#!/bin/sh\necho \"flags:$REVISOR_BRANCH_PUBLISHING:$REVISOR_PUBLISHING:$ALLOW_MAIN_PUSH:$GIT_TERMINAL_PROMPT\" >&2\nexit 1\n", { mode: 0o755 });
+const worktree = join(work, "repos", "branch-worktree");
+git(branchRepo, "worktree", "add", "-q", "-b", "wt-branch", worktree, "feat/x");
+const detached = join(work, "repos", "branch-detached");
+git(branchRepo, "worktree", "add", "-q", "--detach", detached, "main");
+git(branchRepo, "checkout", "-q", "main");
+const bare = join(work, "remotes", "tool.git");
+mkdirSync(bare, { recursive: true });
+git(bare, "init", "-q", "--bare");
+const insteadOf = (from, to = bare) => ({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${to}.pushInsteadOf`, GIT_CONFIG_VALUE_0: from });
+const toolRegistration = (dir, extra = {}) => ({ "GET /v1/repositories": ok({ repositories: [
+  { repository: "Other/Thing", rootPath: "/srv/other" },
+  { repository: "Example/Tool", rootPath: dir, baseRef: "main", workflow: "github", ...extra },
+] }) });
+
+// Checkouts for `push --handoff`. Cc is the fake API too (concordia in the catalog above).
+const handoffRepo = join(work, "repos", "handoff");
+mkdirSync(handoffRepo, { recursive: true });
+git(handoffRepo, "init", "-q", "-b", "main");
+writeFileSync(join(handoffRepo, "a.txt"), "a\n");
+git(handoffRepo, "add", ".");
+git(handoffRepo, "commit", "-q", "-m", "base");
+const handoffBase = git(handoffRepo, "rev-parse", "HEAD");
+writeFileSync(join(handoffRepo, "b.txt"), "b\n");
+git(handoffRepo, "add", ".");
+git(handoffRepo, "commit", "-q", "-m", "rewritten");
+const handoffHead = git(handoffRepo, "rev-parse", "HEAD");
+git(handoffRepo, "tag", "-a", "-m", "release", "v1.0.0", handoffHead);
+git(handoffRepo, "tag", "-a", "-m", "release", "v9.9.9", handoffHead);
+const handoffTag = git(handoffRepo, "rev-parse", "refs/tags/v1.0.0");
+const handoffOtherTag = git(handoffRepo, "rev-parse", "refs/tags/v9.9.9");
+git(handoffRepo, "remote", "add", "origin", "https://github.com/LUDIARS/Sample.git");
+const scpHandoffRepo = join(work, "repos", "handoff-scp");
+git(work, "clone", "-q", handoffRepo, scpHandoffRepo);
+git(scpHandoffRepo, "remote", "set-url", "origin", "git@github.com:LUDIARS/Sample.git");
+const handoffId = "0b6f3c1e-2d4a-4c5b-9e8f-1a2b3c4d5e6f";
+const handoff = (extra = {}) => ({
+  id: handoffId,
+  repository: "LUDIARS/Sample",
+  cwd: handoffRepo,
+  reason: "履歴の差し替え (承認済み)",
+  updates: [{ ref: "refs/heads/main", oldSha: handoffBase, newSha: handoffHead }],
+  ...extra,
+});
+const handoffFile = (name, value) => {
+  const path = join(files, `handoff-${name}.json`);
+  writeFileSync(path, typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value));
+  return path;
+};
+const handoffFiles = {
+  valid: handoffFile("valid", handoff()),
+  tag: handoffFile("tag", handoff({ updates: [
+    { ref: "refs/heads/main", oldSha: handoffBase, newSha: handoffHead },
+    { ref: "refs/tags/v1.0.0", oldSha: zero, newSha: handoffTag },
+  ] })),
+  wrongTag: handoffFile("wrong-tag", handoff({ updates: [{ ref: "refs/tags/v1.0.0", oldSha: zero, newSha: handoffOtherTag }] })),
+  tagOnBranch: handoffFile("tag-on-branch", handoff({ updates: [{ ref: "refs/heads/main", oldSha: handoffBase, newSha: handoffTag }] })),
+  missingObject: handoffFile("missing-object", handoff({ updates: [{ ref: "refs/heads/main", oldSha: handoffBase, newSha: "1".repeat(40) }] })),
+  scp: handoffFile("scp", handoff({ cwd: scpHandoffRepo })),
+  dotted: handoffFile("dotted", handoff({ cwd: `${handoffRepo}/./x/..` })),
+  bom: handoffFile("bom", `﻿${JSON.stringify(handoff())}`),
+  extraKey: handoffFile("extra-key", { ...handoff(), note: "x" }),
+  missingKey: handoffFile("missing-key", (({ reason, ...rest }) => rest)(handoff())),
+  array: handoffFile("array", [handoff()]),
+  nullValue: handoffFile("null", "null"),
+  badId: handoffFile("bad-id", handoff({ id: "0B6F3C1E-2D4A-4C5B-9E8F-1A2B3C4D5E6F" })),
+  dotRepo: handoffFile("dot-repo", handoff({ repository: "LUDIARS/.." })),
+  relativeCwd: handoffFile("relative-cwd", handoff({ cwd: "repos/handoff" })),
+  blankReason: handoffFile("blank-reason", handoff({ reason: " 　\n" })),
+  longReason: handoffFile("long-reason", handoff({ reason: "x".repeat(4001) })),
+  noUpdates: handoffFile("no-updates", handoff({ updates: [] })),
+  manyUpdates: handoffFile("many-updates", handoff({ updates: Array.from({ length: 33 }, (_, i) => ({ ref: `refs/heads/b${i}`, oldSha: zero, newSha: handoffHead })) })),
+  updateKeys: handoffFile("update-keys", handoff({ updates: [{ ref: "refs/heads/main", oldSha: handoffBase }] })),
+  dotRef: handoffFile("dot-ref", handoff({ updates: [{ ref: "refs/heads/.hidden", oldSha: zero, newSha: handoffHead }] })),
+  lockRef: handoffFile("lock-ref", handoff({ updates: [{ ref: "refs/heads/x.lock/y", oldSha: zero, newSha: handoffHead }] })),
+  otherRef: handoffFile("other-ref", handoff({ updates: [{ ref: "refs/notes/x", oldSha: zero, newSha: handoffHead }] })),
+  duplicate: handoffFile("duplicate", handoff({ updates: [
+    { ref: "refs/heads/main", oldSha: handoffBase, newSha: handoffHead },
+    { ref: "refs/heads/main", oldSha: zero, newSha: handoffHead },
+  ] })),
+  deleting: handoffFile("deleting", handoff({ updates: [{ ref: "refs/heads/main", oldSha: handoffBase, newSha: zero }] })),
+  same: handoffFile("same", handoff({ updates: [{ ref: "refs/heads/main", oldSha: handoffHead, newSha: handoffHead }] })),
+  upperSha: handoffFile("upper-sha", handoff({ updates: [{ ref: "refs/heads/main", oldSha: handoffBase.toUpperCase(), newSha: handoffHead }] })),
+  invalidUtf8: handoffFile("invalid-utf8", Buffer.from([0x7b, 0xff, 0x7d])),
+  notJson: handoffFile("not-json", "{ nope"),
+  large: handoffFile("large", " ".repeat(65537)),
+};
+const handoffDigest = (value, sessionId = "sess-1") => createHash("sha256")
+  .update(JSON.stringify({ handoff: { ...value, cwd: resolve(value.cwd) }, sessionId }), "utf8").digest("hex");
+const handoffRegistration = (extra = {}) => ({ "GET /v1/repositories": ok({ repositories: [
+  { repository: "LUDIARS/Sample", rootPath: handoffRepo, baseRef: "main", ...extra },
+] }) });
+const ccSession = (extra = {}) => ({ "GET /v1/sessions/sess-1": ok({ session: {
+  status: "active", repo_path: `${handoffRepo}/`, branch: "main", repo_origin: "HTTPS://github.com/LUDIARS/Sample.git", ...extra,
+} }) });
+const approved = { "POST /v1/sessions/sess-1/push-check": ok({ allowed: true, reason: "WARNING approved for this push only; existing Git hooks still apply" }) };
+const ledgerRoutes = {
+  "POST /v1/push-handoffs": ok({ created: true }),
+  [`POST /v1/push-handoffs/${handoffId}/transition`]: ok({}),
+};
+const recorded = (row) => ({ [`GET /v1/push-handoffs/${handoffId}`]: ok({ handoff: row }) });
+const row = (extra = {}) => ({
+  id: handoffId, digest: handoffDigest(handoff()), document: handoff(), session_id: "sess-1",
+  status: "awaiting_approval", detail: {}, updated_at: "2026-12-14T00:00:00.000Z", ...extra,
+});
+
 const listRoutes = { "GET /v1/local-prs?view=full": ok({ pullRequests: prs }) };
 const one = (n, extra) => ({ [`GET /v1/local-prs/number/${n}`]: ok({ pullRequest: pr(n, extra) }) });
 const prAction = (n, action, response) => ({ [`POST /v1/local-prs/${encodeURIComponent(`lpr_${n}/a b`)}/${action}`]: response });
@@ -616,6 +753,83 @@ cases.push(
   { name: "version services list fails", argv: ["version", "services", "revisor"], routes: { ...serviceRoutes(), "GET /v1/repositories": [500, { error: "db" }] } },
 );
 
+// `push` (branch push) and `push --handoff`.
+const pushBranchArgs = (dir, ...rest) => ["push", "--repo", dir, ...rest];
+cases.push(
+  { name: "push branch github", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), env: insteadOf(toolOrigin), routes: toolRegistration(branchRepo) },
+  { name: "push branch renamed", argv: pushBranchArgs(branchRepo, "--branch", " feat/x ", "--remote-branch", "review/x", "--force-with-lease", "--actor", "sess-7"), env: insteadOf(toolOrigin), routes: toolRegistration(branchRepo) },
+  { name: "push branch ssh origin", argv: pushBranchArgs(sshBranchRepo, "--branch", "feat/x", "--remote-branch", "ssh/x"), env: insteadOf(toolSshOrigin), routes: toolRegistration(sshBranchRepo) },
+  { name: "push branch from worktree", argv: pushBranchArgs(worktree), env: insteadOf(toolOrigin), routes: toolRegistration(branchRepo) },
+  { name: "push branch worktree root", argv: pushBranchArgs(worktree), env: insteadOf(toolOrigin), routes: toolRegistration(worktree) },
+  { name: "push branch detached", argv: pushBranchArgs(detached), routes: toolRegistration(branchRepo) },
+  { name: "push branch current main", argv: pushBranchArgs(branchRepo), routes: toolRegistration(branchRepo) },
+  { name: "push branch to base", argv: pushBranchArgs(branchRepo, "--branch", "feat/x", "--remote-branch", "main"), routes: toolRegistration(branchRepo) },
+  { name: "push branch dot-dot", argv: pushBranchArgs(branchRepo, "--branch", "a..b"), routes: toolRegistration(branchRepo) },
+  { name: "push branch lock", argv: pushBranchArgs(branchRepo, "--branch", "feat/x", "--remote-branch", "x.lock"), routes: toolRegistration(branchRepo) },
+  { name: "push branch dash", argv: pushBranchArgs(branchRepo, "--branch", "-x"), routes: toolRegistration(branchRepo) },
+  { name: "push branch hidden", argv: pushBranchArgs(branchRepo, "--branch", "a/.b"), routes: toolRegistration(branchRepo) },
+  { name: "push branch trailing slash", argv: pushBranchArgs(branchRepo, "--branch", "a/"), routes: toolRegistration(branchRepo) },
+  { name: "push branch unknown", argv: pushBranchArgs(branchRepo, "--branch", "nope"), routes: toolRegistration(branchRepo) },
+  { name: "push branch not registered", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), routes: { "GET /v1/repositories": ok({ repositories: [] }) } },
+  { name: "push branch registry not array", argv: pushBranchArgs(worktree), routes: { "GET /v1/repositories": ok({ repositories: "x" }) } },
+  { name: "push branch registry 500", argv: pushBranchArgs(branchRepo), routes: { "GET /v1/repositories": [500, { error: "db" }] } },
+  { name: "push branch not a repository", argv: pushBranchArgs(files), routes: toolRegistration(branchRepo) },
+  { name: "push branch other origin", argv: pushBranchArgs(otherOriginRepo, "--branch", "feat/x"), routes: toolRegistration(otherOriginRepo) },
+  { name: "push branch origin port", argv: pushBranchArgs(portBranchRepo, "--branch", "feat/x"), routes: toolRegistration(portBranchRepo) },
+  { name: "push branch no origin", argv: pushBranchArgs(noOriginRepo, "--branch", "feat/x"), routes: toolRegistration(noOriginRepo) },
+  { name: "push branch push fails", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), env: insteadOf(toolOrigin, join(work, "remotes", "missing.git")), routes: toolRegistration(branchRepo) },
+  { name: "push branch app workflow", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), routes: toolRegistration(branchRepo, { workflow: "revisor" }) },
+  { name: "push branch org workflow", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), env: { ...insteadOf(toolOrigin), REVISOR_ORG_WORKFLOWS: "example=github" }, routes: toolRegistration(branchRepo, { workflow: undefined }) },
+  { name: "push branch bad org workflows", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), env: { REVISOR_ORG_WORKFLOWS: "Example" }, routes: toolRegistration(branchRepo, { workflow: undefined }) },
+  { name: "push branch bad workflow", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), routes: toolRegistration(branchRepo, { workflow: "other" }) },
+  { name: "push branch publishing env", argv: pushBranchArgs(branchRepo, "--branch", "feat/x", "--remote-branch", "env/x"), env: { ...insteadOf(toolOrigin), REVISOR_PUBLISHING: "1", ALLOW_MAIN_PUSH: "1" }, routes: toolRegistration(branchRepo) },
+  { name: "push branch hook flags", argv: pushBranchArgs(hookRepo, "--branch", "feat/x"), env: { ...insteadOf(toolOrigin), REVISOR_PUBLISHING: "1", ALLOW_MAIN_PUSH: "1" }, routes: toolRegistration(hookRepo) },
+  { name: "push branch log dir", argv: pushBranchArgs(branchRepo, "--branch", "feat/x"), env: { ...insteadOf(toolOrigin), REVISOR_LOG_DIR: join(work, "logs") }, routes: toolRegistration(branchRepo) },
+
+  { name: "handoff with branch options", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1", "--branch", "x"] },
+  { name: "handoff missing session", argv: ["push", "--handoff", handoffFiles.valid] },
+  { name: "handoff missing file", argv: ["push", "--handoff", join(files, "nope.json"), "--session-id", "sess-1"] },
+  { name: "handoff directory", argv: ["push", "--handoff", files, "--session-id", "sess-1"] },
+  { name: "handoff too large", argv: ["push", "--handoff", handoffFiles.large, "--session-id", "sess-1"] },
+  { name: "handoff invalid utf-8", argv: ["push", "--handoff", handoffFiles.invalidUtf8, "--session-id", "sess-1"] },
+  { name: "handoff not json", argv: ["push", "--handoff", handoffFiles.notJson, "--session-id", "sess-1"], known: "json-parse" },
+  ...["extraKey", "missingKey", "array", "nullValue", "badId", "dotRepo", "relativeCwd", "blankReason", "longReason", "noUpdates",
+    "manyUpdates", "updateKeys", "dotRef", "lockRef", "otherRef", "duplicate", "deleting", "same", "upperSha"]
+    .map((key) => ({ name: `handoff invalid ${key}`, argv: ["push", "--handoff", handoffFiles[key], "--session-id", "sess-1"] })),
+  { name: "handoff bad session id", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "bad id"] },
+  { name: "handoff other digest", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: recorded(row({ digest: "x" })) },
+  { name: "handoff recorded", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: recorded(row()) },
+  { name: "handoff recorded bom json", argv: ["push", "--handoff", handoffFiles.bom, "--session-id", "sess-1", "--json"], routes: recorded(row({ detail: { phase: "x" } })) },
+  { name: "handoff recorded published", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: recorded(row({ status: "published" })) },
+  { name: "handoff recorded no document", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: recorded(row({ document: undefined })) },
+  { name: "handoff ledger 500", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { [`GET /v1/push-handoffs/${handoffId}`]: [500, { error: "db" }] } },
+  { name: "handoff ledger no token", token: false, argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"] },
+  { name: "handoff reconcile missing", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1", "--reconcile"] },
+  { name: "handoff reconcile settled", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1", "--reconcile", "--json"], routes: { ...recorded(row({ status: "published", detail: { localSynchronizationRequired: true } })), ...handoffRegistration() } },
+  { name: "handoff reconcile rejected", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1", "--reconcile"], routes: { ...recorded(row({ status: "rejected" })), ...handoffRegistration() } },
+  { name: "handoff reconcile unknown", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1", "--reconcile"], routes: { ...recorded(row({ status: "unknown" })), ...handoffRegistration() } },
+  { name: "handoff not registered", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { "GET /v1/repositories": ok({ repositories: [] }) } },
+  { name: "handoff other repository", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: handoffRegistration({ repository: "LUDIARS/Other" }) },
+  { name: "handoff github workflow", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: handoffRegistration({ workflow: "github" }) },
+  { name: "handoff scp origin", argv: ["push", "--handoff", handoffFiles.scp, "--session-id", "sess-1"], routes: handoffRegistration({ rootPath: scpHandoffRepo }) },
+  { name: "handoff separate object database", argv: ["push", "--handoff", handoffFiles.scp, "--session-id", "sess-1"], routes: handoffRegistration() },
+  { name: "handoff wrong tag", argv: ["push", "--handoff", handoffFiles.wrongTag, "--session-id", "sess-1"], routes: handoffRegistration() },
+  { name: "handoff tag on branch", argv: ["push", "--handoff", handoffFiles.tagOnBranch, "--session-id", "sess-1"], routes: handoffRegistration() },
+  { name: "handoff missing object", argv: ["push", "--handoff", handoffFiles.missingObject, "--session-id", "sess-1"], routes: handoffRegistration() },
+  { name: "handoff session 404", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: handoffRegistration() },
+  { name: "handoff session 500", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), "GET /v1/sessions/sess-1": [500, { error: "x" }] } },
+  { name: "handoff session not json", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), "GET /v1/sessions/sess-1": [200, "<html>"] } },
+  { name: "handoff session null", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), "GET /v1/sessions/sess-1": ok(null) } },
+  { name: "handoff session other branch", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession({ branch: "feat/x" }) } },
+  { name: "handoff session ended", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession({ status: "ended" }) } },
+  { name: "handoff not created", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession(), "POST /v1/push-handoffs": ok({ created: false }) } },
+  { name: "handoff not approved", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession(), ...ledgerRoutes, "POST /v1/sessions/sess-1/push-check": ok({ allowed: true, reason: "approved" }) } },
+  { name: "handoff approval 403", argv: ["push", "--handoff", handoffFiles.tag, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession(), ...ledgerRoutes, "POST /v1/sessions/sess-1/push-check": [403, { allowed: false }] } },
+  { name: "handoff rejected conflict", argv: ["push", "--handoff", handoffFiles.valid, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession(), ...ledgerRoutes, [`POST /v1/push-handoffs/${handoffId}/transition`]: [409, { error: "moved" }] } },
+  { name: "handoff approved without app", argv: ["push", "--handoff", handoffFiles.tag, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession(), ...ledgerRoutes, ...approved } },
+  { name: "handoff approved no base ref", argv: ["push", "--handoff", handoffFiles.dotted, "--session-id", "sess-1"], routes: { ...handoffRegistration(), ...ccSession(), ...ledgerRoutes, ...approved, "GET /v1/repositories": ok({ repositories: [{ repository: "LUDIARS/Sample", rootPath: handoffRepo }] }) } },
+);
+
 // ---- run ----------------------------------------------------------------------------------------
 const substitute = (argv) => argv.map((value) => value.replaceAll("{files}", files));
 const failures = [];
@@ -623,12 +837,17 @@ let compared = 0;
 
 function differences(name, left, right) {
   const out = [];
+  // The service log lines on stderr carry the clock and the process id.
+  const text = (value) => typeof value === "string"
+    ? value.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<ISO time>").replace(/"pid":\d+/g, '"pid":<pid>')
+    : value;
   for (const key of ["code", "stdout", "stderr"]) {
-    if (left[key] !== right[key]) out.push(`${name}: ${key}\n  node:   ${JSON.stringify(left[key])}\n  native: ${JSON.stringify(right[key])}`);
+    if (text(left[key]) !== text(right[key])) out.push(`${name}: ${key}\n  node:   ${JSON.stringify(left[key])}\n  native: ${JSON.stringify(right[key])}`);
   }
-  // checkedAt is the clock at the moment of the check; only its shape is compared.
-  const stamp = (requests) => JSON.stringify(requests).replace(
-    /\\"checkedAt\\":\\"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\\"/g, '\\"checkedAt\\":\\"<ISO time>\\"');
+  // The request clocks (checkedAt, the ledger's now and approvedAt) are compared by shape only.
+  const stamp = (requests) => JSON.stringify(requests)
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<ISO time>")
+    .replace(/(\\"approvedAt\\":)\d+/g, "$1<ms>");
   const a = stamp(left.requests);
   const b = stamp(right.requests);
   if (a !== b) out.push(`${name}: requests\n  node:   ${a}\n  native: ${b}`);

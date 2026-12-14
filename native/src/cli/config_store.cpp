@@ -366,6 +366,34 @@ bool has_github_app_credentials(const Env& env) {
     }
 }
 
+GitHubAppCredentials read_github_app_credentials(const Env& env) {
+    const ConfigFile file = read_config(env);
+    const Json* blob = secret(file, "githubAppCredentials");
+    const Json* legacy = secret(file, "githubAppPrivateKey");
+    if (!is_encrypted_blob(blob) && !is_encrypted_blob(legacy)) throw CliError("GitHub App credentials are not configured.");
+    try {
+        const std::string master = read_master_key(file.path, env);
+        Json value;
+        if (is_encrypted_blob(blob)) {
+            value = parse_js_json(decrypt_string(blob, master));
+        } else {
+            const Json* settings = js::get(&file.value, "settings");
+            const Json* app_id = js::get_strict(settings, "githubAppId", "config.settings");
+            value = Json::object();
+            if (app_id != nullptr) value["appId"] = *app_id;
+            value["privateKey"] = decrypt_string(legacy, master);
+        }
+        GitHubAppCredentials credentials{trimmed_string(js::get(&value, "appId")),
+                                         trimmed_string(js::get(&value, "privateKey"))};
+        if (!valid_app_id(credentials.app_id) || !private_key_pattern().test(credentials.private_key)) {
+            throw CliError("invalid credentials");
+        }
+        return credentials;
+    } catch (const std::exception&) {
+        throw CliError("GitHub App credentials could not be decrypted.");
+    }
+}
+
 bool has_discord_webhook_url(const Env& env) {
     const ConfigFile file = read_config(env);
     const Json* blob = secret(file, "discordWebhookUrl");

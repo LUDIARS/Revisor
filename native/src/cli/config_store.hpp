@@ -24,6 +24,12 @@ bool is_encrypted_blob(const Json* value);
 std::string read_workflow_token(const Env& env);
 
 bool has_github_app_credentials(const Env& env);
+struct GitHubAppCredentials {
+    std::string app_id;
+    std::string private_key;
+};
+/** readGitHubAppCredentials(env). Throws CliError ("not configured" / "could not be decrypted"). */
+GitHubAppCredentials read_github_app_credentials(const Env& env);
 /** hasDiscordWebhookUrl: false when unset; throws when set but unreadable. */
 bool has_discord_webhook_url(const Env& env);
 void write_discord_webhook_url(std::string_view url, const Env& env);

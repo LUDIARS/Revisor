@@ -1,0 +1,16 @@
+// withFileLock of src/file-lock.mjs: a process-wide lock held as the directory `<path>.lock` with an
+// owner.json ({ pid, token, label, at }). A lock whose owner process is gone (or whose owner file is
+// unreadable for over two minutes) is reclaimed; waiting is bounded (60 s by default).
+#pragma once
+
+#include <chrono>
+#include <functional>
+#include <string>
+
+namespace revisor::cli {
+
+/** Runs `run` while holding the lock for `path`, and always releases it. */
+void with_file_lock(const std::string& path, const std::function<void()>& run, const std::string& label = "revisor",
+                    std::chrono::milliseconds timeout = std::chrono::milliseconds(60000));
+
+} // namespace revisor::cli
