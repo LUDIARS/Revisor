@@ -21,7 +21,7 @@
 // (Promise.all) run their steps one after another here. PARITY_ONLY=<substring> runs some cases,
 // PARITY_SHOW=1 prints every step.
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { createInterface } from "./lines.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";

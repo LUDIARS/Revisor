@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { createInterface } from "../lines.mjs";
 import { writeAllowedHosts, readAllowedHosts } from "../../../../src/config.mjs";
 import { attachPrWebSocket } from "../../../../src/pr-websocket.mjs";
 import { removeFixture } from "../../../../test/helpers/fixture-cleanup.mjs";
