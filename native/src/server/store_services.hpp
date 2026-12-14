@@ -3,9 +3,10 @@
 // worker state file (src/review-work-state.mjs without KVS), the push handoff ledger, and the
 // repositories' refactoring proposals (src/refactoring-proposal*.mjs).
 //
-// Everything that runs git, a review, a merge or a release (submit, merge, retry, close, promote,
-// register, releases, diffs, changes, service versions, sweep, publish-pending, quizzes) comes in
-// stage 5/6; until then those calls fail with "<name> is not available in the native server yet."
+// The write calls (register, submit, retry, promote, close, merge, sweep) go to the review context
+// through StoreServicesOptions::write_calls (stage 5e). Releases, diffs, changes, service versions,
+// publish-pending and quizzes come later; until then those calls fail with "<name> is not
+// available in the native server yet."
 #pragma once
 
 #include "cli/context.hpp"
@@ -42,6 +43,12 @@ struct StoreServicesOptions {
     std::function<Json()> load_settings;
     /** new Date().toISOString() (the default). */
     std::function<std::string()> now;
+    /**
+     * The write calls (submit, merge, retry, close, promote, register, sweep) of the review context,
+     * or nullopt for a name it does not take. Called outside this object's lock, so a merge does not
+     * hold up the board's reads; the review context serializes its own calls.
+     */
+    std::function<std::optional<Json>(std::string_view name, const Json& args)> write_calls;
 };
 
 class StoreServices final : public Services {

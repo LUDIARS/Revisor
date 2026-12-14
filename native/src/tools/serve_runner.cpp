@@ -9,6 +9,7 @@
 #include "server/request_handler.hpp"
 #include "server/store_services.hpp"
 #include "server/ui_pages.hpp"
+#include "service/review_context.hpp"
 #include "store/job_store.hpp"
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
@@ -189,7 +190,21 @@ int run_serve(const std::vector<std::string>& args) {
         store::LocalPrStore state(env, std::move(state_options));
         store::JobStore jobs(env);
         state.ready();
-        server::StoreServices services(state, jobs, {env, {}, {}});
+        // The write calls go through the review context on its own connections, as createReviewContext
+        // gives startRevisor its LocalPrService; the server never runs a review itself.
+        service::ReviewContextOptions context_options;
+        context_options.env = env;
+        context_options.cwd = cwd;
+        context_options.on_event = [&events](const Json& event) { events.publish(event); };
+        context_options.on_worker_error = [](const std::exception& error) {
+            std::cerr << "Revisor could not start a review worker: " << error.what() << "\n" << std::flush;
+        };
+        service::ReviewContext context(std::move(context_options));
+        server::StoreServicesOptions services_options{env, {}, {}, {}};
+        services_options.write_calls = [&context](std::string_view name, const Json& args) {
+            return context.call(name, args);
+        };
+        server::StoreServices services(state, jobs, std::move(services_options));
 
         server::RequestHandlerOptions options;
         options.env = env;

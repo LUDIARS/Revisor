@@ -1,0 +1,221 @@
+#include "service/review_context.hpp"
+
+#include "cli/config_store.hpp"
+#include "cli/push_guard_install.hpp"
+#include "cli/service_log.hpp"
+#include "common/js_ops.hpp"
+#include "common/js_value.hpp"
+#include "merge/base_reconcile.hpp"
+#include "merge/base_relanding.hpp"
+#include "merge/checkout_sync.hpp"
+#include "merge/local_merge.hpp"
+#include "merge/release_publisher.hpp"
+#include "worker/merge_repository.hpp"
+#include "worker/review_flow.hpp"
+#include "worker/stage_child.hpp"
+#include "worker/workspace.hpp"
+
+#include "lapilli/fs.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <iostream>
+#include <utility>
+
+namespace revisor::service {
+
+namespace {
+
+store::LocalPrStoreOptions state_options(const ReviewContextOptions& options) {
+    store::LocalPrStoreOptions state;
+    state.on_event = options.on_event;
+    return state;
+}
+
+/** The native `revisor` CLI beside this executable: guard-push runs there without a JS runtime. */
+std::string native_cli_path() {
+    const std::filesystem::path self = lapilli::fs::from_utf8(worker::current_executable_path());
+#ifdef _WIN32
+    const char* name = "revisor.exe";
+#else
+    const char* name = "revisor";
+#endif
+    return lapilli::fs::to_utf8(self.parent_path() / name);
+}
+
+cli::PushGuardInstall guard_install(const GuardOptions& guard) {
+    cli::PushGuardInstall install;
+    install.repo_path = guard.repo_path;
+    install.cli_path = guard.cli_path;
+    install.state_path = guard.state_path;
+    return install;
+}
+
+std::optional<Json> optional_patch(const Json& patch) {
+    if (patch.is_discarded()) return std::nullopt;
+    return patch;
+}
+
+const Json& arg(const Json& args, std::size_t index) {
+    static const Json missing = Json(Json::value_t::discarded);
+    return args.is_array() && index < args.size() ? args[index] : missing;
+}
+
+/** `options = {}` of the Node signatures. */
+Json options_arg(const Json& args, std::size_t index) {
+    const Json& value = arg(args, index);
+    return value.is_discarded() || value.is_null() ? Json::object() : value;
+}
+
+} // namespace
+
+LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, const std::string& cwd) {
+    LocalPrServiceOptions options;
+    options.env = env;
+    options.cli_path = native_cli_path();
+    options.merge = [env](const MergeCall& call) {
+        merge::SquashMergeRequest request;
+        request.repository = call.repository;
+        request.pull_request = call.pull_request;
+        request.env = env;
+        request.defer_push = call.defer_push;
+        request.auto_merge = call.auto_merge;
+        request.allow_system_failure_override = call.allow_system_failure_override;
+        request.bypass = call.bypass.is_discarded() ? Json(nullptr) : call.bypass;
+        return merge::squash_merge_local_pull_request(request);
+    };
+    options.prepare_merge = [](const Json& repository, const Json& pull_request, const std::string& state_path) {
+        return worker::prepare_merge_repository(repository, pull_request, state_path, worker::default_merge_git());
+    };
+    options.refresh_review_base = [env](const Json& merge_repository, const Json& base_ref) {
+        merge::ReconcileOptions reconcile;
+        reconcile.env = env;
+        merge::refresh_review_base(merge_repository, js::to_string(&base_ref), reconcile,
+                                   merge::service_merge_log(env, std::cerr));
+    };
+    options.probe_mergeability = [](const Json& merge_repository, const Json& base_ref, const Json& head_sha) {
+        return merge::probe_base_mergeability(merge_repository, js::to_string(&base_ref), head_sha);
+    };
+    options.log_merge_failure = [](const merge::FailureText& error, const Json& repository, const Json& pull_request,
+                                   const Json& merge_root_path) {
+        merge::write_merge_failure_log(error, repository, pull_request, merge_root_path, worker::iso_now(), std::cerr);
+    };
+    options.sync_checkout = [](const Json& source_root, const Json& merge_root, const Json& base_ref) {
+        return merge::sync_source_checkout(&source_root, &merge_root, &base_ref);
+    };
+    options.inspect_checkout = [](const Json& repo_path, const Json& base_ref, const Json& merge_commit_sha) {
+        return merge::inspect_checkout_sync(js::to_string(&repo_path), js::to_string(&base_ref), merge_commit_sha);
+    };
+    options.prepare_version_file = [](const std::string& root_path) { merge::prepare_registered_version_file(root_path); };
+    options.guard_needs_install = [](const GuardOptions& guard) {
+        return cli::push_guard_needs_install(guard_install(guard));
+    };
+    options.install_guard = [](const GuardOptions& guard) { return cli::install_push_guard(guard_install(guard)); };
+    options.load_settings = [env] { return cli::config::read_settings(env); };
+    options.log = [env](const std::string& event, const Json& detail, const std::string& level) {
+        cli::service_log(env, std::cerr, event, detail, level);
+    };
+    // notifyRiskSystem({ baseUrl: optionalConcordiaUrl(cwd, true), ... }) with fetch's 5 s limit.
+    options.notify_risk = [cwd](const std::string& event, const Json& pull_request) {
+        const Json enabled(true);
+        const std::optional<std::string> url = worker::optional_concordia_url(cwd, &enabled);
+        const Json base_url = url ? Json(*url) : Json(nullptr);
+        const Json event_value(event);
+        const worker::HttpTransport http = worker::default_http_transport();
+        const worker::RiskTransport transport = [http](const std::string& target, const std::string& body) {
+            worker::HttpFailure failure;
+            return http("POST", target, body, std::chrono::milliseconds(5000), &failure);
+        };
+        return worker::notify_risk_system(&base_url, &event_value, &pull_request, transport);
+    };
+    // The lifecycle (Discord webhook / Concordia chat / repository notification) and review-restart
+    // notifiers arrive with the notification step of stage 5e; left empty, the service skips them.
+    options.now = [] { return worker::iso_now(); };
+    options.write_stderr = [](const std::string& text) { std::cerr << text << std::flush; };
+    return options;
+}
+
+ReviewContext::ReviewContext(ReviewContextOptions options)
+    : options_(std::move(options)),
+      store_(options_.env, state_options(options_)),
+      jobs_(options_.env),
+      coordinator_(store_.path() + ".publication") {
+    reporter_store_.get_pull_request = [this](const Json& id) { return store_.get_pull_request(id); };
+    reporter_store_.update_pull_request = [this](const Json& id, const Json& patch) {
+        store_.update_pull_request(id, optional_patch(patch));
+    };
+    reporter_store_.update_pull_request_with = [this](const Json& id,
+                                                      const std::function<Json(const Json&)>& create) {
+        return store_.update_pull_request_with(id, [&create](Json current) { return optional_patch(create(current)); });
+    };
+    reporter_store_.append_pull_request_event = [this](const Json& id, const Json& event) {
+        store_.append_pull_request_event(id, event);
+    };
+    reporter_store_.path = store_.path();
+
+    worker::ReporterOptions reporter_options;
+    // afterCompleted: a review that lands goes straight on to the auto-merge.
+    reporter_options.after_completed = [this](const Json& id) {
+        if (service_) service_->auto_merge_if_eligible(id);
+    };
+    reporter_ = std::make_unique<worker::LocalPrReporter>(reporter_store_, reporter_options);
+
+    worker::PersistentQueueOptions queue_options;
+    queue_options.jobs = &jobs_;
+    queue_options.reporter = reporter_.get();
+    queue_options.start_worker = options_.start_worker;
+    queue_options.on_worker_error = options_.on_worker_error;
+    queue_ = std::make_unique<worker::PersistentReviewQueue>(queue_options);
+
+    LocalPrServiceOptions service_options = default_local_pr_service_options(options_.env, options_.cwd);
+    service_options.store = &store_;
+    service_options.jobs = &jobs_;
+    service_options.queue.submit = [this](const Json& request, bool force) { return queue_->submit(request, force); };
+    service_options.queue.promote = [this](const Json& id) { return queue_->promote(id); };
+    service_options.publication_coordinator = &coordinator_;
+    service_ = std::make_unique<LocalPrService>(std::move(service_options));
+}
+
+ReviewContext::~ReviewContext() { close(); }
+
+void ReviewContext::close() {
+    std::lock_guard lock(calls_);
+    if (closed_) return;
+    closed_ = true;
+    store_.close();
+    jobs_.close();
+}
+
+std::optional<Json> ReviewContext::call(std::string_view name, const Json& args) {
+    using Call = Json (*)(LocalPrService&, const Json&);
+    static const std::pair<std::string_view, Call> calls[] = {
+        {"localPrService.registerRepository",
+         [](LocalPrService& s, const Json& a) { return s.register_repository(arg(a, 0)); }},
+        {"localPrService.submitPullRequest",
+         [](LocalPrService& s, const Json& a) { return s.submit_pull_request(arg(a, 0)); }},
+        {"localPrService.retryPullRequest",
+         [](LocalPrService& s, const Json& a) { return s.retry_pull_request(arg(a, 0), options_arg(a, 1)); }},
+        {"localPrService.promotePullRequest",
+         [](LocalPrService& s, const Json& a) { return s.promote_pull_request(arg(a, 0), options_arg(a, 1)); }},
+        {"localPrService.closePullRequest",
+         [](LocalPrService& s, const Json& a) { return s.close_pull_request(arg(a, 0), options_arg(a, 1)); }},
+        {"localPrService.mergePullRequest",
+         [](LocalPrService& s, const Json& a) { return s.merge_pull_request(arg(a, 0), options_arg(a, 1)); }},
+        {"localPrService.sweepAutoMerge", [](LocalPrService& s, const Json&) { return s.sweep_auto_merge(); }},
+    };
+    for (const auto& [call_name, invoke] : calls) {
+        if (call_name != name) continue;
+        std::lock_guard lock(calls_);
+        if (closed_) throw js::ThrownError("Error", "The review context is closed.");
+        try {
+            return invoke(*service_, args);
+        } catch (const js::ThrownError&) {
+            throw;
+        } catch (const worker::WorkspaceError& error) {
+            throw js::ThrownError(error.name(), error.what());
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace revisor::service

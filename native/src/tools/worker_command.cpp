@@ -11,6 +11,7 @@
 #include "store/job_store.hpp"
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
+#include "service/review_context.hpp"
 #include "worker/review_worker.hpp"
 #include "worker/stage_child.hpp"
 
@@ -63,31 +64,17 @@ int run_worker_command(const std::vector<std::string>& args) {
         const std::string cwd = std::filesystem::current_path().string();
         const Json settings = cli::config::read_settings(env);
 
-        store::LocalPrStore state(env);
-        store::JobStore jobs(env);
+        // createReviewContext: the worker's reporter goes on to the auto-merge when a review lands.
+        service::ReviewContextOptions context_options;
+        context_options.env = env;
+        context_options.cwd = cwd;
+        service::ReviewContext context(std::move(context_options));
+        store::LocalPrStore& state = context.store();
+        store::JobStore& jobs = context.jobs();
         state.ready();
         jobs.ready();
         const std::string jobs_path = jobs.path();
-
-        worker::ReporterStore reporter_store;
-        reporter_store.get_pull_request = [&state](const Json& id) { return state.get_pull_request(id); };
-        reporter_store.update_pull_request = [&state](const Json& id, const Json& patch) {
-            state.update_pull_request(id, patch.is_discarded() ? std::nullopt : std::optional<Json>(patch));
-        };
-        reporter_store.update_pull_request_with = [&state](const Json& id, const std::function<Json(const Json&)>& create) {
-            return state.update_pull_request_with(id, [&create](Json current) -> std::optional<Json> {
-                Json patch = create(current);
-                if (patch.is_discarded()) return std::nullopt;
-                return patch;
-            });
-        };
-        reporter_store.append_pull_request_event = [&state](const Json& id, const Json& event) {
-            state.append_pull_request_event(id, event);
-        };
-        reporter_store.path = state.path();
-        // Stage 5e brings LocalPrService (auto-merge after a pass) and the notifications.
-        worker::ReporterOptions reporter_options;
-        worker::LocalPrReporter reporter(reporter_store, reporter_options);
+        worker::LocalPrReporter& reporter = context.reporter();
 
         worker::ReviewWorkerDeps deps;
         deps.reporter = &reporter;
@@ -132,9 +119,10 @@ int run_worker_command(const std::vector<std::string>& args) {
             cli::service_log(env, std::cerr, event, detail, level);
         };
         deps.describe_error = describe_store_error;
+        deps.recover_interrupted_reviews = [&context] { return context.service().recover_interrupted_reviews(); };
+        deps.sweep_auto_merge = [&context] { return context.service().sweep_auto_merge(); };
         const worker::ReviewWorkerOutcome outcome = worker::run_review_worker(std::move(deps));
-        jobs.close();
-        state.close();
+        context.close();
         std::cout << (outcome.skipped ? std::string("Revisor worker: another worker is already draining the queue.\n")
                                       : "Revisor worker: " + std::to_string(outcome.ran) + " review(s) completed.\n")
                   << std::flush;

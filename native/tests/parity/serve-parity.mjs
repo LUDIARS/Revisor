@@ -2,7 +2,7 @@
 // Stage 4f parity for `revisor-native serve`: one state DB, seeded by the Node stores and copied
 // twice, is served by src/server.mjs startRevisor and by the C++ server. The same requests go to
 // both over real sockets (pages, the /v1 and /api lists, a verification write, the notify
-// update), and a /v1/pr-events WebSocket on each must get the same PR event for the write.
+// update, a merge that fails on the missing checkout), and a /v1/pr-events WebSocket on each must get the same PR event for the write.
 // The session tokens differ by design and compare as a placeholder, as do "now" stamps.
 //
 //   node native/tests/parity/serve-parity.mjs --bin <build>/revisor-native
@@ -71,9 +71,8 @@ function freePort() {
   });
 }
 
-// startRevisor wakes a review worker, whose startup recovery would rewrite the seeded PRs. The
-// comparison is about the server, so a held worker presence lock stands in for a running worker
-// (the C++ server starts none until stage 5).
+// Both servers wake a review worker, whose startup recovery would rewrite the seeded PRs. The
+// comparison is about the server, so a held worker presence lock stands in for a running worker.
 async function startNode(directory) {
   const port = await freePort();
   const release = tryAcquireLock(join(directory, "revisor.db.worker"), { label: "worker" });
@@ -83,6 +82,7 @@ async function startNode(directory) {
 
 async function startNative(directory) {
   const port = await freePort();
+  const release = tryAcquireLock(join(directory, "revisor.db.worker"), { label: "worker" });
   const child = spawn(bin, ["serve", "--port", String(port)], {
     cwd: directory,
     env: { PATH: process.env.PATH, HOME: directory, ...envFor(directory) },
@@ -100,7 +100,7 @@ async function startNative(directory) {
     port,
     close: () => new Promise((done) => {
       child.removeAllListeners("exit");
-      child.once("exit", done);
+      child.once("exit", () => { release(); done(); });
       child.kill("SIGTERM");
     }),
   };
@@ -215,7 +215,8 @@ const steps = [
   ["v1 detail after", "GET", `/v1/local-prs/${waiting}`],
   ["notify", "PATCH", "/v1/repositories/Example%2FTool/notify", { body: { notify: { merged: ["concordia"] } } }],
   ["api lists after", "GET", "/api/local-prs", { session: true }],
-  ["not ported yet", "POST", `/v1/local-prs/${reviewed}/merge`, { body: {} }],
+  // Stage 5e: the merge runs on both servers; the seeded checkout is missing, so both fail the same way.
+  ["merge", "POST", `/v1/local-prs/${reviewed}/merge`, { body: {} }],
 ];
 
 let failures = 0;
@@ -224,19 +225,8 @@ for (const [name, side] of Object.entries(sides)) sockets[name] = await openEven
 for (const [label, method, path, options = {}] of steps) {
   const outcomes = {};
   for (const [name, side] of Object.entries(sides)) {
-    // A merge on the Node side would really run (git, then a state write), so only C++ gets it.
-    if (label === "not ported yet" && name === "node") continue;
     const result = await request(side, method, path, { body: options.body, token: options.session ? tokens[name] : undefined, bearer: path.startsWith("/v1/") && !options.noBearer });
     outcomes[name] = normalize(name, result);
-  }
-  if (label === "not ported yet") {
-    // The merge needs git and the review worker (stage 5): the C++ server says so plainly.
-    const native = JSON.parse(outcomes.native);
-    if (native.status !== 400 || !native.text.includes("is not available in the native server yet")) {
-      failures += 1;
-      console.log(`DIFF ${label}: ${outcomes.native.slice(0, 400)}`);
-    }
-    continue;
   }
   if (outcomes.node !== outcomes.native) {
     failures += 1;

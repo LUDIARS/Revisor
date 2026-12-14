@@ -220,8 +220,19 @@ bool StoreServices::has(std::string_view name) {
 }
 
 Json StoreServices::call(std::string_view name, const Json& args, std::string* identity) {
-    std::lock_guard lock(mutex_);
     if (identity != nullptr) identity->clear();
+    if (options_.write_calls) {
+        try {
+            if (std::optional<Json> written = options_.write_calls(name, args)) return std::move(*written);
+        } catch (const ServiceError&) {
+            throw;
+        } catch (const js::ThrownError& error) {
+            throw ServiceError(error.name(), error.what());
+        } catch (const std::exception& error) {
+            throw ServiceError("Error", error.what());
+        }
+    }
+    std::lock_guard lock(mutex_);
     try {
         return dispatch(name, args, identity);
     } catch (const ServiceError&) {
