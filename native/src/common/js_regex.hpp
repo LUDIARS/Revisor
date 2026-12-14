@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -72,6 +73,10 @@ std::wstring translate_js_pattern(std::u16string_view source, bool ignore_case, 
 std::wstring to_units(std::string_view utf8);
 /** The inverse of to_units (lone surrogates become U+FFFD). */
 std::string from_units(std::wstring_view units);
+
+/** String#replace(regex, replacer): every match when `global`, else the first; the replacer gets the match. */
+std::string replace(const JsRegex& regex, std::string_view utf8,
+                    const std::function<std::string(const RegexMatch&)>& replacer, bool global = true);
 
 /** String#split(/\r?\n/). */
 std::vector<std::string> split_lines(std::string_view text);

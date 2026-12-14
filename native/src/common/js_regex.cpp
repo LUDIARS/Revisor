@@ -467,6 +467,26 @@ std::vector<RegexMatch> JsRegex::match_all(std::string_view utf8) const {
     return all;
 }
 
+std::string replace(const JsRegex& regex, std::string_view utf8,
+                    const std::function<std::string(const RegexMatch&)>& replacer, bool global) {
+    const std::wstring units = to_units(utf8);
+    std::vector<RegexMatch> matches;
+    if (global) {
+        matches = regex.match_all(utf8);
+    } else if (auto first = regex.exec(utf8)) {
+        matches.push_back(std::move(*first));
+    }
+    std::string out;
+    std::size_t at = 0;
+    for (const RegexMatch& match : matches) {
+        out += from_units(std::wstring_view(units).substr(at, match.index - at));
+        out += replacer(match);
+        at = match.end;
+    }
+    out += from_units(std::wstring_view(units).substr(at));
+    return out;
+}
+
 std::vector<std::string> split_lines(std::string_view text) {
     std::vector<std::string> lines;
     std::size_t start = 0;

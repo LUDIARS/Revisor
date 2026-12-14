@@ -197,6 +197,7 @@ Json gate_outcome(const Json& input) {
     }
     const Json* quality = js::get_strict(final_analysis, "quality", "finalAnalysis.quality");
     const Json* orphans = js::get_strict(quality, "changedOrphans", "finalAnalysis.quality.changedOrphans");
+    if (js::nullish(orphans)) js::get_strict(orphans, "length", "finalAnalysis.quality.changedOrphans.length");
     const double orphan_count = length_number(orphans);
     if (orphan_count > 0) advisories.push_back(js::number_to_string(orphan_count) + " 件の変更関数が孤立しています");
 

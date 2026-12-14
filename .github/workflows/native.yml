@@ -86,3 +86,5 @@ jobs:
         run: node native/tests/parity/checks-parity.mjs --bin native/build/revisor-native
       - name: Stage 5b Anatomia, codex-security, reviewer launch, prompt and report parity
         run: node native/tests/parity/review-tools-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5c review runner, review flow helpers and partial verification parity with src/runner.mjs
+        run: node native/tests/parity/review-flow-parity.mjs --bin native/build/revisor-native

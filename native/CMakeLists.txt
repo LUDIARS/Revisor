@@ -99,7 +99,9 @@ add_library(revisor_native_worker STATIC
   src/worker/process.cpp
   src/worker/workspace.cpp
   src/worker/registered_checks.cpp
-  src/worker/review_tools.cpp)
+  src/worker/review_tools.cpp
+  src/worker/review_flow.cpp
+  src/worker/review_runner.cpp)
 target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_worker)
 
@@ -142,7 +144,8 @@ endif()
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp
   src/tools/checks_runner.cpp
-  src/tools/review_tools_runner.cpp)
+  src/tools/review_tools_runner.cpp
+  src/tools/review_flow_calls.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp)

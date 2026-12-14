@@ -62,6 +62,16 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 3. **5c 審査の流れ**: `runner.mjs` (通常の審査と部分検証)、 `review-work.mjs` の各段、 plan-advisor、
    pr-narrative、 Concordia からの作者の情報、 review-strategy、 Elegantia の反パターン、 test autofix。
    偽の道具一式で runner 全体を Node と突き合わせる。
+   済: `native/src/worker/review_flow` (審査の構成の選び方・段ごとの進み具合・検証用テストの領域・
+   test autofix の繰り返し・管制プランナー (審査モデル / Augur)・PR の解説の作り直し・Elegantia の
+   反パターンの取得と 10 分のキャッシュ・Concordia の作者セッション) と `native/src/worker/review_runner`
+   (`runner.mjs` の全体: 使い捨て worktree・情報流出の前段検査・Anatomia の前段ゲートと解析できない
+   ときの止め方・登録テスト・test autofix のコミットとブランチの前進・単独 / 複数エージェントの審査・
+   容量切れ時の反対モデルへの切り替え・審査後の再テスト・最終ゲート・部分検証・預け先経由の実行と
+   進み具合の通知)。 `revisor-native review-tools` に呼び口を足し、 `review-flow-parity.mjs` が
+   偽のモデル・テスト・Anatomia・codex-security・HTTP と本物の Git で 109 手順を突き合わせて一致。
+   突き合わせで見つかった C++ 側の違い (Anatomia の解析結果に `changedOrphans` が無いとき Node は
+   例外で前段ゲートを止めるのに C++ は通していた、 等) は C++ を Node に合わせた。
 4. **5d ワーカーと結果の書き込み**: ワーカーの起動と預け先 (`worker-*.mjs`、 `review-job-scheduler.mjs`)、
    審査結果の書き込み (`local-reporter.mjs`)、 ロック付きの再審査サイクル、 retry、 段ごとの進み具合と
    落ちた審査の再開、 serve からのワーカーの起こし方、 登録 checkout の確認。

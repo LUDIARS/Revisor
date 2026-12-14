@@ -1,5 +1,7 @@
 #include "tools/review_tools_runner.hpp"
 
+#include "tools/review_flow_calls.hpp"
+
 #include "worker/registered_checks.hpp"
 #include "worker/review_tools.hpp"
 
@@ -92,6 +94,7 @@ Json call(const std::string& name, const Json& args) {
     const Json* a0 = arg(args, 0);
     const Json* a1 = arg(args, 1);
     const Json* a2 = arg(args, 2);
+    if (std::optional<Json> flow = review_flow_call(name, args)) return *flow;
 
     // ---- Anatomia ----
     if (name == "ensureInitialAnalysis")
@@ -217,7 +220,8 @@ int run_review_tools_protocol() {
         const Json message = Json::parse(line);
         Json answer = Json::object();
         try {
-            answer["value"] = call(message.value("call", std::string()), message.value("args", Json::array()));
+            Json value = call(message.value("call", std::string()), message.value("args", Json::array()));
+            if (!value.is_discarded()) answer["value"] = std::move(value);
         } catch (const js::ThrownError& error) {
             answer["error"] = Json{{"name", error.name()}, {"message", error.what()}};
         } catch (const std::exception& error) {
