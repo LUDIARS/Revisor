@@ -1,6 +1,7 @@
 // revisor: the native Revisor CLI (src/cli.mjs). Stage 2 of spec/plan/native-migration.md moves the
 // client commands here; the commands not ported yet answer that they are not available, so that
 // nothing silently falls through to another command.
+#include "cli/cloud_build.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
 #include "cli/local_pr_commands.hpp"
@@ -129,7 +130,7 @@ int run(const Args& args, const Io& io) {
     if (auto handled = run_release_command(args, env, io)) return *handled;
     if (auto handled = run_service_version_command(args, env, io)) return *handled;
     if (auto handled = run_repository_notify_command(args, env, io)) return *handled;
-    if (args[0] == "cloud-build") not_ported(args, 1);
+    if (auto handled = run_cloud_build_command(args, env, io)) return *handled;
     if (auto handled = run_local_pr_command(args, env, io)) return *handled;
     if (args[0] == "run-worker" && args.size() == 1) not_ported(args, 1);
 

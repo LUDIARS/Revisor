@@ -17,7 +17,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 済 (ストア層)。 DB の口 (`db_port`)、 `revisor-db` (meta・採番・一覧の版)、 塊の置き場 (`pull_request_blobs`、 gzip と SHA-256、 旧テキスト表の読み・移し替え)、 PR とリポジトリのストア、 待ち行列 (列と索引、 前回の審査の分離、 終わった job の要約)、 push handoff の台帳、 保持期間の掃除 (PR・待ち行列・台帳・ワーカーのログ) を移した。 `store-parity.mjs` が DB 契約と保持期間の契約の全ケースと旧 JSON の取り込みを Node・C++・同じファイルでの混在の 4 通りで流し、 一致する。 保持期間の定期実行 (`retention-schedule`)・運用者の道具 (`state-retention-tool`)・ロック付きの再審査サイクルはサーバと一緒に段 4 で移す |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 済。 4a (HTTP/1.1 の受け口と WebSocket の土台、 設定の settings・allowed-hosts) 済、 4b (要求の振り分け: `/v1` の API、 CLI 用の口 (`server-cli-api`)、 UI 用の `/api`、 クイズの 2 つの接頭辞、 ページと CSP、 `/health`、 WebSocket の受け入れ) 済、 4c (`http-parity.mjs` で Node の handler と突き合わせ) 済、 4d (サービスの口を実ストアにつなぐ `StoreServices`、 `services-parity.mjs` で Node の `LocalPrService` と突き合わせ) 済、 4e (UI のページを `native/scripts/gen-ui-pages.mjs` で Node の描画から `ui_pages.inc` に生成して埋め込み、 CI の `--check` で古ければ落とす。 `http-parity.mjs` のページの要求も埋め込みのページで比べる) 済、 4f の前半 (`revisor-native serve`: 実ストアと HTTP・WebSocket、 ストアのイベントの配信、 保持期間の定期実行。 `serve-parity.mjs` で `startRevisor` と突き合わせ) 済、 運用者の保持期間の道具 (`revisor-native state-retention`、 `retention-tool-parity.mjs` で `scripts/state-retention.mjs` と突き合わせ) 済。 ロック付きの再審査サイクル (`risk-reassessment.mjs`) はサーバではなく審査の結果を書く側 (`local-reporter.mjs`・`local-pr-service.mjs` の retry) で走るので、 段 5 で審査ワーカーと一緒に移す |
 | 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 進行中 (下の「段 5 の小段」)。 段 4 から移した再審査サイクル、 サーバの審査ワーカーの起こし方・登録 checkout の確認もここで移す。 KVS の中継は後回し、 二重書きの比較は移さない (下の「移さないもの」) |
-| 6 | Praesidium、 cloud-build、 クイズ、 ネイティブ依存の脆弱性 | C++ にするか Node の別プロセスで残すかを決めて実施 | 進行中 (下の「段 6 の決め事」)。 クイズは C++ に移して済、 cloud-build の CLI は次 |
+| 6 | Praesidium、 cloud-build、 クイズ、 ネイティブ依存の脆弱性 | C++ にするか Node の別プロセスで残すかを決めて実施 | 進行中 (下の「段 6 の決め事」)。 クイズと cloud-build の CLI は C++ に移して済。 Praesidium と依存の脆弱性は Node の別プロセスで残す (推奨)。 残りは本番の `revisor serve` の切替 |
 | 7 | Excubitor catalog の起動を C++ へ、 main へのマージ、 Node 版の削除 | 持ち主の指示 | 指示待ち |
 
 ## 段 5 の小段
@@ -177,7 +177,11 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
   固定の時計と台本の補助モデルでのサービス (生成の成功と失敗の全種、 再試行、 マージの巡回、 中断の後始末、
   回答、 一覧) と保存された記録・補助モデルへの指示文を Node と比べ、 互いのファイルを読み合う。
   `serve-parity.mjs` は生成を起こさない範囲のクイズの要求 (一覧・拒否・巡回) を比べる。
-- **cloud-build: CLI (`revisor cloud-build request / ingest / status`) を C++ に移す (次)**。 使うのは CLI だけ。
+- **cloud-build: CLI (`revisor cloud-build request / ingest / status`) を C++ に移す (済)**。 使うのは CLI だけ。
+  `native/src/cli/cloud_build.cpp` に依頼の組み立て (入力の検査と Git の head との照合、 依頼の digest)、
+  受渡しのディレクトリ (outbox・requests・results・ledger.jsonl)、 結果の形の検査と分類、 run の集計を置いた。
+  `cloud-build-parity.mjs` が同じコマンドを Node と C++ に流し、 出力・終了コード・受渡しディレクトリに残る
+  ファイルを比べる。
 - **Praesidium: Node の別プロセスのまま残す (推奨)**。 約 4.2k 行で、 審査対象のプロジェクトの環境で
   起動するもの。 C++ のワーカーは今と同じく `src/praesidium/cli.mjs` を子プロセスとして起こす。
 - **ネイティブ依存の脆弱性 (OSV の照会): Node のまま残す (推奨)**。 cloud-build と合わせて約 1.2k 行。
@@ -240,7 +244,9 @@ onEvent の中身と、 最後の DB (sqlite_master をそのまま、 各表の
 
 段 6 の `quiz-parity.mjs` は 3 つに分けて比べる。 純関数 (問題の検証、 公開する形、 回答の検証と採点、 日付と JST の日、 日ごとのリポジトリ順と機能文書の選び方、 マージのクイズの候補、 指示文と返答の読み) は手書きの境界ケースを Node と `revisor-native quiz` に同じく渡す。 題材 (日ごと・マージごと) は一時リポジトリを Git で作って両側に読ませる。 サービスは固定の時計・台本の補助モデル・連番の id で `QuizService` と C++ を別々の `quizzes.db` の上で同じ順に動かし、 応答・保存された記録・補助モデルへの指示文・ログを比べ、 最後に互いの DB を読み合う。 生成の結果は ready、 no_material、 model_failed、 unparseable_reply、 invalid_shape、 leakage、 internal_error、 interrupted の全部に一度は届く。
 
-C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
+段 6 の `cloud-build-parity.mjs` は一時リポジトリと、 側ごとの受渡しディレクトリを用意し、 依頼 (成功、 必須の欠け、 入力の方針で拒む名前・パス、 作業ツリーが head と違う・追跡外・無いファイル、 シャード・番号・リポジトリ・run・OS・アーキテクチャ・ツールチェーン・有効時間の不正、 発行済み)、 取り込み (合格・失敗・未実行、 同一の再送と食い違う再送、 未知の依頼、 digest・nonce・head・環境・ログ・時刻・テストの組の不一致、 形の不正と日時の書き方の各種)、 集計 (complete・partial・failed・unknown、 壊れた ledger の行) を両方に流す。 nonce と発行時刻は乱数と時計なので伏せ、 代わりに各側が出した digest をその側が保存した依頼と結果から Node の `digestOf` で計算し直して確かめる。 取り込む結果はその側の依頼 (nonce・digest・発行時刻) から作る。
+
+C++ の CLI はまだ移していないコマンド (`run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
 別のコマンドへ落ちて黙って動くことはない。
 
 ### 既知の差
@@ -267,6 +273,8 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | `isQuizDate` は、 Node では月が 1〜12 の外か日が 31 を超えると RangeError を投げ (無効な Date)、 C++ は暦にない日付をすべて「クイズの日付ではない」とする。 そのため `/v1/quizzes/daily` に `2026-13-01` を送ると、 Node は 500、 C++ は 400 (date must be YYYY-MM-DD) を返す | 2 月 30 日のような 31 日以下の日は両方とも false。 C++ は拒む側を正しい状態コードにした |
 | クイズの生成は、 Node では同じプロセスの非同期処理、 C++ では 1 件ずつの別スレッドで走る。 C++ は要求への応答が記録を読み終えてから生成を始めるので、 応答の status は Node と同じく generating になる | Node の await の位置と同じ見え方に合わせた |
 | サーバを止めるとき生成が走っていると、 C++ はストアを閉じずにプロセスを終える (SQLite の journal がコミット済みの書き込みを守る)。 その生成は次の起動の後始末で interrupted になる | Node でもプロセスの終わりで生成は消え、 同じ後始末になる |
+| cloud-build の結果の日時 (`startedAt`・`finishedAt`) を、 C++ は ISO の書き方 (`YYYY[-MM[-DD]][THH:mm[:ss[.s…]]][Z|±HH:mm]`、 ±6 桁の年) だけ読み、 時差の無い日時は Node と同じく地方時とする。 V8 の `Date.parse` が ISO の外で受ける書き方 (`Dec 14 2026` など) は C++ では形の不正 (invalid_shape) になる | 実行側には ISO で書くよう求めている。 読めない側に倒れる |
+| cloud-build の結果の取り込みで、 保存された依頼か ledger の行が手で壊されている (環境が無い、 行が `null`) と、 Node は TypeError で止まり、 C++ は欠けた値として比べ続ける | 両方とも Revisor が書いたファイルで、 壊れていれば digest で先に弾かれる |
 | クイズの記録の日時を、 C++ は ISO の日付と Z / ±HH:MM 付きの日時だけ読む。 Node の `Date.parse` が受けるほかの書き方 (地方時など) は読めない日時として扱う | Revisor が書く日時は常に `toISOString` の形 |
 | `revisor-native serve` は KVS からの PR の変化の中継と二重書きの毎晩の比較を持たない | KVS の中継は後回し、 二重書きの比較は移さない。 本番を替えるまでは Node の `revisor serve` が持つ |
 | ワーカーが起きたことを、 Node は IPC の ready、 C++ は環境変数 `REVISOR_WORKER_READY_FILE` が指すファイルで知らせる | Lapilli に IPC が無い。 待つ時間 (15 秒) と、 間に合わないとき・先に終わったときの文言は同じ |

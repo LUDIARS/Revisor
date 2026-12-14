@@ -102,3 +102,5 @@ jobs:
         run: node native/tests/shadow/shadow-tool.mjs --bin native/build/revisor-native
       - name: Stage 6 service quiz parity with src/quiz-*.mjs (pure functions, git material, store and service)
         run: node native/tests/parity/quiz-parity.mjs --bin native/build/revisor-native
+      - name: Stage 6 cloud-build CLI parity with src/cloud-build/*.mjs (request, ingest, status and the exchange files)
+        run: node native/tests/parity/cloud-build-parity.mjs --bin native/build/revisor
