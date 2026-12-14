@@ -31,4 +31,7 @@ std::string decode_utf8_lossy(std::string_view bytes);
 /** The length of `utf8` in UTF-16 code units (String#length). */
 std::size_t utf16_length(std::string_view utf8) noexcept;
 
+/** Buffer.from(text, "base64"): both alphabets, other characters skipped, stops at '='. */
+std::string node_base64_decode(std::string_view text);
+
 } // namespace revisor::js

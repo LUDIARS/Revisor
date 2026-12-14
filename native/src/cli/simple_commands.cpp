@@ -38,6 +38,8 @@ bool safe_integer_digits(const std::string& digits) {
     return std::strtod(digits.c_str(), nullptr) <= 9007199254740991.0;
 }
 
+} // namespace
+
 /** normalizeLocalVersion. */
 std::string normalize_local_version(const std::string& value, bool allow_uninitialized) {
     const std::string version = js::trim(value);
@@ -51,6 +53,8 @@ std::string normalize_local_version(const std::string& value, bool allow_uniniti
     if (!safe) throw CliError(kLocalVersionFile + " must contain one canonical MAJOR.MINOR.PATCH version.");
     return version;
 }
+
+namespace {
 
 std::string version_path(const std::string& root_path) { return node_path::join({root_path, kLocalVersionFile}); }
 

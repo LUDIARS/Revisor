@@ -5,7 +5,9 @@
 
 #include "cli/context.hpp"
 
+#include <optional>
 #include <string>
+#include <vector>
 #include <string_view>
 
 namespace revisor::cli::config {
@@ -41,5 +43,30 @@ void write_webhook_secret(std::string_view name, std::string_view url, const Env
 /** isDiscordWebhookUrl / isSlackWebhookUrl (on the trimmed text). */
 bool is_discord_webhook_url(std::string_view value);
 bool is_slack_webhook_url(std::string_view value);
+
+/** writeWorkflowToken(token, env) / hasWorkflowToken(env). */
+void write_workflow_token(const Json* token, const Env& env);
+bool has_workflow_token(const Env& env);
+
+/** readAllowedHosts(env) / writeAllowedHosts(hosts, env) (encrypted in config.secrets.allowedHosts). */
+std::vector<std::string> read_allowed_hosts(const Env& env);
+std::vector<std::string> write_allowed_hosts(const Json* hosts, const Env& env);
+/** normalizeAllowedHosts(values) on any JSON value (TypeError on a non-array or a bad entry). */
+std::vector<std::string> normalize_allowed_hosts_json(const Json* values);
+
+/** resolveToolFolder(input, env): trimmed; relative paths resolve against the config file's folder. */
+std::string resolve_tool_folder(const Json* input, const Env& env);
+/** readSettings(env): the stored settings with their defaults, read leniently. */
+Json read_settings(const Env& env);
+/** writeSettings(settings, env): validates, stores and returns readSettings(env). Throws RevisorError (CliError). */
+Json write_settings(const Json* settings, const Env& env);
+
+/** normalizeForcedReviewModel(value): "", "opus", "sol" (legacy gpt-N-sol ids give "sol"), or nullopt. */
+std::optional<std::string> normalize_forced_review_model(const Json* value);
+/** isForcedReviewEffort(value). */
+bool is_forced_review_effort(const Json* value);
+/** fastLaneReservation(workerCount, configuredSlots) (TypeError when invalid); defaultFastLaneSlots. */
+int fast_lane_reservation(double worker_count, const Json* configured_slots);
+int default_fast_lane_slots(double worker_count);
 
 } // namespace revisor::cli::config

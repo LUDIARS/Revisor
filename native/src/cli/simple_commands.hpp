@@ -19,4 +19,7 @@ std::string read_local_version(const std::string& root_path, bool allow_uninitia
 /** writeLocalVersion(rootPath, tag). */
 std::string write_local_version(const std::string& root_path, const std::string& tag);
 
+/** normalizeLocalVersion(value, { allowUninitialized }). Throws CliError. */
+std::string normalize_local_version(const std::string& value, bool allow_uninitialized);
+
 } // namespace revisor::cli

@@ -92,6 +92,23 @@ add_executable(revisor src/cli/main.cpp)
 target_link_libraries(revisor PRIVATE revisor_native_cli revisor_boost_regex)
 revisor_configure_target(revisor)
 
+# Stage 4: the HTTP server (Boost.Beast, since Lapilli's server has no Upgrade), the routing of
+# server.mjs / ui-server.mjs / server-cli-api.mjs / quiz-http.mjs and the /v1/pr-events WebSocket.
+add_library(revisor_native_server STATIC
+  src/server/http_server.cpp
+  src/server/contracts.cpp
+  src/server/request_handler.cpp)
+target_link_libraries(revisor_native_server PUBLIC revisor_native_cli PRIVATE lapilli_boost revisor_boost_regex OpenSSL::Crypto)
+if(WIN32)
+  target_link_libraries(revisor_native_server PRIVATE ws2_32 mswsock)
+endif()
+revisor_configure_target(revisor_native_server)
+
+# /health answers the package.json version when no service version is injected (own-version.mjs).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../package.json")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../package.json" REVISOR_PACKAGE_JSON)
+string(JSON REVISOR_PACKAGE_VERSION GET "${REVISOR_PACKAGE_JSON}" version)
+
 # Stage 3: the state DB (SQLite) and the stores on it.
 if(REVISOR_NATIVE_SQLITE)
   add_library(revisor_native_store STATIC
@@ -107,13 +124,14 @@ if(REVISOR_NATIVE_SQLITE)
 endif()
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp)
-target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_boost_regex)
+target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp)
   target_link_libraries(revisor-native PRIVATE revisor_native_store)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
-target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"
+  REVISOR_PACKAGE_VERSION="${REVISOR_PACKAGE_VERSION}")
 revisor_configure_target(revisor-native)
 
 if(REVISOR_NATIVE_TESTS)
