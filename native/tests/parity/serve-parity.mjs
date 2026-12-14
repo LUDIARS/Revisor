@@ -24,6 +24,7 @@ const { LocalPrStore } = await load("src/state-store.mjs");
 const { resolveDbTarget } = await load("src/db-target.mjs");
 const { startRevisor } = await load("src/server.mjs");
 const { writeWorkflowToken } = await load("src/config.mjs");
+const { tryAcquireLock } = await load("src/file-lock.mjs");
 
 const args = process.argv.slice(2);
 const binIndex = args.indexOf("--bin");
@@ -70,10 +71,14 @@ function freePort() {
   });
 }
 
+// startRevisor wakes a review worker, whose startup recovery would rewrite the seeded PRs. The
+// comparison is about the server, so a held worker presence lock stands in for a running worker
+// (the C++ server starts none until stage 5).
 async function startNode(directory) {
   const port = await freePort();
+  const release = tryAcquireLock(join(directory, "revisor.db.worker"), { label: "worker" });
   const service = await startRevisor({ env: { ...envFor(directory) }, port, cwd: directory, createRetentionSchedule: null });
-  return { port, close: () => service.close() };
+  return { port, close: async () => { await service.close(); release(); } };
 }
 
 async function startNative(directory) {
