@@ -482,6 +482,10 @@ await queue(validReply(["spec/architecture.md", "src.mjs"]));
 await queue(validReply(["src.mjs"]));
 await both("sweep 1", () => node.service.sweepMerged(), "quizService.sweepMerged");
 await settle("sweep 1");
+// Each later sweep runs a second on, so the merge quizzes differ in created_at.
+// Quizzes made in the same millisecond have no fixed order in the list: SQLite
+// picks it by its query plan, and Node 24's SQLite picks another than ours.
+await setNow(START + 3000);
 await queue({ ok: true, stdout: JSON.stringify({ title: "", questions: questions(["spec/architecture.md"]) }) });
 await both("sweep 2", () => node.service.sweepMerged(), "quizService.sweepMerged");
 await settle("sweep 2");
@@ -491,6 +495,7 @@ await queue({ ok: false, exitCode: 3, stdout: "" });
 const withExtra = [...basePrs, mergedPr({ id: "m4", number: 40, mergedAt: "2026-12-10T00:40:00.000Z" })];
 node.state.pullRequests = withExtra;
 await nativeValue("world.setPullRequests", withExtra);
+await setNow(START + 4000);
 await both("sweep 4", () => node.service.sweepMerged(), "quizService.sweepMerged");
 await settle("sweep 4");
 node.state.pullRequests = basePrs;
