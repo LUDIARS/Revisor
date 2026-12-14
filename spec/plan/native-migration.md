@@ -12,7 +12,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 段 | 中身 | 完了条件 | 状態 |
 | --- | --- | --- | --- |
 | 0 | `native/` の土台 (CMake・C++20・Lapilli core/crypto/net/one_shot・Boost.Regex・SQLite)、 `revisor-native version` / `eval`、 parity ハーネス、 CI `native.yml` | Linux と Windows でビルドでき、 parity が走る | Linux で済 (Windows は CI 待ち) |
-| 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | confidential-terms まで済 |
+| 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | review-plan・review-gate・merge-risk・human-decision・external-verification・pr-disposition・auto-merge まで済。 残りは local-contracts、 complexity-comparison、 risk-reassessment |
 | 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 未着手 |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 未着手 |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 未着手 |
@@ -39,7 +39,16 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 差 | 理由 |
 | --- | --- |
 | 非 ASCII のホスト名 (IDNA) を許可ホストに書くと、 Node は punycode にし、 C++ は不正として拒む | Lapilli の URL パーサが IDNA を持たない。 拒む側に倒れるので緩くはならない |
+| `compareByBoardPriority` の作成日時の比較を、 Node は `localeCompare` (ICU)、 C++ はバイト順で行う | 同じ形の ISO-8601 文字列では順序が同じ。 形の違う文字列 (手で入れた日付など) では並びが変わりうる |
+| PR 記録の型が崩れているとき (配列のはずの所が文字列、 `null` の要素など)、 Node は TypeError や文字単位の反復になり、 C++ は読み飛ばすか別の文言の TypeError にする | 保存される記録では起きない形。 parity の入力は欠けた項目・`null`・型違いのスカラーまでにとどめた |
 | 語ファイルの JSON で同じキーを 2 回書くと、 Node は後の値、 C++ は前の値を使う。 入れ子が 256 段を超えると C++ は読込失敗 | JSON.parse と nlohmann の違い。 どちらも語ファイルでは起きない書き方 |
+
+### 判断ロジックの入力
+
+段 1 後半の関数は PR 記録・審査計画・解析結果の JSON をそのまま受け取る。 JS の値の扱い
+(真偽への変換、 `??`、 テンプレート文字列での数値の書き方、 `Math.round`、 `a && b` が真偽値でなく
+値を返すこと) は `native/src/common/js_ops.*` にまとめた。 parity の入力は
+`native/tests/parity/decision-vectors.mjs` が種付きの乱数で作る架空の記録で、 実際の PR は使わない。
 
 ### Unicode
 

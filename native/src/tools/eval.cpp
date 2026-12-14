@@ -1,7 +1,14 @@
 #include "tools/eval.hpp"
 
 #include "common/js_value.hpp"
+#include "common/js_ops.hpp"
 #include "logic/change_classification.hpp"
+#include "logic/external_verification.hpp"
+#include "logic/human_decision.hpp"
+#include "logic/merge_risk.hpp"
+#include "logic/pr_disposition.hpp"
+#include "logic/review_gate.hpp"
+#include "logic/review_plan.hpp"
 #include "logic/confidential_terms.hpp"
 #include "logic/host_identifiers.hpp"
 #include "logic/host_policy.hpp"
@@ -100,6 +107,16 @@ std::optional<logic::ConfidentialPolicy> policy_arg(const Json& value) {
 
 Json member(const Json& object, const char* key) {
     return object.is_object() && object.contains(key) ? object[key] : Json();
+}
+
+// An argument as a JS value: nullptr when it was not given (undefined).
+const Json* value_arg(const Json& args, std::size_t index) { return index < args.size() ? &args[index] : nullptr; }
+
+const Json& object_arg(const Json& args, std::size_t index, const char* what) {
+    const Json* value = value_arg(args, index);
+    if (js::nullish(value))
+        js::throw_type_error(std::string("Cannot destructure '") + what + "' as it is " + (value ? "null" : "undefined") + ".");
+    return *value;
 }
 
 Json optional_string(const std::optional<std::string>& value) { return value ? Json(*value) : Json(); }
@@ -290,6 +307,74 @@ const std::map<std::string, Handler>& handlers() {
              return arg(a, 0).is_string() ? logic::is_allowed_host(arg(a, 0).get<std::string>(), allowed)
                                           : logic::is_allowed_host("", allowed);
          }},
+
+        // ---- external-verification.mjs
+        {"external-verification.externalVerificationClears",
+         [](const Json& a) -> Json { return logic::external_verification_clears(value_arg(a, 0)); }},
+        {"external-verification.externalVerificationDecision",
+         [](const Json& a) -> Json { return logic::external_verification_decision(value_arg(a, 0)); }},
+        // ---- human-decision.mjs
+        {"human-decision.hasConcreteReviewFailure",
+         [](const Json& a) -> Json { return logic::has_concrete_review_failure(value_arg(a, 0)); }},
+        {"human-decision.isSoleGeniusHumanDecisionHold",
+         [](const Json& a) -> Json { return logic::is_sole_genius_human_decision_hold(value_arg(a, 0)); }},
+        {"human-decision.isHumanOverrideableReviewHold",
+         [](const Json& a) -> Json { return logic::is_human_overrideable_review_hold(value_arg(a, 0)); }},
+        {"human-decision.canBypassPreMergeSystemFailure",
+         [](const Json& a) -> Json { return logic::can_bypass_pre_merge_system_failure(value_arg(a, 0)); }},
+        {"human-decision.approvedPullRequestForManualMerge",
+         [](const Json& a) -> Json { return logic::approved_pull_request_for_manual_merge(value_arg(a, 0)); }},
+        // ---- review-plan.mjs
+        {"review-plan.isMandatoryStage", [](const Json& a) -> Json { return logic::is_mandatory_stage(value_arg(a, 0)); }},
+        {"review-plan.hasExecutableChange",
+         [](const Json& a) -> Json { return logic::has_executable_change(object_arg(a, 0, "classification")); }},
+        {"review-plan.planReview",
+         [](const Json& a) -> Json {
+             const Json& input = object_arg(a, 0, "input");
+             const Json* classification = js::get(&input, "classification");
+             if (!classification) js::throw_type_error("Cannot read properties of undefined (reading 'kinds')");
+             return logic::plan_review(*classification, js::get(&input, "testCases"));
+         }},
+        {"review-plan.applyCostValidationMode",
+         [](const Json& a) -> Json { return logic::apply_cost_validation_mode(arg(a, 0), value_arg(a, 1)); }},
+        {"review-plan.planVerification",
+         [](const Json& a) -> Json { return logic::plan_verification(object_arg(a, 0, "input")); }},
+        {"review-plan.reviewTier", [](const Json& a) -> Json { return logic::review_tier(value_arg(a, 0)); }},
+        {"review-plan.stageEnabled",
+         [](const Json& a) -> Json {
+             return logic::stage_enabled(value_arg(a, 0), string_arg(arg(a, 1), "stage id"));
+         }},
+        {"review-plan.codeAnalysisGating", [](const Json& a) -> Json { return logic::code_analysis_gating(value_arg(a, 0)); }},
+        {"review-plan.selectedTestCases",
+         [](const Json& a) -> Json { return logic::selected_test_cases(value_arg(a, 0), arg(a, 1)); }},
+        {"review-plan.skippedTestOutcomes", [](const Json& a) -> Json { return logic::skipped_test_outcomes(value_arg(a, 0)); }},
+        {"review-plan.applyAdvisedPlan",
+         [](const Json& a) -> Json { return logic::apply_advised_plan(arg(a, 0), value_arg(a, 1)); }},
+        // ---- review-gate.mjs
+        {"review-gate.hasAnalyzableChangedAnchors",
+         [](const Json& a) -> Json { return logic::has_analyzable_changed_anchors(value_arg(a, 0)); }},
+        {"review-gate.needsTargetDomain",
+         [](const Json& a) -> Json {
+             return logic::needs_target_domain_value(value_arg(a, 0), value_arg(a, 1), value_arg(a, 2), value_arg(a, 3));
+         }},
+        {"review-gate.dualLayerFindings", [](const Json& a) -> Json { return logic::dual_layer_findings(value_arg(a, 0)); }},
+        {"review-gate.gateOutcome", [](const Json& a) -> Json { return logic::gate_outcome(object_arg(a, 0, "input")); }},
+        // ---- merge-risk.mjs
+        {"merge-risk.riskBandOf", [](const Json& a) -> Json { return logic::risk_band_of(js::to_number(value_arg(a, 0))); }},
+        {"merge-risk.assessRuntimeVerification",
+         [](const Json& a) -> Json { return logic::assess_runtime_verification(object_arg(a, 0, "input")); }},
+        {"merge-risk.assessMergeRisk",
+         [](const Json& a) -> Json { return logic::assess_merge_risk(object_arg(a, 0, "input")); }},
+        {"merge-risk.effectiveMergeRisk", [](const Json& a) -> Json { return logic::effective_merge_risk(value_arg(a, 0)); }},
+        // ---- pr-disposition.mjs / auto-merge.mjs
+        {"pr-disposition.decidePullRequest",
+         [](const Json& a) -> Json { return logic::decide_pull_request(arg(a, 0), value_arg(a, 1)); }},
+        {"pr-disposition.compareByBoardPriority",
+         [](const Json& a) -> Json { return js::number(logic::compare_by_board_priority(arg(a, 0), arg(a, 1))); }},
+        {"pr-disposition.decidePullRequests",
+         [](const Json& a) -> Json { return logic::decide_pull_requests(arg(a, 0), value_arg(a, 1)); }},
+        {"auto-merge.autoMergeDecision",
+         [](const Json& a) -> Json { return logic::auto_merge_decision(arg(a, 0), value_arg(a, 1)); }},
     };
     return table;
 }

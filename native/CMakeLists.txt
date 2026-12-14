@@ -35,7 +35,8 @@ endfunction()
 
 add_library(revisor_native_common STATIC
   src/common/js_regex.cpp
-  src/common/js_string.cpp)
+  src/common/js_string.cpp
+  src/common/js_ops.cpp)
 target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_common)
@@ -50,6 +51,12 @@ add_library(revisor_native_logic STATIC
   src/logic/host_identifiers.cpp
   src/logic/unified_diff.cpp
   src/logic/confidential_terms.cpp
+  src/logic/external_verification.cpp
+  src/logic/human_decision.cpp
+  src/logic/review_plan.cpp
+  src/logic/review_gate.cpp
+  src/logic/merge_risk.cpp
+  src/logic/pr_disposition.cpp
   src/tools/eval.cpp)
 target_include_directories(revisor_native_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_logic PUBLIC revisor_native_common Lapilli::core)
@@ -79,6 +86,7 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(host_policy)
   revisor_add_test(js_string)
   revisor_add_test(confidential_terms)
+  revisor_add_test(decision)
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE)
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.47\\.2\"")

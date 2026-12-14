@@ -20,6 +20,15 @@ import * as classification from "../../../src/change-classification.mjs";
 import * as hostPolicy from "../../../src/host-policy.mjs";
 import * as hostIdentifiers from "../../../src/host-identifiers.mjs";
 import * as confidentialTerms from "../../../src/confidential-terms.mjs";
+import * as externalVerification from "../../../src/external-verification.mjs";
+import * as humanDecision from "../../../src/human-decision.mjs";
+import * as reviewPlan from "../../../src/review-plan.mjs";
+import * as reviewGate from "../../../src/review-gate.mjs";
+import * as mergeRisk from "../../../src/merge-risk.mjs";
+import * as prDisposition from "../../../src/pr-disposition.mjs";
+import * as autoMerge from "../../../src/auto-merge.mjs";
+
+import { decisionCalls } from "./decision-vectors.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -49,6 +58,13 @@ const MODULES = {
   "host-policy": hostPolicy,
   "host-identifiers": hostIdentifiers,
   "confidential-terms": confidentialTerms,
+  "external-verification": externalVerification,
+  "human-decision": humanDecision,
+  "review-plan": reviewPlan,
+  "review-gate": reviewGate,
+  "merge-risk": mergeRisk,
+  "pr-disposition": prDisposition,
+  "auto-merge": autoMerge,
 };
 
 function runNode(fn, args) {
@@ -326,7 +342,9 @@ function buildCalls(options) {
   calls.push({ fn: "leakage.scanTextForLeaks", args: [42] });
   calls.push({ fn: "leakage.scanAddedDiffForLeaks", args: [null] });
   calls.push({ fn: "leakage.redactSecretLines", args: [7] });
+  const classifications = [];
   for (const { diff, paths: changed } of patches) {
+    classifications.push(JSON.parse(JSON.stringify(classification.classifyChange({ changedPaths: changed, unifiedDiff: diff }))));
     calls.push({ fn: "leakage.scanAddedDiffForLeaks", args: [diff] });
     calls.push({ fn: "change-classification.diffLineStats", args: [diff] });
     calls.push({ fn: "change-classification.classifyChange", args: [{ changedPaths: changed, unifiedDiff: diff }] });
@@ -384,6 +402,7 @@ function buildCalls(options) {
   calls.push({ fn: "host-identifiers.normalizeCategoryModes", args: [] });
   calls.push({ fn: "host-identifiers.enabledBuiltinDetectors", args: [] });
   calls.push(...confidentialCalls(options.termsDir, patches));
+  calls.push(...decisionCalls(MODULES, classifications));
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: [Array.from({ length: 65 }, (_, i) => `h${i}`)] });
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: ["x"] });
   return calls;
@@ -392,6 +411,9 @@ function buildCalls(options) {
 function main() {
   const options = parseArgs(process.argv.slice(2));
   options.termsDir = writeTermsFiles();
+  // gateOutcome is wrapped by Augur's contract runtime, which appends a verdict line per call
+  // under VESTIGIUM_LOGS_DIR; keep those lines in the scratch directory, not in the checkout.
+  process.env.VESTIGIUM_LOGS_DIR = join(options.termsDir, "logs");
   try {
     run(options);
   } finally {
