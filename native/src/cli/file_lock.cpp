@@ -169,6 +169,8 @@ std::optional<std::string> acquire_once(const std::string& directory, const std:
 
 } // namespace
 
+std::string new_random_uuid() { return random_uuid(); }
+
 void with_file_lock(const std::string& path, const std::function<void()>& run, const std::string& label,
                     std::chrono::milliseconds timeout) {
     const std::string directory = path + ".lock";

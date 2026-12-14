@@ -14,7 +14,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 0 | `native/` の土台 (CMake・C++20・Lapilli core/crypto/net/one_shot・Boost.Regex・SQLite)、 `revisor-native version` / `eval`、 parity ハーネス、 CI `native.yml` | Linux と Windows でビルドでき、 parity が走る | Linux で済 (Windows は CI 待ち) |
 | 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | 済。 risk-reassessment はストアに触れない判定だけを移し、 ロック付きの再審査サイクルと通知は段 3 でストアと一緒に移す |
 | 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 済。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) と 2b (`guard-push`: 送り先リモートの解決、 送る履歴の差分とコミットメッセージの漏えい・公開できない語の検査、 判定の記録) は済。 2c (`release`・`repo notify`・`version show` / `set` / `services`・`push` (枝の公開)・`push --handoff`) も済 |
-| 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 未着手 |
+| 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 済 (ストア層)。 DB の口 (`db_port`)、 `revisor-db` (meta・採番・一覧の版)、 塊の置き場 (`pull_request_blobs`、 gzip と SHA-256、 旧テキスト表の読み・移し替え)、 PR とリポジトリのストア、 待ち行列 (列と索引、 前回の審査の分離、 終わった job の要約)、 push handoff の台帳、 保持期間の掃除 (PR・待ち行列・台帳・ワーカーのログ) を移した。 `store-parity.mjs` が DB 契約と保持期間の契約の全ケースと旧 JSON の取り込みを Node・C++・同じファイルでの混在の 4 通りで流し、 一致する。 保持期間の定期実行 (`retention-schedule`)・運用者の道具 (`state-retention-tool`)・ロック付きの再審査サイクルはサーバと一緒に段 4 で移す |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 未着手 |
 | 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 未着手 |
 | 6 | Praesidium、 cloud-build、 クイズ、 ネイティブ依存の脆弱性 | C++ にするか Node の別プロセスで残すかを決めて実施 | 未着手 |
@@ -22,7 +22,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 
 ## 移さないもの・形が変わるもの
 
-- 二重書き (dual-write)、 状態コピー (state-copy)、 旧 JSON の取り込み: Postgres 移行のための仮の仕組みなので移さない。
+- 二重書き (dual-write)、 状態コピー (state-copy)、 Postgres の口: Postgres 移行のための仮の仕組みなので移さない。 C++ は SQLite だけを開き、 `REVISOR_DB` が postgres / dual を指すと RevisorError で止まる。 旧 JSON (`revisor.state.json` / `revisor.jobs.json`) の取り込みはストアを開く道の一部なので移した。
 - Augur の契約ラッパー (`contracts/`、 `contract-runtime.mjs`): 計測用なので移さない。
 - codex の WSL 経路: Nexus が LLM の起動を引き受けるので移さない。
 - LLM の起動: 差し替えられる口の裏で当面 Lapilli::one_shot。 Nexus の口が決まったら Nexus に頼む。
@@ -57,6 +57,16 @@ parity では走らせず、 資格情報がないときの文言・終了コー
 遷移と 409)、 Cc の承認 (Concordia のポートは偽サーバ)、 照合 (reconcile) を比べる。 時刻と pid は
 ログの形だけを比べる。
 
+段 3 の `store-parity.mjs` は `test/shared/revisor-db-contract.mjs` と `revisor-retention-contract.mjs` の
+各ケースと、 旧 JSON の取り込み・ワーカーのログの回し方を手順の並びに書き直し、 Node のストア (同じプロセス) と
+`revisor-native store` (1 行 1 JSON のやりとり) に流す。 1 ケースを新しい DB ファイルで 4 回 (全部 Node、
+全部 C++、 Node と C++ を交互に開く、 C++ と Node を交互に開く) 走らせ、 手順ごとの結果 (例外は name と message)・
+onEvent の中身と、 最後の DB (sqlite_master をそのまま、 各表の行を rowid 順、 塊は解凍した本文とハッシュ) を比べる。
+時計と id はハーネスが持ち、 C++ は 1 回ごとに問い合わせるので、 同じファイルを開いた Node と C++ が同じ時計と採番を使う。
+契約の日付は 2026 年から 2031 年へずらし、 2029 年より前の ISO 時刻は壁時計 (保持期間の印) として形だけを比べる。
+並行の書き手のケース (Promise.all) は手順を順に流す。 手元で sqlite.org から取れないときは
+`-DREVISOR_NATIVE_SYSTEM_SQLITE=ON` でシステムの SQLite と zlib を使ってビルドできる (CI とリリースは固定版を使う)。
+
 C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
 別のコマンドへ落ちて黙って動くことはない。
 
@@ -71,6 +81,11 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | PR 記録の型が崩れているとき (配列のはずの所が文字列、 `null` の要素など)、 Node は TypeError や文字単位の反復になり、 C++ は読み飛ばすか別の文言の TypeError にする | 保存される記録では起きない形。 parity の入力は欠けた項目・`null`・型違いのスカラーまでにとどめた |
 | `--json-file` などの JSON が壊れているとき、 Node は V8 の SyntaxError の文言 (`Unexpected token 'x', "..." is not valid JSON` など)、 C++ は `Unexpected token in JSON at position N` / `Unexpected end of JSON input` を出す | どちらも `Error: ` で始まり終了コード 1。 V8 の文言は種類が多く、 位置だけを揃えた |
 | CLI が読む設定の暗号化 blob の base64 が崩れているとき (余計な文字、 途中の `=`)、 Node の Buffer と C++ の復号は同じ読み飛ばし方をするが、 IV・タグの長さの検査で落ちる場所が違うと文言が変わりうる | どちらも復号失敗として扱い、 「could not be decrypted」系の同じ文言に包まれる |
+| `pull_request_blobs` の gzip の本文 (`body`・`stored_bytes`) は Node と C++ で違うバイト列になる | Node は Chromium の zlib、 C++ は zlib 1.3.1。 解凍した本文・SHA-256・`raw_bytes` は同じで、 どちらの側も相手の書いた塊を読める |
+| PR 一覧の並べ替えの `localeCompare` を、 C++ は ASCII の範囲で ICU の順に合わせ、 非 ASCII はコードポイント順にする | リポジトリ名・作成日時は ASCII。 非 ASCII の名前があると並びが変わりうる |
+| 塊の id が文字列でない記録 (数値の id など) は、 C++ が文字列にしてから読み書きする | 保存される記録の id は常に文字列 |
+| ワーカーのログの先頭行の時刻は、 C++ は `toISOString` の形 (`YYYY-MM-DDTHH:MM:SS(.sss)Z`) だけを読み、 他の形はファイルの作成時刻 (取れなければ更新時刻) に落ちる | 先頭行は Revisor 自身が `toISOString` で書く。 作成時刻は Linux では statx、 Windows では作成日時を使う |
+| JSON の文字列に対になっていないサロゲートがあると、 Node は `\udxxx` のまま書き、 C++ は U+FFFD に置き換える | nlohmann::json が UTF-8 しか持たない。 保存される記録では起きない |
 | 語ファイルの JSON で同じキーを 2 回書くと、 Node は後の値、 C++ は前の値を使う。 入れ子が 256 段を超えると C++ は読込失敗 | JSON.parse と nlohmann の違い。 どちらも語ファイルでは起きない書き方 |
 
 ### 判断ロジックの入力

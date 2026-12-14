@@ -13,4 +13,7 @@ namespace revisor::cli {
 void with_file_lock(const std::string& path, const std::function<void()>& run, const std::string& label = "revisor",
                     std::chrono::milliseconds timeout = std::chrono::milliseconds(60000));
 
+/** crypto.randomUUID(): a version 4 UUID. */
+std::string new_random_uuid();
+
 } // namespace revisor::cli

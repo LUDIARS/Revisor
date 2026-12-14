@@ -145,6 +145,15 @@ std::string dirname(std::string_view path) {
 
 bool is_absolute(std::string_view path) { return !path.empty() && path.front() == '/'; }
 
+std::string basename(std::string_view path) {
+    std::size_t end = path.size();
+    while (end > 0 && path[end - 1] == '/') --end;
+    if (end == 0) return "";
+    const std::size_t slash = path.substr(0, end).find_last_of('/');
+    const std::size_t start = slash == std::string_view::npos ? 0 : slash + 1;
+    return std::string(path.substr(start, end - start));
+}
+
 } // namespace posix
 
 namespace win32 {
@@ -265,6 +274,19 @@ bool is_absolute(std::string_view path) {
     return path.size() > 2 && drive_letter(path[0]) && path[1] == ':' && win_sep(path[2]);
 }
 
+std::string basename(std::string_view path) {
+    std::size_t start = 0;
+    if (path.size() >= 2 && path[1] == ':' && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'))) {
+        start = 2;
+    }
+    std::size_t end = path.size();
+    while (end > start && win_sep(path[end - 1])) --end;
+    if (end <= start) return "";
+    std::size_t begin = end;
+    while (begin > start && !win_sep(path[begin - 1])) --begin;
+    return std::string(path.substr(begin, end - begin));
+}
+
 } // namespace win32
 
 #ifdef _WIN32
@@ -279,6 +301,7 @@ std::string normalize(std::string_view path) { return here::normalize(path); }
 std::string join(const std::vector<std::string>& parts) { return here::join(parts); }
 std::string resolve(const std::vector<std::string>& parts) { return here::resolve(parts, cwd()); }
 std::string dirname(std::string_view path) { return here::dirname(path); }
+std::string basename(std::string_view path) { return here::basename(path); }
 bool is_absolute(std::string_view path) { return here::is_absolute(path); }
 
 std::string cwd() {

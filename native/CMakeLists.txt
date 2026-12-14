@@ -7,7 +7,7 @@
 #   revisor_native_logic    the ported pure functions (static)
 #   revisor_native_cli      the CLI commands (stage 2): config store, loopback API client, local PRs
 #   revisor                 the native CLI (src/cli.mjs)
-#   revisor-native          `version`, `eval` (parity scripts feed it JSON vectors)
+#   revisor-native          `version`, `eval` (parity scripts feed it JSON vectors), `store` (store-parity.mjs)
 #   revisor_native_test_*   unit tests (ctest)
 cmake_minimum_required(VERSION 3.24)
 project(RevisorNative VERSION 0.1.0 LANGUAGES C CXX)
@@ -39,6 +39,7 @@ add_library(revisor_native_common STATIC
   src/common/js_regex.cpp
   src/common/js_string.cpp
   src/common/js_ops.cpp
+  src/common/js_json.cpp
   src/common/node_path.cpp)
 target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
@@ -91,10 +92,25 @@ add_executable(revisor src/cli/main.cpp)
 target_link_libraries(revisor PRIVATE revisor_native_cli revisor_boost_regex)
 revisor_configure_target(revisor)
 
+# Stage 3: the state DB (SQLite) and the stores on it.
+if(REVISOR_NATIVE_SQLITE)
+  add_library(revisor_native_store STATIC
+    src/store/db_port.cpp
+    src/store/revisor_db.cpp
+    src/store/blobs.cpp
+    src/store/state_store.cpp
+    src/store/job_store.cpp
+    src/store/handoff_store.cpp
+    src/store/retention.cpp)
+  target_link_libraries(revisor_native_store PUBLIC revisor_native_cli revisor_sqlite PRIVATE revisor_zlib)
+  revisor_configure_target(revisor_native_store)
+endif()
+
 add_executable(revisor-native src/tools/revisor_native_main.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
-  target_link_libraries(revisor-native PRIVATE revisor_sqlite)
+  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}")
@@ -117,7 +133,9 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(confidential_terms)
   revisor_add_test(decision)
   add_test(NAME revisor.native.version COMMAND revisor-native version)
-  if(REVISOR_NATIVE_SQLITE)
+  if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
+    set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.")
+  elseif(REVISOR_NATIVE_SQLITE)
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.47\\.2\"")
   else()
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"boost\":\"1\\.87\\.0\"")
