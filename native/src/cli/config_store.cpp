@@ -19,6 +19,7 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <share.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #else
@@ -131,8 +132,9 @@ void write_file_with_mode(const std::string& path, const std::string& bytes, boo
     const auto native = lapilli::fs::from_utf8(path);
 #ifdef _WIN32
     int flags = _O_WRONLY | _O_CREAT | _O_BINARY | (exclusive ? _O_EXCL : _O_TRUNC);
-    int fd = _wopen(native.c_str(), flags, _S_IREAD | _S_IWRITE);
-    if (fd < 0) throw std::system_error(errno, std::generic_category(), path);
+    int fd = -1;
+    const errno_t opened = _wsopen_s(&fd, native.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+    if (opened != 0 || fd < 0) throw std::system_error(errno, std::generic_category(), path);
     const int written = _write(fd, bytes.data(), static_cast<unsigned>(bytes.size()));
     _close(fd);
 #else
