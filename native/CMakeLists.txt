@@ -5,6 +5,8 @@
 # Targets:
 #   revisor_native_common   JS-compatible RegExp and value helpers (static)
 #   revisor_native_logic    the ported pure functions (static)
+#   revisor_native_cli      the CLI commands (stage 2): config store, loopback API client, local PRs
+#   revisor                 the native CLI (src/cli.mjs)
 #   revisor-native          `version`, `eval` (parity scripts feed it JSON vectors)
 #   revisor_native_test_*   unit tests (ctest)
 cmake_minimum_required(VERSION 3.24)
@@ -36,7 +38,8 @@ endfunction()
 add_library(revisor_native_common STATIC
   src/common/js_regex.cpp
   src/common/js_string.cpp
-  src/common/js_ops.cpp)
+  src/common/js_ops.cpp
+  src/common/node_path.cpp)
 target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_common)
@@ -64,6 +67,22 @@ add_library(revisor_native_logic STATIC
 target_include_directories(revisor_native_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_logic PUBLIC revisor_native_common Lapilli::core)
 revisor_configure_target(revisor_native_logic)
+
+# The CLI (stage 2): config store, loopback API client, local PR commands.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+add_library(revisor_native_cli STATIC
+  src/cli/context.cpp
+  src/cli/config_store.cpp
+  src/cli/catalog.cpp
+  src/cli/api_client.cpp
+  src/cli/git.cpp
+  src/cli/local_pr_commands.cpp)
+target_link_libraries(revisor_native_cli PUBLIC revisor_native_logic Lapilli::net Lapilli::crypto OpenSSL::Crypto)
+revisor_configure_target(revisor_native_cli)
+
+add_executable(revisor src/cli/main.cpp)
+target_link_libraries(revisor PRIVATE revisor_native_cli revisor_boost_regex)
+revisor_configure_target(revisor)
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_boost_regex)

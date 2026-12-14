@@ -13,7 +13,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | --- | --- | --- | --- |
 | 0 | `native/` の土台 (CMake・C++20・Lapilli core/crypto/net/one_shot・Boost.Regex・SQLite)、 `revisor-native version` / `eval`、 parity ハーネス、 CI `native.yml` | Linux と Windows でビルドでき、 parity が走る | Linux で済 (Windows は CI 待ち) |
 | 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | 済。 risk-reassessment はストアに触れない判定だけを移し、 ロック付きの再審査サイクルと通知は段 3 でストアと一緒に移す |
-| 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 未着手 |
+| 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 進行中。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) は済。 2b `guard-push`、 2c `version`・`push`・`push --handoff`・`release`・`repo notify` が残り |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 未着手 |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 未着手 |
 | 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 未着手 |
@@ -34,6 +34,18 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 `native/tests/parity/*.mjs` が同じ入力を Node のモジュールと `revisor-native` に流し、 結果を比べる。
 段 1 の `logic-parity.mjs` は手書きの境界ケース、 追跡パス全部、 直近のコミットの差分を入力にする。
 
+段 2 の `cli-parity.mjs` は偽の Revisor API (表から答える小さな HTTP サーバ) を立て、 同じ引数・
+標準入力・環境で `node src/cli.mjs` と C++ の `revisor` を走らせ、 標準出力・標準エラー・終了コード・
+送った要求 (メソッド、 パスとクエリ、 accept / content-type / authorization、 本文) を比べる。
+`repo divergence` は一時ディレクトリに作った git リポジトリ (一致・先行・遅れ・乖離・追跡 ref なし) を
+相手にする。 設定のコマンドは別々の設定ディレクトリで走らせ、 片方が書いた設定をもう片方が読み戻し、
+`src/config.mjs` で復号して同じ値かを確かめる。 `@ludiars/one-shot` はリポジトリ内の
+`lib/lapilli/packages/one-shot` を読み込みフックで解決するので、 手元では `npm ci` なしで走る。
+
+C++ の CLI はまだ移していないコマンド (`release`、 `version`、 `push`、 `guard-push`、 `repo notify`、
+`cloud-build`、 `run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
+別のコマンドへ落ちて黙って動くことはない。
+
 ### 既知の差
 
 | 差 | 理由 |
@@ -43,6 +55,8 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | `source_links` の URL が非 ASCII のホスト名、 または特別でないスキーム (`foo://user@host` など) のとき、 Node は解析してから「出所のメッセージではない」等で拒み、 C++ は「URL が不正」で拒む | どちらも拒む。 文言だけが違う。 Lapilli の URL パーサが IDNA と特別でないスキームの認証情報を持たない |
 | `cwd` (登録テストの作業ディレクトリ) と `root_path` の絶対・相対の判定は、 動く OS の `node:path` に合わせる (Linux・macOS は posix、 Windows は win32) | parity は Linux で取る。 Windows の規則は単体テストだけで確かめる |
 | PR 記録の型が崩れているとき (配列のはずの所が文字列、 `null` の要素など)、 Node は TypeError や文字単位の反復になり、 C++ は読み飛ばすか別の文言の TypeError にする | 保存される記録では起きない形。 parity の入力は欠けた項目・`null`・型違いのスカラーまでにとどめた |
+| `--json-file` などの JSON が壊れているとき、 Node は V8 の SyntaxError の文言 (`Unexpected token 'x', "..." is not valid JSON` など)、 C++ は `Unexpected token in JSON at position N` / `Unexpected end of JSON input` を出す | どちらも `Error: ` で始まり終了コード 1。 V8 の文言は種類が多く、 位置だけを揃えた |
+| CLI が読む設定の暗号化 blob の base64 が崩れているとき (余計な文字、 途中の `=`)、 Node の Buffer と C++ の復号は同じ読み飛ばし方をするが、 IV・タグの長さの検査で落ちる場所が違うと文言が変わりうる | どちらも復号失敗として扱い、 「could not be decrypted」系の同じ文言に包まれる |
 | 語ファイルの JSON で同じキーを 2 回書くと、 Node は後の値、 C++ は前の値を使う。 入れ子が 256 段を超えると C++ は読込失敗 | JSON.parse と nlohmann の違い。 どちらも語ファイルでは起きない書き方 |
 
 ### 判断ロジックの入力
