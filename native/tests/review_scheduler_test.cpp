@@ -339,8 +339,10 @@ LAPILLI_TEST("giving up waits for running reviews to finish before rejecting") {
     failing = true;
     std::this_thread::sleep_for(20ms);
     gate.release();
-    LAPILLI_CHECK_EQ(draining.get(),
-                     std::string("after:Review queue state kept failing: 2 consecutive failure(s) over 0 ms."));
+    // The elapsed milliseconds come from the real clock, so only the prefix is fixed.
+    const std::string outcome = draining.get();
+    LAPILLI_CHECK(outcome.rfind("after:Review queue state kept failing: 2 consecutive failure(s) over ", 0) == 0);
+    LAPILLI_CHECK(outcome.size() > 3 && outcome.compare(outcome.size() - 4, 4, " ms.") == 0);
 }
 
 LAPILLI_TEST("one failing review does not abort the other running reviews") {
