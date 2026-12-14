@@ -39,6 +39,17 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    native 経路・Claude の容量判定)。 偽の実行ファイル (偽 claude / codex / anatomia / augur) を PATH に
    置き、 渡した引数・標準入力と結果の読み方を突き合わせる。 Praesidium の前段検査は段 6 の判断まで
    Node の `praesidium` を別プロセスで呼ぶ (推奨。 C++ にするかは段 6 で決める)。
+   前半は済: `native/src/worker/registered_checks` と `revisor-native checks`。 登録テストの実行
+   (cwd の外への脱出・データベースの資格情報の出し入れ・本番用の環境変数の除去・失敗出力の 12 KiB の
+   末尾と秘密の行の伏せ字・Windows の submodule の再試行)、 setup の判定、 Augur のバスと台帳・実行の
+   証拠・時間切れ、 Praesidium の前段検査、 Anatomia の C++ コード検査 (書いた行の判定)、 依存の行の
+   87 手順が `checks-parity.mjs` で一致。 Node のまま別プロセスで呼ぶもの (段 6 で決める):
+   Praesidium (`src/praesidium/cli.mjs`、 審査対象の環境で起動) と依存の行
+   (`native/node-bridge/native-deps-check.mjs`、 ワーカー自身の環境で起動)。 Node は
+   `REVISOR_NODE` (既定 `node`)、 その置き場は `REVISOR_NODE_ROOT` (既定は実行ファイルから上へ
+   `@ludiars/revisor` の package.json を探す)。 既知の違い: 依存の行の橋渡しそのものが動かないとき、
+   C++ は「the C++ dependency check could not be run」のエラー行を出す (Node 版は同じ過程の中で動くので
+   この失敗がない)。 後半 (Anatomia の解析・孤立検出・審査ゲート、 codex-security、 LLM の起動) は次。
 3. **5c 審査の流れ**: `runner.mjs` (通常の審査と部分検証)、 `review-work.mjs` の各段、 plan-advisor、
    pr-narrative、 Concordia からの作者の情報、 review-strategy、 Elegantia の反パターン、 test autofix。
    偽の道具一式で runner 全体を Node と突き合わせる。

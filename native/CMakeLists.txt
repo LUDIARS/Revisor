@@ -93,10 +93,12 @@ target_link_libraries(revisor PRIVATE revisor_native_cli revisor_boost_regex)
 revisor_configure_target(revisor)
 
 # Stage 5a: the review worker's process boundary and Git workspace (process.mjs, workspace.mjs,
-# review-diff.mjs, scratch-space.mjs, git-trust.mjs, worktree-mutation-lock.mjs).
+# review-diff.mjs, scratch-space.mjs, git-trust.mjs, worktree-mutation-lock.mjs); stage 5b: the
+# registered-check sequence (ci.mjs, praesidium-ci.mjs, cpp-code-check-ci.mjs and what they call).
 add_library(revisor_native_worker STATIC
   src/worker/process.cpp
-  src/worker/workspace.cpp)
+  src/worker/workspace.cpp
+  src/worker/registered_checks.cpp)
 target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_worker)
 
@@ -137,7 +139,8 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_server_store)
 endif()
 
-add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp)
+add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp
+  src/tools/checks_runner.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp)
