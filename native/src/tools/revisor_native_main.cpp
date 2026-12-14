@@ -7,8 +7,10 @@
 //   revisor-native services         calls the store-backed server services (services-parity.mjs)
 //   revisor-native serve [--port N] the native server on the real state DB (stage 4)
 //   revisor-native state-retention  the operator's retention tool (scripts/state-retention.mjs)
+//   revisor-native workspace        calls the worker's process / Git workspace layer (workspace-parity.mjs)
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
+#include "tools/workspace_runner.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
 #include "tools/retention_tool.hpp"
 #include "tools/serve_runner.hpp"
@@ -35,7 +37,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace\n";
     return 2;
 }
 
@@ -79,6 +81,7 @@ int main(int argc, char** argv) {
     if (command == "version") return version();
     if (command == "eval") return eval(argc > 2 && std::string(argv[2]) == "--list");
     if (command == "serve-bridge") return revisor::tools::run_serve_bridge();
+    if (command == "workspace") return revisor::tools::run_workspace_protocol();
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
     if (command == "services") return revisor::tools::run_services_protocol();

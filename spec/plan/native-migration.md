@@ -16,9 +16,41 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 済。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) と 2b (`guard-push`: 送り先リモートの解決、 送る履歴の差分とコミットメッセージの漏えい・公開できない語の検査、 判定の記録) は済。 2c (`release`・`repo notify`・`version show` / `set` / `services`・`push` (枝の公開)・`push --handoff`) も済 |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 済 (ストア層)。 DB の口 (`db_port`)、 `revisor-db` (meta・採番・一覧の版)、 塊の置き場 (`pull_request_blobs`、 gzip と SHA-256、 旧テキスト表の読み・移し替え)、 PR とリポジトリのストア、 待ち行列 (列と索引、 前回の審査の分離、 終わった job の要約)、 push handoff の台帳、 保持期間の掃除 (PR・待ち行列・台帳・ワーカーのログ) を移した。 `store-parity.mjs` が DB 契約と保持期間の契約の全ケースと旧 JSON の取り込みを Node・C++・同じファイルでの混在の 4 通りで流し、 一致する。 保持期間の定期実行 (`retention-schedule`)・運用者の道具 (`state-retention-tool`)・ロック付きの再審査サイクルはサーバと一緒に段 4 で移す |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 済。 4a (HTTP/1.1 の受け口と WebSocket の土台、 設定の settings・allowed-hosts) 済、 4b (要求の振り分け: `/v1` の API、 CLI 用の口 (`server-cli-api`)、 UI 用の `/api`、 クイズの 2 つの接頭辞、 ページと CSP、 `/health`、 WebSocket の受け入れ) 済、 4c (`http-parity.mjs` で Node の handler と突き合わせ) 済、 4d (サービスの口を実ストアにつなぐ `StoreServices`、 `services-parity.mjs` で Node の `LocalPrService` と突き合わせ) 済、 4e (UI のページを `native/scripts/gen-ui-pages.mjs` で Node の描画から `ui_pages.inc` に生成して埋め込み、 CI の `--check` で古ければ落とす。 `http-parity.mjs` のページの要求も埋め込みのページで比べる) 済、 4f の前半 (`revisor-native serve`: 実ストアと HTTP・WebSocket、 ストアのイベントの配信、 保持期間の定期実行。 `serve-parity.mjs` で `startRevisor` と突き合わせ) 済、 運用者の保持期間の道具 (`revisor-native state-retention`、 `retention-tool-parity.mjs` で `scripts/state-retention.mjs` と突き合わせ) 済。 ロック付きの再審査サイクル (`risk-reassessment.mjs`) はサーバではなく審査の結果を書く側 (`local-reporter.mjs`・`local-pr-service.mjs` の retry) で走るので、 段 5 で審査ワーカーと一緒に移す |
-| 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 未着手。 段 4 から移した再審査サイクル、 サーバの審査ワーカーの起こし方・登録 checkout の確認・KVS の中継・二重書きの比較もここで移す |
+| 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 進行中 (下の「段 5 の小段」)。 段 4 から移した再審査サイクル、 サーバの審査ワーカーの起こし方・登録 checkout の確認もここで移す。 KVS の中継は後回し、 二重書きの比較は移さない (下の「移さないもの」) |
 | 6 | Praesidium、 cloud-build、 クイズ、 ネイティブ依存の脆弱性 | C++ にするか Node の別プロセスで残すかを決めて実施 | 未着手 |
 | 7 | Excubitor catalog の起動を C++ へ、 main へのマージ、 Node 版の削除 | 持ち主の指示 | 指示待ち |
+
+## 段 5 の小段
+
+段 5 は大きいので、 下の順に下から積み、 各小段で Node と突き合わせてから次へ進む。
+
+1. **5a git の作業層**: 外部プロセスの起動 (`process.mjs`: 時間切れ・標準入力・管理下の Git)、
+   使い捨て作業領域の置き場 (`scratch-space.mjs`)、 `workspace.mjs` (差分の起点、 使い捨て worktree の
+   作成と片付け、 patch-id、 autofix の目印、 ブランチの前進)、 変更の輪郭 (`review-diff.mjs`)、
+   worktree の変更ロック。 `workspace-parity.mjs` が一時リポジトリに同じ操作を Node と C++ で流す。
+   済: `native/src/worker/` (`process`・`workspace`) と `revisor-native workspace`。 Git の信頼設定、
+   子プロセスの起動 (時間切れ・存在しないコマンド・one-shot の API キー除去と役割名の解決)、 差分の起点と
+   その失敗、 使い捨て worktree の作成・中身・片付け、 patch-id、 autofix の目印、 ブランチの前進
+   (update-ref・checkout 済みの ff・外部コミット・自分の autofix)、 autofix のコミット、 submodule の
+   ポインタを含む変更の輪郭の 87 手順が一致。
+2. **5b 外部の道具の起動**: 登録テスト (`ci.mjs` と setup・submodule の再試行・テスト環境・失敗出力・
+   Augur のバス・C++ コード検査・依存の行)、 Anatomia (`anatomia.mjs`・審査ゲート・project-orphans)、
+   codex-security (`security-scan.mjs`)、 LLM の起動 (`reviewer.mjs`・プロンプト・報告・codex の
+   native 経路・Claude の容量判定)。 偽の実行ファイル (偽 claude / codex / anatomia / augur) を PATH に
+   置き、 渡した引数・標準入力と結果の読み方を突き合わせる。 Praesidium の前段検査は段 6 の判断まで
+   Node の `praesidium` を別プロセスで呼ぶ (推奨。 C++ にするかは段 6 で決める)。
+3. **5c 審査の流れ**: `runner.mjs` (通常の審査と部分検証)、 `review-work.mjs` の各段、 plan-advisor、
+   pr-narrative、 Concordia からの作者の情報、 review-strategy、 Elegantia の反パターン、 test autofix。
+   偽の道具一式で runner 全体を Node と突き合わせる。
+4. **5d ワーカーと結果の書き込み**: ワーカーの起動と預け先 (`worker-*.mjs`、 `review-job-scheduler.mjs`)、
+   審査結果の書き込み (`local-reporter.mjs`)、 ロック付きの再審査サイクル、 retry、 段ごとの進み具合と
+   落ちた審査の再開、 serve からのワーカーの起こし方、 登録 checkout の確認。
+5. **5e マージ・公開・リリース**: ローカルのマージと自動マージの実行、 準備済みマージ、 main への公開
+   (git / GitHub ワークフロー / 保留中の公開)、 base の追随と載せ直し、 リリース、 GitHub App、
+   Discord / Slack の通知。
+6. **5f 影運転**: 本番の状態 DB の写しと同じ PR を C++ のワーカーに審査させ、 判定を Node の判定と比べる
+   道具と手順。 本番の横で走らせるのは持ち主の PC で、 本番の状態・枝には書かない。 走らせる日は
+   持ち主が決める。
 
 ## 移さないもの・形が変わるもの
 
@@ -98,10 +130,11 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | HTTP の応答本文を、 C++ は Content-Length 付きで送り、 node:http は chunked で送る | 本文は同じ。 parity は content-length と transfer-encoding を比べない |
 | `new URL` が受け付けない Host・URL の要求に、 C++ は 400 `{"error":"Invalid URL"}` を返す。 Node は handler の Promise が拒否されたまま応答を書かない | Node 側は応答のない接続が残るだけで、 利用者に意味のある挙動ではない |
 | 2 MiB を超える要求本文を、 C++ は受け口で 413 にして接続を閉じる。 Node は読みながら 64 KiB を超えた所で「Request body is too large.」の 400 にする | 64 KiB から 2 MiB までは両方とも同じ 400。 大きな本文を受けるルートはなく、 メモリを守る側に倒した |
-| C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS の口は段 5 で移す。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
-| クイズのサービスを C++ のサーバは持たないので、 クイズの経路は 503 (サービスなし) を返す | クイズは段 5 で移す |
-| `revisor-native serve` は起動時に審査ワーカーを起こさず、 登録 checkout が読めるかも確かめない。 KVS からの PR の変化の中継と二重書きの毎晩の比較も持たない | どれも git・ワーカー・KVS を要り、 段 5 で移す。 段 6 で本番を替えるまでは Node の `revisor serve` が持つ |
+| C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS は後回し (「移さないもの」)。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
+| クイズのサービスを C++ のサーバは持たないので、 クイズの経路は 503 (サービスなし) を返す | クイズは段 6 で決める |
+| `revisor-native serve` は起動時に審査ワーカーを起こさず、 登録 checkout が読めるかも確かめない。 KVS からの PR の変化の中継と二重書きの毎晩の比較も持たない | ワーカーの起こし方と checkout の確認は段 5d で移す。 KVS の中継は後回し、 二重書きの比較は移さない。 本番を替えるまでは Node の `revisor serve` が持つ |
 | `revisor-native state-retention --now` は ISO の日付だけ (UTC) か、 Z または ±HH:MM の付いた日時だけを受ける。 Node の `Date.parse` が受ける地方時の日時やほかの書き方は「--now must be an ISO time.」で拒む | 地方時の解釈を道具に持ち込まないため。 運用の手順は Z 付きの時刻で書く |
+| 審査ワーカーが起こす子プロセスの出力は、 C++ では標準出力・標準エラーそれぞれ 512 MiB で打ち切り、 超えたら失敗にする。 Node は上限なしで溜める。 子が入力を読まずに閉じたときの書き込み失敗も、 C++ は失敗に数えない (Node は `stdin write failed` を足して失敗にする) | 審査で読む出力はどれも数 MiB に収まる。 入力を読まずに閉じる子は終了コードで失敗が分かる |
 
 ### 判断ロジックの入力
 

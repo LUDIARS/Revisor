@@ -26,8 +26,9 @@ std::string replace_backslashes(std::string text) {
     return text;
 }
 
-/** managedGitInvocation's program (without trust config: the CLI passes no source safe.directory). */
-std::string git_program(const Env& env) {
+} // namespace
+
+std::string managed_git_program(const Env& env) {
 #ifdef _WIN32
     std::string root;
     if (auto configured = env.non_empty("REVISOR_GIT_ROOT")) {
@@ -51,15 +52,13 @@ std::string git_program(const Env& env) {
 #endif
 }
 
-} // namespace
-
 GitRun run_git(const std::string& cwd, const Args& args, std::chrono::milliseconds timeout,
                const std::optional<std::string>& stdin_data, const lapilli::process::EnvList* extra_env,
                const std::vector<std::string>* env_remove) {
     GitRun run;
     std::string program;
     try {
-        program = git_program(Env::current());
+        program = managed_git_program(Env::current());
     } catch (const CliError& error) {
         run.stderr_text = error.what();
         return run;

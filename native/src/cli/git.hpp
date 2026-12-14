@@ -28,6 +28,10 @@ struct GitRun {
     std::optional<int> exit_code;
 };
 
+/** managedGitInvocation's program: REVISOR_GIT_BIN or "git"; on Windows the Revisor-managed Git for Windows
+ *  (REVISOR_GIT_ROOT or %LOCALAPPDATA%\\LUDIARS\\Revisor\\git). Throws CliError with the Node wording. */
+std::string managed_git_program(const Env& env);
+
 /** runProcess({ command: "git", args, cwd, stdin, env }) without throwing. */
 GitRun run_git(const std::string& cwd, const Args& args, std::chrono::milliseconds timeout = std::chrono::minutes(2),
                const std::optional<std::string>& stdin_data = std::nullopt,
