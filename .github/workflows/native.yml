@@ -90,3 +90,5 @@ jobs:
         run: node native/tests/parity/review-flow-parity.mjs --bin native/build/revisor-native
       - name: Stage 5d local PR reporter, lifecycle notice, retry scope and risk reassessment parity
         run: node native/tests/parity/local-reporter-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5e merge repository and merge path parity with src/merge-repository.mjs
+        run: node native/tests/parity/merge-parity.mjs --bin native/build/revisor-native

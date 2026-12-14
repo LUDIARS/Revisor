@@ -8,6 +8,7 @@
 //   revisor-native serve [--port N] the native server on the real state DB (stage 4)
 //   revisor-native state-retention  the operator's retention tool (scripts/state-retention.mjs)
 //   revisor-native workspace        calls the worker's process / Git workspace layer (workspace-parity.mjs)
+//   revisor-native merge            calls the merge path of stage 5e (merge-parity.mjs)
 //   revisor-native checks           calls the registered-check launchers (checks-parity.mjs)
 //   revisor-native review-tools     calls the Anatomia / codex-security / reviewer helpers (review-tools-parity.mjs)
 //   revisor-native run-worker       the review worker that drains the queue (started by the server)
@@ -17,6 +18,7 @@
 #include "tools/checks_runner.hpp"
 #include "tools/review_tools_runner.hpp"
 #include "tools/workspace_runner.hpp"
+#include "tools/merge_runner.hpp"
 #include "worker/stage_child.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
 #include "tools/retention_tool.hpp"
@@ -45,7 +47,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | checks | review-tools | run-worker | review-stage\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | review-stage\n";
     return 2;
 }
 
@@ -90,6 +92,7 @@ int main(int argc, char** argv) {
     if (command == "eval") return eval(argc > 2 && std::string(argv[2]) == "--list");
     if (command == "serve-bridge") return revisor::tools::run_serve_bridge();
     if (command == "workspace") return revisor::tools::run_workspace_protocol();
+    if (command == "merge") return revisor::tools::run_merge_protocol();
     if (command == "checks") return revisor::tools::run_checks_protocol();
     if (command == "review-tools") return revisor::tools::run_review_tools_protocol();
     if (command == "review-stage" && argc == 2) return revisor::worker::run_review_stage_entry(std::cin, std::cout);

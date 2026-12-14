@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+// Stage 5e parity for the merge path: builds one fixture (a registered checkout with fixed commit
+// dates, so both sides get the same SHAs), copies it twice, then makes the same calls on
+// src/merge-repository.mjs (one copy) and on `revisor-native merge` (the other), and compares values,
+// errors and the Git state they leave. Each side's root path compares as <root>.
+//
+//   node native/tests/parity/merge-parity.mjs --bin <build>/revisor-native
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const load = (path) => import(pathToFileURL(join(repoRoot, path)).href);
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith("REVISOR_") || name.startsWith("GIT_")) delete process.env[name];
+}
+const work = mkdtempSync(join(tmpdir(), "revisor-merge-parity-"));
+// Hermetic Git: no user or system config, fixed identities and dates (the same SHAs on both sides).
+Object.assign(process.env, {
+  HOME: join(work, "home"),
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "Example Author",
+  GIT_AUTHOR_EMAIL: "author@example.invalid",
+  GIT_COMMITTER_NAME: "Example Author",
+  GIT_COMMITTER_EMAIL: "author@example.invalid",
+  GIT_AUTHOR_DATE: "2026-12-01T00:00:00Z",
+  GIT_COMMITTER_DATE: "2026-12-01T00:00:00Z",
+});
+mkdirSync(process.env.HOME, { recursive: true });
+
+const mergeRepository = await load("src/merge-repository.mjs");
+
+const args = process.argv.slice(2);
+const binIndex = args.indexOf("--bin");
+const bin = resolve(binIndex === -1 ? "native/build/revisor-native" : args[binIndex + 1]);
+const show = process.env.PARITY_SHOW === "1";
+
+function sh(cwd, ...gitArgs) {
+  const result = spawnSync("git", gitArgs, { cwd, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`fixture git ${gitArgs.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+function write(path, text) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+function commit(cwd, message, files) {
+  for (const [path, text] of Object.entries(files)) write(join(cwd, path), text);
+  sh(cwd, "add", "--all");
+  sh(cwd, "commit", "-q", "-m", message);
+  return sh(cwd, "rev-parse", "HEAD");
+}
+
+// The fixture: repo (the registered checkout, on main) with two feature branches.
+const fixture = join(work, "fixture");
+const repo = join(fixture, "repo");
+mkdirSync(repo, { recursive: true });
+sh(repo, "init", "-q", "-b", "main");
+commit(repo, "initial", { "README.md": "# Example\n" });
+sh(repo, "checkout", "-q", "-b", "feature/one");
+commit(repo, "feat: one", { "src/one.js": "export const one = 1;\n" });
+sh(repo, "checkout", "-q", "main");
+sh(repo, "checkout", "-q", "-b", "feature/two");
+commit(repo, "feat: two", { "src/two.js": "export const two = 2;\n" });
+sh(repo, "checkout", "-q", "main");
+mkdirSync(join(fixture, "state"), { recursive: true });
+mkdirSync(join(fixture, "local"), { recursive: true });
+
+const sides = { node: join(work, "node"), native: join(work, "native") };
+for (const root of Object.values(sides)) cpSync(fixture, root, { recursive: true });
+
+// ---- the two sides ----
+
+class NativeSide {
+  constructor() {
+    this.child = spawn(bin, ["merge"], { stdio: ["pipe", "pipe", "inherit"] });
+    this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
+  }
+  async call(name, callArgs) {
+    this.child.stdin.write(`${JSON.stringify({ call: name, args: callArgs })}\n`);
+    const { value, done } = await this.lines.next();
+    if (done) throw new Error("revisor-native merge exited");
+    return JSON.parse(value);
+  }
+  close() { this.child.stdin.end(); }
+}
+
+function errorJson(error) {
+  const out = { name: error?.name ?? "Error", message: error?.message ?? String(error) };
+  if (Number.isInteger(error?.exitCode)) out.exitCode = error.exitCode;
+  return out;
+}
+
+// recoverMergeIndexLock with a canned Structor: records each call and answers `response`.
+async function recoverWithCannedStructor(repository, { platform, env, response, removeLock }) {
+  const calls = [];
+  const execute = async ({ command, args: callArgs, cwd, env: callEnv }) => {
+    calls.push({ command, args: callArgs, cwd, env: Object.keys(callEnv) });
+    if (removeLock) unlinkSync(join(cwd, ".git", "index.lock"));
+    return response;
+  };
+  const recovered = await mergeRepository.recoverMergeIndexLock(repository, { env, platform, execute });
+  return { recovered, calls };
+}
+
+const nodeCalls = {
+  resolveMergeRepositoryPath: (options) => mergeRepository.resolveMergeRepositoryPath(options),
+  catchUpMergeBaseFromSource: (options) => mergeRepository.catchUpMergeBaseFromSource(options),
+  prepareMergeRepository: (options) => mergeRepository.prepareMergeRepository(options),
+  readBaseDivergence: (options) => mergeRepository.readBaseDivergence(options),
+  advanceMergeBaseAfterBootstrap: (options) => mergeRepository.advanceMergeBaseAfterBootstrap(options),
+  recoverMergeIndexLock: (repository, options) => recoverWithCannedStructor(repository, options),
+};
+
+async function nodeCall(name, callArgs) {
+  try {
+    const value = await nodeCalls[name](...callArgs);
+    return { value: value === undefined ? null : JSON.parse(JSON.stringify(value)) };
+  } catch (error) {
+    return { error: errorJson(error) };
+  }
+}
+
+// ---- steps ----
+
+const ROOT = "$root";
+const fill = (value, root) => JSON.parse(JSON.stringify(value).replaceAll(ROOT, root));
+const mask = (value, root) => JSON.parse(JSON.stringify(value).replaceAll(root, "<root>"));
+
+const NAME = "Example/Widget";
+const statePath = `${ROOT}/state/revisor.json`;
+const registered = { repository: NAME, rootPath: `${ROOT}/repo`, extra: "kept" };
+const pr = (headRef, baseRef = "main") => ({ headRef, baseRef });
+// The merge repository's directory, found by its prefix (the digest is part of what is compared).
+const mergeRoot = (root) => {
+  const parent = join(root, "state", "merge-repositories");
+  const name = readdirSync(parent).find((entry) => entry.startsWith("example-widget-"));
+  return name ? join(parent, name) : null;
+};
+const prepared = (root) => ({ ...registered, repository: NAME, registeredRootPath: `${root}/repo`, rootPath: mergeRoot(root) });
+
+const steps = [
+  ["resolveMergeRepositoryPath", [{ repository: registered, statePath }]],
+  ["resolveMergeRepositoryPath", [{ repository: { repository: "Ünïcode  Repo!!" }, statePath }]],
+  ["resolveMergeRepositoryPath", [{ repository: { repository: "---" }, statePath }]],
+  ["resolveMergeRepositoryPath", [{ repository: { repository: "a/b.c_d-e" }, statePath: `${ROOT}/state/../state/x.json` }]],
+  ["resolveMergeRepositoryPath", [{ repository: registered, statePath: "  " }]],
+  ["resolveMergeRepositoryPath", [{ repository: registered, statePath: 5 }]],
+  ["resolveMergeRepositoryPath", [{ repository: registered }]],
+  ["prepareMergeRepository", [{ repository: { rootPath: `${ROOT}/repo` }, pullRequest: pr("feature/one"), statePath }]],
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: { headRef: "feature/one" }, statePath }]],
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("../one"), statePath }]],
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/one", "-main"), statePath }]],
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/missing"), statePath }]],
+  // First preparation clones; the second only fetches.
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/one"), statePath }]],
+  { git: (root) => [mergeRoot(root), "for-each-ref", "--format=%(refname) %(objectname)"] },
+  { git: (root) => [mergeRoot(root), "config", "--get", "remote.revisor-source.url"] },
+  { git: (root) => [mergeRoot(root), "status", "--porcelain=v1", "--branch"] },
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/two"), statePath }]],
+  { git: (root) => [mergeRoot(root), "for-each-ref", "--format=%(refname) %(objectname)"] },
+  { shell: (root) => { commit(`${root}/repo`, "main moves", { "CHANGELOG.md": "one\n" }); } },
+  { call: (root) => ["readBaseDivergence", [{ repository: prepared(root), baseRef: "main" }]] },
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/one"), statePath }]],
+  { git: (root) => [mergeRoot(root), "rev-parse", "main"] },
+  { call: (root) => ["readBaseDivergence", [{ repository: prepared(root), baseRef: "main" }]] },
+  // The merge repository ahead of the checkout: source_behind, and not diverged.
+  { shell: (root) => {
+    const merge = mergeRoot(root);
+    sh(merge, "update-ref", "refs/heads/main", sh(merge, "commit-tree", "-p", "main", "-m", "merged", "main^{tree}"));
+  } },
+  { call: (root) => ["catchUpMergeBaseFromSource", [{ mergeRoot: mergeRoot(root), sourceRoot: `${root}/repo`, baseRef: "main", sourceDirectories: [`${root}/repo`] }]] },
+  { call: (root) => ["readBaseDivergence", [{ repository: prepared(root), baseRef: "main" }]] },
+  // Then the checkout moves elsewhere: diverged.
+  { shell: (root) => { commit(`${root}/repo`, "main elsewhere", { "CHANGELOG.md": "two\n" }); } },
+  { call: (root) => ["catchUpMergeBaseFromSource", [{ mergeRoot: mergeRoot(root), sourceRoot: `${root}/repo`, baseRef: "main", sourceDirectories: [`${root}/repo`] }]] },
+  { call: (root) => ["readBaseDivergence", [{ repository: prepared(root), baseRef: "main" }]] },
+  { git: (root) => [mergeRoot(root), "for-each-ref", "--format=%(refname) %(objectname)"] },
+  { call: (root) => ["catchUpMergeBaseFromSource", [{ mergeRoot: mergeRoot(root), sourceRoot: `${root}/repo`, baseRef: "../x", sourceDirectories: [] }]] },
+  ["readBaseDivergence", [{ repository: registered, baseRef: "main" }]],
+  { call: (root) => ["readBaseDivergence", [{ repository: prepared(root), baseRef: "nope" }]] },
+  // Bootstrap: realign the merge base with the checkout first, then advance by one commit.
+  { shell: (root) => { const merge = mergeRoot(root); sh(merge, "update-ref", "refs/heads/main", sh(`${root}/repo`, "rev-parse", "main")); } },
+  ["advanceMergeBaseAfterBootstrap", [{ repository: { repository: "Other/Repo", rootPath: `${ROOT}/repo` }, statePath, baseRef: "main", parentSha: "x", bootstrapSha: "y" }]],
+  ["advanceMergeBaseAfterBootstrap", [{ repository: { repository: NAME }, statePath, baseRef: "main" }]],
+  ["advanceMergeBaseAfterBootstrap", [{ repository: registered, statePath, baseRef: "a..b" }]],
+  { call: (root) => {
+    const parent = sh(`${root}/repo`, "rev-parse", "main");
+    return ["advanceMergeBaseAfterBootstrap", [{ repository: registered, statePath, baseRef: "main", parentSha: parent, bootstrapSha: parent }]];
+  } },
+  { call: () => ["advanceMergeBaseAfterBootstrap", [{ repository: registered, statePath, baseRef: "main", parentSha: "0".repeat(40), bootstrapSha: "1".repeat(40) }]] },
+  { shell: (root) => { commit(`${root}/repo`, "chore: bootstrap .revisor-version", { ".revisor-version": "1\n" }); } },
+  { call: (root) => {
+    const parent = sh(`${root}/repo`, "rev-parse", "main~1");
+    return ["advanceMergeBaseAfterBootstrap", [{ repository: registered, statePath, baseRef: "main", parentSha: parent, bootstrapSha: "2".repeat(40) }]];
+  } },
+  { call: (root) => {
+    const parent = sh(`${root}/repo`, "rev-parse", "main~1");
+    const bootstrap = sh(`${root}/repo`, "rev-parse", "main");
+    return ["advanceMergeBaseAfterBootstrap", [{ repository: registered, statePath, baseRef: "main", parentSha: parent, bootstrapSha: bootstrap }]];
+  } },
+  { git: (root) => [mergeRoot(root), "for-each-ref", "--format=%(refname) %(objectname)"] },
+  // A clone whose identity was changed is refused.
+  { shell: (root) => { sh(mergeRoot(root), "config", "revisor.repository", "Someone/Else"); } },
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/one"), statePath }]],
+  { shell: (root) => { sh(mergeRoot(root), "config", "revisor.repository", NAME.toUpperCase()); } },
+  ["prepareMergeRepository", [{ repository: registered, pullRequest: pr("feature/one"), statePath }]],
+  // recoverMergeIndexLock with a canned Structor.
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "linux", env: {} }]] },
+  { call: (root) => ["recoverMergeIndexLock", [{ ...prepared(root), registeredRootPath: undefined }, { platform: "win32", env: {} }]] },
+  { call: (root) => ["recoverMergeIndexLock", [{ ...prepared(root), registeredRootPath: prepared(root).rootPath }, { platform: "win32", env: {} }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: {} }]] },
+  { shell: (root) => { write(join(mergeRoot(root), ".git", "index.lock"), ""); } },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: {} }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: "relative/dir" } }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32",
+    env: { LOCALAPPDATA: `${root}/local`, PATH: "/bin", SECRET_TOKEN: "x", Temp: "/tmp" },
+    response: { ok: true, stdout: "not json", stderr: "  structor broke \n" } }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: `${root}/local` },
+    response: { ok: false, stdout: "", stderr: "" } }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: `${root}/local` },
+    response: { ok: false, stdout: JSON.stringify({ ok: false, error: { code: "E_BUSY", message: "held" } }) } }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: `${root}/local` },
+    response: { ok: true, stdout: JSON.stringify({ ok: false, error: { code: "E_X" } }) } }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: `${root}/local` },
+    response: { ok: true, stdout: JSON.stringify({ ok: true, operation: "lock clear", result: { removed: [] } }) } }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: `${root}/local`, windir: "C:/w" },
+    response: { ok: true, stdout: JSON.stringify({ ok: true, operation: "lock clear", result: { removed: ["index.lock"] } }) }, removeLock: true }]] },
+  { call: (root) => ["recoverMergeIndexLock", [prepared(root), { platform: "win32", env: { LOCALAPPDATA: `${root}/local` } }]] },
+];
+
+const native = new NativeSide();
+let passed = 0;
+const failures = [];
+
+for (const [index, step] of steps.entries()) {
+  if (!Array.isArray(step) && step.shell) {
+    for (const root of Object.values(sides)) step.shell(root);
+    continue;
+  }
+  const outcomes = {};
+  let label = "step";
+  for (const [side, root] of Object.entries(sides)) {
+    let outcome;
+    if (!Array.isArray(step) && step.git) {
+      const [cwd, ...gitArgs] = step.git(root);
+      label = `git ${gitArgs[0]}`;
+      const result = spawnSync("git", gitArgs, { cwd, encoding: "utf8" });
+      outcome = { status: result.status, stdout: result.stdout };
+    } else {
+      const [name, callArgs] = Array.isArray(step) ? step : step.call(root);
+      label = name;
+      const filled = fill(callArgs, root);
+      outcome = side === "node" ? await nodeCall(name, filled) : await native.call(name, filled);
+    }
+    outcomes[side] = mask(outcome, root);
+  }
+  const same = JSON.stringify(outcomes.node) === JSON.stringify(outcomes.native);
+  if (same) passed += 1;
+  else failures.push({ index, label, node: outcomes.node, native: outcomes.native });
+  if (show) console.log(`${same ? "ok  " : "DIFF"} #${index} ${label} ${JSON.stringify(outcomes.node).slice(0, 200)}`);
+}
+native.close();
+
+const total = passed + failures.length;
+for (const failure of failures) {
+  console.error(`DIFF #${failure.index} ${failure.label}\n  node:   ${JSON.stringify(failure.node)}\n  native: ${JSON.stringify(failure.native)}`);
+}
+console.log(`merge parity: ${passed}/${total} steps match`);
+rmSync(work, { recursive: true, force: true });
+process.exit(failures.length === 0 ? 0 : 1);
