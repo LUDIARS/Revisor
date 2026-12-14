@@ -35,7 +35,8 @@ RemoteGit default_remote_git() {
               bool authorized_publication) {
         // The overlay is the whole environment of the call; names it lacks are removed.
         std::vector<std::string> remove;
-        for (const auto& [name, value] : cli::Env::current().list()) {
+        const cli::Env process_env = cli::Env::current();
+        for (const auto& [name, value] : process_env.list()) {
             bool kept = false;
             for (const auto& entry : env.list()) kept = kept || entry.first == name;
             if (!kept) remove.push_back(name);

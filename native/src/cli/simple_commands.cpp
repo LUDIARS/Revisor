@@ -63,15 +63,14 @@ void assert_tracked(const std::string& root_path) {
     throw CliError(kLocalVersionFile + " must be committed on the base branch before publishing.");
 }
 
-/** prepareLocalVersionFile. */
+} // namespace
+
 std::string prepare_local_version_file(const std::string& root_path) {
     assert_tracked(root_path);
     const std::string version = normalize_local_version(read_text_file(version_path(root_path)), true);
     git(root_path, {"update-index", "--skip-worktree", "--", kLocalVersionFile});
     return version;
 }
-
-} // namespace
 
 std::string read_local_version(const std::string& root_path, bool allow_uninitialized) {
     assert_tracked(root_path);

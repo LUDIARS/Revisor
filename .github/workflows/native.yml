@@ -92,3 +92,5 @@ jobs:
         run: node native/tests/parity/local-reporter-parity.mjs --bin native/build/revisor-native
       - name: Stage 5e merge repository and merge path parity with src/merge-repository.mjs
         run: node native/tests/parity/merge-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5e release preparation, GitHub publication and local squash merge parity
+        run: node native/tests/parity/publish-parity.mjs --bin native/build/revisor-native

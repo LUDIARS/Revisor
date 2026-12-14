@@ -117,7 +117,11 @@ add_library(revisor_native_merge STATIC
   src/merge/checkout_sync.cpp
   src/merge/base_relanding.cpp
   src/merge/github_port.cpp
-  src/merge/base_reconcile.cpp)
+  src/merge/base_reconcile.cpp
+  src/merge/release_version.cpp
+  src/merge/git_publication.cpp
+  src/merge/release_publisher.cpp
+  src/merge/local_merge.cpp)
 target_link_libraries(revisor_native_merge PUBLIC revisor_native_worker PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_merge)
 

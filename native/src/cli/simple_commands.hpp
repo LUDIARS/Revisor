@@ -16,6 +16,8 @@ std::optional<int> run_repository_notify_command(const Args& args, const Env& en
 
 /** readLocalVersion(rootPath, { allowUninitialized }). */
 std::string read_local_version(const std::string& root_path, bool allow_uninitialized);
+/** prepareLocalVersionFile(rootPath): the version (or "uninitialized"), marking the file skip-worktree. */
+std::string prepare_local_version_file(const std::string& root_path);
 /** writeLocalVersion(rootPath, tag). */
 std::string write_local_version(const std::string& root_path, const std::string& tag);
 
