@@ -49,6 +49,7 @@ const deferredPublication = await load("src/deferred-publication.mjs");
 const workflowPublication = await load("src/github-workflow-publication.mjs");
 const releasePublisher = await load("src/release-publisher.mjs");
 const localMerge = await load("src/local-merge.mjs");
+const publishPending = await load("src/publish-pending.mjs");
 const baseReconcile = await load("src/base-reconcile.mjs");
 const config = await load("src/config.mjs");
 const workspace = await load("src/workspace.mjs");
@@ -304,6 +305,42 @@ const nodeCalls = {
     }));
     return { ...outcome, logs, events, scans, publishes, reconciles, clientCalls, remoteCalls };
   },
+};
+
+// The Node twin of publish_pending in native/src/tools/merge_runner.cpp.
+nodeCalls.publishPendingPublications = async ({ repositories = [], pullRequests = [], repository = null, mergeRoots = {}, answers = [], env = {} }) => {
+  const publishes = [];
+  const updates = [];
+  let next = 0;
+  const store = {
+    listRepositories: async () => JSON.parse(JSON.stringify(repositories)),
+    listPullRequests: async () => JSON.parse(JSON.stringify(pullRequests)),
+    updatePullRequest: async (id, patch) => {
+      // publishedAt is the wall clock on the Node side.
+      const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(patch.publishedAt) ? "<now>" : patch.publishedAt;
+      updates.push({ id, patch: { ...patch, publishedAt: at } });
+    },
+  };
+  const outcome = await settle(() => publishPending.publishPendingPublications({
+    store,
+    repository,
+    env,
+    resolveMergeRoot: (candidate) => mergeRoots[candidate.repository],
+    publish: async (request) => {
+      publishes.push({
+        repository: request.repository,
+        pullRequest: request.pullRequest,
+        expectedBaseSha: request.expectedBaseSha,
+        mergeCommitSha: request.mergeCommitSha,
+        preparedTag: request.preparedTag ?? null,
+      });
+      const answer = answers[next++];
+      if (!answer) throw new RevisorError("no answer");
+      if (answer.throw) throw new RevisorError(answer.throw);
+      return answer;
+    },
+  }));
+  return { ...outcome, publishes, updates };
 };
 
 async function nodeCall(name, callArgs) {
@@ -645,7 +682,56 @@ const steps = [
     scan: { status: "passed" }, publishError: { message: "moved again" }, fake: gh(root) }]] },
   { git: (root) => [`${root}/merge`, "for-each-ref", "refs/revisor", "refs/heads/main"] },
   { git: (root) => [`${root}/merge`, "worktree", "list", "--porcelain"] },
+
+  // ---- publish-pending: the merges deferred above (lpr_10, lpr_14), in merge order ----
+  { git: (root) => [`${root}/merge`, "for-each-ref", "refs/revisor/pending-publish"] },
+  { shell: (root) => {
+    // A third pending merge with no record, tagged as a prepared release.
+    const extra = squashTree(root, "feature/one", "pending without a record");
+    sh(`${root}/merge`, "update-ref", pendingRef("lpr_gone"), extra);
+    sh(`${root}/merge`, "tag", "v7.0.0", extra);
+  } },
+  // GitHub is still out of reach for the first, the second fails, the third has no answer.
+  { call: () => ["publishPendingPublications", [pendingInput({
+    answers: [{ publication: "deferred", deferredReason: "offline" }, { throw: "GitHub said no" }],
+  })]] },
+  { call: () => ["publishPendingPublications", [pendingInput({ answers: [{ publication: "deferred" }] })]] },
+  { git: (root) => [`${root}/merge`, "for-each-ref", "refs/revisor/pending-publish"] },
+  // GitHub is back: all three go, the records are marked published and the refs are dropped.
+  { call: () => ["publishPendingPublications", [pendingInput({
+    answers: [
+      { publication: "published", releaseTag: "v0.5.0", releaseUrl: "https://github.com/Example/Widget/releases/tag/v0.5.0" },
+      { publication: "published", releaseTag: null },
+      { publication: "published" },
+    ],
+  })]] },
+  { git: (root) => [`${root}/merge`, "for-each-ref", "refs/revisor/pending-publish"] },
+  { call: () => ["publishPendingPublications", [pendingInput({ answers: [] })]] },
+  // Another repository, a merge root that is not a repository, and a filter that matches nothing.
+  { call: () => ["publishPendingPublications", [pendingInput({
+    repositories: [{ repository: "Example/Other", rootPath: `${ROOT}/repo` }, { repository: NAME, rootPath: `${ROOT}/repo` }],
+    mergeRoots: { "Example/Other": `${ROOT}/no-such-dir`, [NAME]: `${ROOT}/merge` },
+  })]] },
+  { call: () => ["publishPendingPublications", [pendingInput({ repository: "example/widget" })]] },
+  { call: () => ["publishPendingPublications", [pendingInput({ repository: "Example/None" })]] },
 ];
+
+function pendingRef(id) {
+  return `refs/revisor/pending-publish/${createHash("sha256").update(String(id)).digest("hex")}`;
+}
+
+function pendingInput(extra) {
+  return {
+    repositories: [{ repository: NAME, rootPath: `${ROOT}/repo`, baseRef: "main", workflow: "revisor" }],
+    pullRequests: [
+      { id: "lpr_10", repository: "example/widget", number: 10, baseRef: "main", releaseTag: "v0.0.9" },
+      { id: "lpr_14", repository: NAME, number: 14, baseRef: "main" },
+      { id: "lpr_99", repository: "Example/Other", number: 99 },
+    ],
+    mergeRoots: { [NAME]: `${ROOT}/merge` },
+    ...extra,
+  };
+}
 
 // A feature branch made in the registered checkout from its root commit, then fetched into the
 // merge repository (what prepareMergeRepository does for a submitted head).

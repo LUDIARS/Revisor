@@ -5,12 +5,14 @@
 #include "cli/context.hpp"
 #include "cli/config_store.hpp"
 #include "cli/github_access.hpp"
+#include "common/js_ops.hpp"
 #include "merge/base_reconcile.hpp"
 #include "merge/base_relanding.hpp"
 #include "merge/checkout_sync.hpp"
 #include "merge/git_publication.hpp"
 #include "merge/local_merge.hpp"
 #include "merge/release_publisher.hpp"
+#include "merge/publish_pending.hpp"
 #include "merge/release_version.hpp"
 #include "merge/merge_errors.hpp"
 #include "merge/publication_records.hpp"
@@ -273,6 +275,55 @@ merge::PlainPush recording_plain_push(const Json& options, std::shared_ptr<Json>
         };
         merge::push_with_local_credentials(recorded);
     };
+}
+
+/**
+ * The Node twin's publishPendingPublications: an in-memory store, merge roots by repository and a
+ * scripted publish that records each request and answers from `answers` ({ throw } fails it).
+ */
+Json publish_pending(const Json& input) {
+    auto publishes = std::make_shared<Json>(Json::array());
+    auto updates = std::make_shared<Json>(Json::array());
+    auto next = std::make_shared<std::size_t>(0);
+    const Json answers = input.value("answers", Json::array());
+    const Json roots = input.value("mergeRoots", Json::object());
+    merge::PublishPendingOptions options;
+    options.store.list_repositories = [&input] { return input.value("repositories", Json::array()); };
+    options.store.list_pull_requests = [&input] { return input.value("pullRequests", Json::array()); };
+    options.store.update_pull_request = [updates](const Json& id, const Json& patch) {
+        updates->push_back(Json::object({{"id", id}, {"patch", patch}}));
+    };
+    const Json* filter = js::get(&input, "repository");
+    if (js::truthy(filter)) options.repository = js::to_string(filter);
+    options.env = env_of(input.value("env", Json::object()));
+    options.resolve_merge_root = [roots](const Json& repository) {
+        return js::to_string(js::get(&roots, js::to_string(js::get(&repository, "repository"))));
+    };
+    options.now = [] { return std::string("<now>"); };
+    options.publish = [publishes, next, answers](const merge::PublishRequest& request) -> Json {
+        publishes->push_back(Json::object({
+            {"repository", request.repository},
+            {"pullRequest", request.pull_request},
+            {"expectedBaseSha", request.expected_base_sha},
+            {"mergeCommitSha", request.merge_commit_sha},
+            {"preparedTag", optional_json(request.prepared_tag)},
+        }));
+        if (*next >= answers.size()) throw cli::CliError("no answer");
+        const Json answer = answers[(*next)++];
+        if (answer.contains("throw")) throw cli::CliError(answer["throw"].get<std::string>());
+        return answer;
+    };
+    Json out = Json::object();
+    try {
+        out["result"] = merge::publish_pending_publications(options);
+    } catch (const js::ThrownError& error) {
+        out["error"] = Json::object({{"name", error.name()}, {"message", error.what()}});
+    } catch (const cli::CliError& error) {
+        out["error"] = Json::object({{"name", "RevisorError"}, {"message", error.what()}});
+    }
+    out["publishes"] = *publishes;
+    out["updates"] = *updates;
+    return out;
 }
 
 Json squash_merge(const Json& options) {
@@ -559,6 +610,7 @@ std::optional<Json> publish_call(const std::string& name, const Json& args) {
         return out;
     }
     if (name == "squashMergeLocalPullRequest") return squash_merge(at(args, 0));
+    if (name == "publishPendingPublications") return publish_pending(at(args, 0));
     return std::nullopt;
 }
 

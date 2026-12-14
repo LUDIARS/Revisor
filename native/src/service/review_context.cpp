@@ -1,5 +1,8 @@
 #include "service/review_context.hpp"
 
+#include "merge/publish_pending.hpp"
+#include "worker/merge_repository.hpp"
+
 #include "cli/config_store.hpp"
 #include "cli/push_guard_install.hpp"
 #include "cli/service_log.hpp"
@@ -261,6 +264,30 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
          [](LocalPrService& s, const Json& a) { return s.merge_pull_request(arg(a, 0), options_arg(a, 1)); }},
         {"localPrService.sweepAutoMerge", [](LocalPrService& s, const Json&) { return s.sweep_auto_merge(); }},
     };
+    if (name == "publishPending") {
+        // POST /v1/publish-pending: { repository } -> the batch summary.
+        std::lock_guard lock(calls_);
+        if (closed_) throw js::ThrownError("Error", "The review context is closed.");
+        const Json* filter = js::get(args.is_array() && !args.empty() ? &args[0] : nullptr, "repository");
+        merge::PublishPendingOptions options;
+        options.store.list_repositories = [this] { return store_.list_repositories(); };
+        options.store.list_pull_requests = [this] { return store_.list_pull_requests(); };
+        options.store.update_pull_request = [this](const Json& id, const Json& patch) {
+            store_.update_pull_request(id, patch);
+        };
+        if (js::is_string(filter) && !filter->get<std::string>().empty()) options.repository = filter->get<std::string>();
+        options.env = options_.env;
+        const Json state_path = store_.path();
+        options.resolve_merge_root = [state_path](const Json& repository) {
+            return worker::resolve_merge_repository_path(repository, &state_path);
+        };
+        options.coordinator = &coordinator_;
+        try {
+            return merge::publish_pending_publications(options);
+        } catch (const worker::WorkspaceError& error) {
+            throw js::ThrownError(error.name(), error.what());
+        }
+    }
     for (const auto& [call_name, invoke] : calls) {
         if (call_name != name) continue;
         std::lock_guard lock(calls_);

@@ -119,7 +119,11 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
      審査完了の通知と 1 回だけ送る記録 (completionNotice)、 暗号化した webhook 設定の読み出しを移し、
      ReviewContext の announceLifecycle・審査完了・再審査・リスク通知の口につないだ。
      `notice-parity.mjs` が同じ入力を Node と C++ に流し、 送る URL と本文・戻り値・ストアへの記録を比べる。
-   - まだ: 保留中の公開 (publishPending)、 リリースのサービス、 GitHub App。
+   - 済み (保留中の公開): `merge::publish_pending_publications` が publishPendingPublications に当たり、
+     serve の POST /v1/publish-pending から ReviewContext を通して公開の直列化 (PublicationCoordinator) に乗せて走る。
+     publish-parity が実 Git の保留 ref (記録なしの ref・準備済みタグ・マージ順) と台本どおりの公開で比べる。
+     Node と違う点: serve の書き込みと同じ口を通るので、 後送の間は他の書き込みが待つ。
+   - まだ: リリースのサービス、 GitHub App。
 6. **5f 影運転**: 本番の状態 DB の写しと同じ PR を C++ のワーカーに審査させ、 判定を Node の判定と比べる
    道具と手順。 本番の横で走らせるのは持ち主の PC で、 本番の状態・枝には書かない。 走らせる日は
    持ち主が決める。

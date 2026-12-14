@@ -217,6 +217,9 @@ const steps = [
   ["api lists after", "GET", "/api/local-prs", { session: true }],
   // Stage 5e: the merge runs on both servers; the seeded checkout is missing, so both fail the same way.
   ["merge", "POST", `/v1/local-prs/${reviewed}/merge`, { body: {} }],
+  // No merge repository has been prepared yet, so nothing is pending.
+  ["publish pending", "POST", "/v1/publish-pending", { body: {} }],
+  ["publish pending named", "POST", "/v1/publish-pending", { body: { repository: "Example/Tool" } }],
 ];
 
 let failures = 0;
