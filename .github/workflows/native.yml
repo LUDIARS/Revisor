@@ -88,3 +88,5 @@ jobs:
         run: node native/tests/parity/review-tools-parity.mjs --bin native/build/revisor-native
       - name: Stage 5c review runner, review flow helpers and partial verification parity with src/runner.mjs
         run: node native/tests/parity/review-flow-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5d local PR reporter, lifecycle notice, retry scope and risk reassessment parity
+        run: node native/tests/parity/local-reporter-parity.mjs --bin native/build/revisor-native

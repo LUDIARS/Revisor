@@ -1,6 +1,7 @@
 #include "tools/review_tools_runner.hpp"
 
 #include "tools/review_flow_calls.hpp"
+#include "tools/reporter_calls.hpp"
 
 #include "worker/registered_checks.hpp"
 #include "worker/review_tools.hpp"
@@ -95,6 +96,7 @@ Json call(const std::string& name, const Json& args) {
     const Json* a1 = arg(args, 1);
     const Json* a2 = arg(args, 2);
     if (std::optional<Json> flow = review_flow_call(name, args)) return *flow;
+    if (std::optional<Json> reporter = reporter_call(name, args)) return *reporter;
 
     // ---- Anatomia ----
     if (name == "ensureInitialAnalysis")

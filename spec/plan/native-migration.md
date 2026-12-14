@@ -75,6 +75,14 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 4. **5d ワーカーと結果の書き込み**: ワーカーの起動と預け先 (`worker-*.mjs`、 `review-job-scheduler.mjs`)、
    審査結果の書き込み (`local-reporter.mjs`)、 ロック付きの再審査サイクル、 retry、 段ごとの進み具合と
    落ちた審査の再開、 serve からのワーカーの起こし方、 登録 checkout の確認。
+   済 (5d の前半): `native/src/worker/local_reporter` (`local-reporter.mjs` の LocalPrReporter: 受付・
+   開始・段ごとの開始と通過・登録テストの開始と結果・PR の解説の反映・完走と失敗の書き込み・追い越された
+   job を書かない判定・通知の順序、 `pr-lifecycle-notice.mjs` の状態通知の文面、 `retry-review.mjs` の
+   再審査で何をやり直すか、 `risk-notice.mjs` のリスク通知、 `risk-reassessment.mjs` の通知を 1 回に
+   する記録とロック付きの再審査サイクル)。 状態ストアは関数の口で受けるので、 突き合わせでは両側とも
+   記録を取る偽のストアの上で動かし、 `local-reporter-parity.mjs` の 85 手順が一致。 絶対パスを隠す
+   正規表現は Node では長さの違う後読み (`(?<=^|[\s"'(=])`) で、 Boost が受け付けないので、 同じ意味の
+   長さ 1 の否定後読みに書き換えた。
 5. **5e マージ・公開・リリース**: ローカルのマージと自動マージの実行、 準備済みマージ、 main への公開
    (git / GitHub ワークフロー / 保留中の公開)、 base の追随と載せ直し、 リリース、 GitHub App、
    Discord / Slack の通知。
