@@ -220,6 +220,18 @@ const steps = [
   // No merge repository has been prepared yet, so nothing is pending.
   ["publish pending", "POST", "/v1/publish-pending", { body: {} }],
   ["publish pending named", "POST", "/v1/publish-pending", { body: { repository: "Example/Tool" } }],
+  // The release API: the seeded checkout is missing, so each reaches git and fails the same way.
+  ["release projects", "GET", "/api/releases", { session: true }],
+  ["release state", "GET", "/v1/repositories/Example%2FTool/release-state"],
+  ["release state unknown", "GET", "/v1/repositories/Example%2FNone/release-state"],
+  ["changes", "GET", "/v1/repositories/Example%2FTool/changes?from=v1.0.0"],
+  ["release refused", "POST", "/v1/repositories/Example%2FTool/releases", { body: { confirm: true, kind: "minor", expectedVersion: "1.0.0", title: "t", notes: "n" } }],
+  ["release unconfirmed", "POST", "/v1/repositories/Example%2FTool/releases", { body: { kind: "minor", expectedVersion: "1.0.0", title: "t", notes: "n" } }],
+  ["release invalid", "POST", "/v1/repositories/Example%2FTool/releases", { body: { confirm: true, kind: "patch" } }],
+  ["release initialize", "POST", "/api/releases/Example%2FTool/initialize", { session: true, body: { confirmed: true, version: "0.1.0" } }],
+  ["release initialize unknown", "POST", "/api/releases/Example%2FNone/initialize", { session: true, body: { confirmed: true, version: "0.1.0" } }],
+  ["release publish", "POST", "/api/releases/Example%2FTool/publish", { session: true, body: { confirm: true, kind: "major", expectedVersion: "0.1.0", title: "t", notes: "n", githubRelease: false } }],
+  ["release publish unknown", "POST", "/api/releases/Example%2FNone/publish", { session: true, body: { confirm: true, kind: "major", expectedVersion: "0.1.0", title: "t", notes: "n" } }],
 ];
 
 let failures = 0;

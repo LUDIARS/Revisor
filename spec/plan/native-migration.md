@@ -123,7 +123,13 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
      serve の POST /v1/publish-pending から ReviewContext を通して公開の直列化 (PublicationCoordinator) に乗せて走る。
      publish-parity が実 Git の保留 ref (記録なしの ref・準備済みタグ・マージ順) と台本どおりの公開で比べる。
      Node と違う点: serve の書き込みと同じ口を通るので、 後送の間は他の書き込みが待つ。
-   - まだ: リリースのサービス、 GitHub App。
+   - 済み (手動リリース): `merge::publish_manual_release` (manual-release.mjs) と公開経路の決定・
+     package.json の追随・前の版からの変更集め、 `merge::ReleaseService` (release-service.mjs) を移し、
+     serve の /api/releases・/v1/repositories/:name/releases・release-state・changes を ReviewContext から
+     公開の直列化に乗せて答える。 GitHub App の client (installation token・Release の取得と作成) は前の小段で
+     移し済み。 publish-parity が実 Git の登録 checkout で、 拒否 (枝・版・経路・漏洩)、 App 経由の atomic push と
+     Release 作成、 GitHub ワークフローの通常 push、 失敗時のタグと追随 commit の巻き戻し、 サービスの一覧・初期化・
+     公開・状態を比べ、 serve-parity が HTTP の口を比べる。
 6. **5f 影運転**: 本番の状態 DB の写しと同じ PR を C++ のワーカーに審査させ、 判定を Node の判定と比べる
    道具と手順。 本番の横で走らせるのは持ち主の PC で、 本番の状態・枝には書かない。 走らせる日は
    持ち主が決める。

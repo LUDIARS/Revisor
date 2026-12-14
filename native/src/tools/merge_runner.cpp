@@ -13,6 +13,8 @@
 #include "merge/local_merge.hpp"
 #include "merge/release_publisher.hpp"
 #include "merge/publish_pending.hpp"
+#include "merge/manual_release.hpp"
+#include "merge/release_service.hpp"
 #include "merge/release_version.hpp"
 #include "merge/merge_errors.hpp"
 #include "merge/publication_records.hpp"
@@ -326,6 +328,132 @@ Json publish_pending(const Json& input) {
     return out;
 }
 
+/** The records of a manual release's stand-ins: the App, the remote git, the plain push and the notices. */
+struct ReleaseRecord {
+    std::shared_ptr<Json> client_calls = std::make_shared<Json>(Json::array());
+    std::shared_ptr<Json> remote_calls = std::make_shared<Json>(Json::array());
+    std::shared_ptr<Json> pushes = std::make_shared<Json>(Json::array());
+    std::shared_ptr<Json> notices = std::make_shared<Json>(Json::array());
+
+    void into(Json& out) const {
+        out["clientCalls"] = *client_calls;
+        out["remoteCalls"] = *remote_calls;
+        out["pushes"] = *pushes;
+        out["notices"] = *notices;
+    }
+};
+
+/** The Node twin's releaseFakes: what publishManualRelease calls out to, recorded. */
+void apply_release_fakes(merge::ManualReleaseRequest& request, const Json& options, const ReleaseRecord& record) {
+    const Json fake = options.value("fake", Json::object());
+    request.create_client = fake_release_client(fake, record.client_calls);
+    request.remote_git = fake_remote_git(fake, record.remote_calls);
+    request.plain_push = recording_plain_push(options, record.pushes);
+    const std::optional<std::string> notify_error = optional_string(options, "notifyError");
+    auto notices = record.notices;
+    request.notify = [notices, notify_error](const Json& event) {
+        notices->push_back(event);
+        if (notify_error) throw std::runtime_error(*notify_error);
+    };
+    request.now = [] { return std::string("<now>"); };
+}
+
+Json error_json(std::exception_ptr error) {
+    try {
+        std::rethrow_exception(error);
+    } catch (const worker::WorkspaceError& e) {
+        Json out = Json::object({{"name", e.name()}, {"message", e.what()}});
+        if (e.exit_code()) out["exitCode"] = *e.exit_code();
+        return out;
+    } catch (const js::ThrownError& e) {
+        return Json::object({{"name", e.name()}, {"message", e.what()}});
+    } catch (const cli::CliError& e) {
+        return Json::object({{"name", "RevisorError"}, {"message", e.what()}});
+    } catch (const std::exception& e) {
+        return Json::object({{"name", "Error"}, {"message", e.what()}});
+    }
+}
+
+Json publish_manual(const Json& options) {
+    ReleaseRecord record;
+    merge::ManualReleaseRequest request;
+    request.repository = options.value("repository", Json::object());
+    request.kind = options.value("kind", std::string());
+    request.expected_version = options.value("expectedVersion", std::string());
+    request.title = options.value("title", std::string());
+    request.notes = options.value("notes", std::string());
+    if (options.contains("githubRelease")) request.github_release = options["githubRelease"];
+    request.env = env_of(options.value("env", Json::object()));
+    apply_release_fakes(request, options, record);
+    Json out = Json::object();
+    try {
+        out["result"] = merge::publish_manual_release(request);
+    } catch (...) {
+        out["error"] = error_json(std::current_exception());
+    }
+    record.into(out);
+    return out;
+}
+
+bool is_full_sha(const std::string& value) {
+    if (value.size() != 40) return false;
+    for (char c : value)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    return true;
+}
+
+/** The Node twin's releaseService: an in-memory store, a recorded merge-base advance and the release fakes. */
+Json release_service(const Json& input) {
+    ReleaseRecord record;
+    auto advances = std::make_shared<Json>(Json::array());
+    const Json repositories = input.value("repositories", Json::array());
+    const Json pull_requests = input.value("pullRequests", Json::array());
+    merge::PublicationCoordinator coordinator;
+    merge::ReleaseServiceOptions options;
+    options.list_repositories = [repositories] { return repositories; };
+    options.get_repository = [repositories](const std::string& name) {
+        for (const Json& repository : repositories)
+            if (js::to_string(js::get(&repository, "repository")) == name) return repository;
+        return Json(nullptr);
+    };
+    options.list_pull_requests = [pull_requests] { return pull_requests; };
+    options.state_path = "/state/revisor.db";
+    options.coordinator = &coordinator;
+    options.env = env_of(input.value("env", Json::object()));
+    options.publish = [&input, &record](const merge::ManualReleaseRequest& request) {
+        merge::ManualReleaseRequest faked = request;
+        apply_release_fakes(faked, input, record);
+        return merge::publish_manual_release(faked);
+    };
+    options.advance_merge_base = [advances](const Json& repository, const std::string& state_path,
+                                            const std::string& base_ref, const std::string& parent,
+                                            const std::string& bootstrap) {
+        advances->push_back(Json::object({{"repository", js::get(&repository, "repository") ? repository["repository"] : Json()},
+                                          {"statePath", state_path},
+                                          {"baseRef", base_ref},
+                                          {"parent", is_full_sha(parent)},
+                                          {"bootstrap", is_full_sha(bootstrap)}}));
+        return Json::object({{"status", "advanced"}});
+    };
+    const std::string method = input.value("method", std::string());
+    const Json method_args = input.value("args", Json::array());
+    const auto arg_string = [&](std::size_t i) { return js::to_string(i < method_args.size() ? &method_args[i] : nullptr); };
+    const Json undefined(Json::value_t::discarded);
+    Json out = Json::object();
+    try {
+        merge::ReleaseService service(options);
+        if (method == "listProjects") out["result"] = service.list_projects();
+        else if (method == "initialize") out["result"] = service.initialize(arg_string(0), method_args.size() > 1 ? method_args[1] : undefined);
+        else if (method == "release") out["result"] = service.release(arg_string(0), method_args.size() > 1 ? method_args[1] : undefined);
+        else out["result"] = service.release_state(arg_string(0));
+    } catch (...) {
+        out["error"] = error_json(std::current_exception());
+    }
+    record.into(out);
+    out["advances"] = *advances;
+    return out;
+}
+
 Json squash_merge(const Json& options) {
     auto client_calls = std::make_shared<Json>(Json::array());
     auto remote_calls = std::make_shared<Json>(Json::array());
@@ -611,6 +739,28 @@ std::optional<Json> publish_call(const std::string& name, const Json& args) {
     }
     if (name == "squashMergeLocalPullRequest") return squash_merge(at(args, 0));
     if (name == "publishPendingPublications") return publish_pending(at(args, 0));
+    if (name == "resolveManualReleaseChannel") {
+        const Json& options = at(args, 0);
+        const Json* github_release = js::get(&options, "githubRelease");
+        return merge::resolve_manual_release_channel(options.value("repository", Json::object()),
+                                                     env_of(options.value("env", Json::object())), github_release);
+    }
+    if (name == "syncPackageVersion") {
+        const Json& options = at(args, 0);
+        return merge::sync_package_version(field(options, "rootPath"), field(options, "version"));
+    }
+    if (name == "collectRepositoryChanges") {
+        const Json& options = at(args, 0);
+        const Json* from = js::get(&options, "from");
+        const Json* to = js::get(&options, "to");
+        return merge::collect_repository_changes(
+            options.value("repository", Json::object()),
+            js::nullish(from) ? std::nullopt : std::optional<std::string>(js::to_string(from)),
+            js::nullish(to) ? std::nullopt : std::optional<std::string>(js::to_string(to)),
+            options.value("pullRequests", Json::array()));
+    }
+    if (name == "publishManualRelease") return publish_manual(at(args, 0));
+    if (name == "releaseService") return release_service(at(args, 0));
     return std::nullopt;
 }
 

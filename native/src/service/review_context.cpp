@@ -1,6 +1,7 @@
 #include "service/review_context.hpp"
 
 #include "merge/publish_pending.hpp"
+#include "merge/release_service.hpp"
 #include "worker/merge_repository.hpp"
 
 #include "cli/config_store.hpp"
@@ -284,6 +285,52 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         options.coordinator = &coordinator_;
         try {
             return merge::publish_pending_publications(options);
+        } catch (const worker::WorkspaceError& error) {
+            throw js::ThrownError(error.name(), error.what());
+        }
+    }
+    if (name == "collectRepositoryChanges") {
+        // GET /v1/repositories/:name/changes: { repository, from, to } with the store's local PRs.
+        std::lock_guard lock(calls_);
+        if (closed_) throw js::ThrownError("Error", "The review context is closed.");
+        const Json input = args.is_array() && !args.empty() ? args[0] : Json::object();
+        const Json* from = js::get(&input, "from");
+        const Json* to = js::get(&input, "to");
+        try {
+            return merge::collect_repository_changes(
+                input.value("repository", Json::object()),
+                js::nullish(from) ? std::nullopt : std::optional<std::string>(js::to_string(from)),
+                js::nullish(to) ? std::nullopt : std::optional<std::string>(js::to_string(to)),
+                store_.list_pull_requests());
+        } catch (const worker::WorkspaceError& error) {
+            throw js::ThrownError(error.name(), error.what());
+        }
+    }
+    if (name.rfind("releaseService.", 0) == 0) {
+        // The release API (release-service.mjs), on the same publication coordinator as the merges.
+        const std::string_view method = name.substr(std::string_view("releaseService.").size());
+        if (method != "listProjects" && method != "initialize" && method != "release" && method != "releaseState") {
+            return std::nullopt;
+        }
+        std::lock_guard lock(calls_);
+        if (closed_) throw js::ThrownError("Error", "The review context is closed.");
+        merge::ReleaseServiceOptions options;
+        options.list_repositories = [this] { return store_.list_repositories(); };
+        options.get_repository = [this](const std::string& repository) { return store_.get_repository(Json(repository)); };
+        options.list_pull_requests = [this] { return store_.list_pull_requests(); };
+        options.state_path = store_.path();
+        options.coordinator = &coordinator_;
+        options.env = options_.env;
+        options.cwd = options_.cwd;
+        merge::ReleaseService releases(std::move(options));
+        const auto name_arg = [&] { return js::to_string(args.is_array() && !args.empty() ? &args[0] : nullptr); };
+        const Json undefined(Json::value_t::discarded);
+        const Json& second = args.is_array() && args.size() > 1 ? args[1] : undefined;
+        try {
+            if (method == "listProjects") return releases.list_projects();
+            if (method == "initialize") return releases.initialize(name_arg(), second);
+            if (method == "release") return releases.release(name_arg(), second);
+            return releases.release_state(name_arg());
         } catch (const worker::WorkspaceError& error) {
             throw js::ThrownError(error.name(), error.what());
         }

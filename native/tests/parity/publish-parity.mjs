@@ -50,6 +50,12 @@ const workflowPublication = await load("src/github-workflow-publication.mjs");
 const releasePublisher = await load("src/release-publisher.mjs");
 const localMerge = await load("src/local-merge.mjs");
 const publishPending = await load("src/publish-pending.mjs");
+const releaseChannel = await load("src/manual-release-channel.mjs");
+const packageVersion = await load("src/package-version.mjs");
+const repositoryChanges = await load("src/repository-changes.mjs");
+const manualRelease = await load("src/manual-release.mjs");
+const releaseService = await load("src/release-service.mjs");
+const { PublicationCoordinator } = await load("src/publication-coordinator.mjs");
 const baseReconcile = await load("src/base-reconcile.mjs");
 const config = await load("src/config.mjs");
 const workspace = await load("src/workspace.mjs");
@@ -98,6 +104,41 @@ sh(repo, "checkout", "-q", "main");
 commit(repo, "main moves", { "README.md": "# Example main\n" });
 sh(fixture, "clone", "-q", "--bare", repo, join(fixture, "github.git"));
 sh(fixture, "clone", "-q", join(fixture, "github.git"), join(fixture, "ghwork"));
+// rel: a registered checkout for the manual release, released at v1.2.0 with two commits since,
+// and rel.git its "GitHub". pkg-*: the package.json cases of syncPackageVersion.
+const rel = join(fixture, "rel");
+mkdirSync(rel, { recursive: true });
+sh(rel, "init", "-q", "-b", "main");
+commit(rel, "initial", {
+  "README.md": "# Rel\n",
+  ".revisor-version": "1.2.0\n",
+  "package.json": '{\n  "name": "widget",\n  "version": "1.2.0",\n  "private": true\n}\n',
+});
+sh(rel, "tag", "-a", "v1.2.0", "-m", "v1.2.0");
+const relFirst = commit(rel, "feat: ping @everyone and <@123>   twice", { "src/a.js": "export const a = 1;\n" });
+const relSecond = commit(rel, "fix: second", { "src/b.js": "export const b = 2;\n" });
+sh(fixture, "clone", "-q", "--bare", rel, join(fixture, "rel.git"));
+// Registration keeps .revisor-version out of the working tree's changes (prepareLocalVersionFile).
+sh(rel, "update-index", "--skip-worktree", ".revisor-version");
+const fresh = join(fixture, "fresh");
+mkdirSync(fresh, { recursive: true });
+sh(fresh, "init", "-q", "-b", "main");
+commit(fresh, "initial", { "README.md": "# Fresh\n" });
+for (const [name, text, track] of [
+  ["untracked", '{ "version": "1.0.0" }\n', false],
+  ["invalid", "{ nope\n", true],
+  ["noversion", '{ "name": "x" }\n', true],
+  ["current", '{ "version": "2.0.0" }\n', true],
+  ["compact", '{"version":"1.0.0"}\n', true],
+  ["synced", '{\n  "name": "x",\n  "version": "1.0.0"\n}\n', true],
+]) {
+  const dir = join(fixture, `pkg-${name}`);
+  mkdirSync(dir, { recursive: true });
+  sh(dir, "init", "-q", "-b", "main");
+  commit(dir, "initial", { "README.md": "# Pkg\n" });
+  write(join(dir, "package.json"), text);
+  if (track) commit(dir, "add package.json", {});
+}
 mkdirSync(join(fixture, "home"), { recursive: true });
 const configEnv = (root) => ({
   REVISOR_CONFIG_PATH: join(root, "home", "revisor-config.json"),
@@ -341,6 +382,60 @@ nodeCalls.publishPendingPublications = async ({ repositories = [], pullRequests 
     },
   }));
   return { ...outcome, publishes, updates };
+};
+
+// The Node twins of the manual release calls in native/src/tools/merge_runner.cpp.
+nodeCalls.resolveManualReleaseChannel = (options) => releaseChannel.resolveManualReleaseChannel(options);
+nodeCalls.syncPackageVersion = (options) => packageVersion.syncPackageVersion({ ...options, runGit: workspace.git });
+nodeCalls.collectRepositoryChanges = ({ pullRequests = [], ...options }) => repositoryChanges.collectRepositoryChanges({
+  ...options,
+  store: { listPullRequests: async () => JSON.parse(JSON.stringify(pullRequests)) },
+  runGit: workspace.git,
+  listTags: gitPublication.listLocalReleaseTags,
+});
+function releaseFakes({ fake = {}, pushError, notifyError }, record) {
+  return {
+    createClient: fakeClient(fake, record.clientCalls),
+    getRemoteTags: (options) => gitPublication.listRemoteReleaseTags({ ...options, runRemoteGit: fakeRemoteGit(fake, record.remoteCalls) }),
+    push: (request) => gitPublication.pushReleaseAtomically({ ...request, runRemoteGit: fakeRemoteGit(fake, record.remoteCalls) }),
+    pushPlain: recordingPush({ pushError }, record.pushes),
+    notify: async ({ env: _env, ...event }) => {
+      const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(event.publishedAt) ? "<now>" : event.publishedAt;
+      record.notices.push({ ...event, publishedAt: at });
+      if (notifyError) throw new Error(notifyError);
+    },
+  };
+}
+const releaseRecord = () => ({ clientCalls: [], remoteCalls: [], pushes: [], notices: [] });
+nodeCalls.publishManualRelease = async ({ fake, pushError, notifyError, ...options }) => {
+  const record = releaseRecord();
+  const outcome = await settle(() => manualRelease.publishManualRelease({
+    ...options, ...releaseFakes({ fake, pushError, notifyError }, record),
+  }));
+  return { ...outcome, ...record };
+};
+nodeCalls.releaseService = async ({ repositories = [], pullRequests = [], method, args: methodArgs = [], fake, pushError, notifyError, env = {} }) => {
+  const record = releaseRecord();
+  const advances = [];
+  const store = {
+    path: "/state/revisor.db",
+    listRepositories: async () => JSON.parse(JSON.stringify(repositories)),
+    getRepository: async (name) => JSON.parse(JSON.stringify(repositories.find((r) => r.repository === name) ?? null)),
+    listPullRequests: async () => JSON.parse(JSON.stringify(pullRequests)),
+  };
+  const service = new releaseService.ReleaseService({
+    store,
+    publicationCoordinator: new PublicationCoordinator(),
+    env,
+    publish: (request) => manualRelease.publishManualRelease({ ...request, ...releaseFakes({ fake, pushError, notifyError }, record) }),
+    advanceMergeBase: async ({ repository, statePath, baseRef, parentSha, bootstrapSha }) => {
+      advances.push({ repository: repository.repository, statePath, baseRef,
+        parent: /^[0-9a-f]{40}$/.test(parentSha), bootstrap: /^[0-9a-f]{40}$/.test(bootstrapSha) });
+      return { status: "advanced" };
+    },
+  });
+  const outcome = await settle(() => service[method](...methodArgs));
+  return { ...outcome, ...record, advances };
 };
 
 async function nodeCall(name, callArgs) {
@@ -714,7 +809,91 @@ const steps = [
   })]] },
   { call: () => ["publishPendingPublications", [pendingInput({ repository: "example/widget" })]] },
   { call: () => ["publishPendingPublications", [pendingInput({ repository: "Example/None" })]] },
+
+  // ---- the manual release ----
+  ["resolveManualReleaseChannel", [{ repository: { repository: NAME }, env: {} }]],
+  ["resolveManualReleaseChannel", [{ repository: { repository: NAME, workflow: "github" }, env: {} }]],
+  ["resolveManualReleaseChannel", [{ repository: { repository: NAME, workflow: "github" }, env: {}, githubRelease: true }]],
+  ["resolveManualReleaseChannel", [{ repository: { repository: NAME, workflow: "github" }, env: {}, githubRelease: false }]],
+  ["resolveManualReleaseChannel", [{ repository: { repository: NAME }, env: {}, githubRelease: false }]],
+  ["resolveManualReleaseChannel", [{ repository: { repository: "MELPOT/x" }, env: { REVISOR_ORG_WORKFLOWS: "MELPOT=github" }, githubRelease: "yes" }]],
+  ["resolveManualReleaseChannel", [{ repository: { repository: NAME }, env: { REVISOR_ORG_WORKFLOWS: "broken" } }]],
+  ["syncPackageVersion", [{ rootPath: `${ROOT}/no-such-dir`, version: "1.0.0" }]],
+  ...["untracked", "invalid", "noversion", "current", "compact", "synced"].map((name) =>
+    ["syncPackageVersion", [{ rootPath: `${ROOT}/pkg-${name}`, version: "2.0.0" }]]),
+  { git: (root) => [`${root}/pkg-synced`, "log", "-1", "--format=%s%n%an"] },
+  { git: (root) => [`${root}/pkg-synced`, "show", "HEAD:package.json"] },
+  ["collectRepositoryChanges", [{ repository: relRepository(), pullRequests: relPullRequests() }]],
+  ["collectRepositoryChanges", [{ repository: relRepository(), from: "v1.2.0", to: relFirst, pullRequests: relPullRequests() }]],
+  ["collectRepositoryChanges", [{ repository: relRepository(), from: "", pullRequests: [] }]],
+  ["collectRepositoryChanges", [{ repository: relRepository(), to: "v1.2.0", pullRequests: [] }]],
+  // Refusals before anything moves: the branch, the version, the channel and a leak in the notes.
+  ["publishManualRelease", [releaseInput({ repository: { ...relRepository(), baseRef: "develop" } })]],
+  ["publishManualRelease", [releaseInput({ expectedVersion: "1.1.0" })]],
+  ["publishManualRelease", [releaseInput({ repository: { ...relRepository(), workflow: "github" }, githubRelease: true })]],
+  ["publishManualRelease", [releaseInput({ notes: `Keys: ${["AKIA", "ABCDEFGHIJKLMNOP"].join("")}` })]],
+  { git: (root) => [`${root}/rel`, "log", "-1", "--format=%s"] },
+  { git: (root) => [`${root}/rel`, "tag", "--list"] },
+  // Through the App: base and tag pushed atomically, the Release created, .revisor-version written.
+  ["publishManualRelease", [releaseInput({})]],
+  { git: (root) => [`${root}/rel.git`, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags"] },
+  { git: (root) => [`${root}/rel`, "show", "HEAD:package.json"] },
+  { git: (root) => [`${root}/rel`, "log", "-3", "--format=%s"] },
+  // The Release already exists, and a latest release that is not the local one.
+  { shell: (root) => sh(`${root}/rel.git`, "tag", "v5.0.0", "main") },
+  ["publishManualRelease", [releaseInput({ expectedVersion: "1.3.0" })]],
+  { shell: (root) => sh(`${root}/rel.git`, "tag", "-d", "v5.0.0") },
+  ["publishManualRelease", [releaseInput({ expectedVersion: "1.3.0", kind: "major", fake: { github: `${ROOT}/rel.git`, release: { html_url: "javascript:alert(1)" } } })]],
+  // The GitHub Workflow: a failed push rolls the tag and the package commit back, then a plain push.
+  ["publishManualRelease", [releaseInput({ expectedVersion: "2.0.0", repository: { ...relRepository(), workflow: "github" }, pushError: "rejected" })]],
+  { git: (root) => [`${root}/rel`, "tag", "--list"] },
+  { git: (root) => [`${root}/rel`, "log", "-1", "--format=%s"] },
+  ["publishManualRelease", [releaseInput({ expectedVersion: "2.0.0", repository: { ...relRepository(), workflow: "github" }, notifyError: "offline" })]],
+  { git: (root) => [`${root}/rel`, "cat-file", "-p", "HEAD:.revisor-version"] },
+  // The release service.
+  ["releaseService", [serviceInput({ method: "listProjects" })]],
+  ["releaseService", [serviceInput({ method: "releaseState", args: [NAME] })]],
+  ["releaseService", [serviceInput({ method: "releaseState", args: ["Example/None"] })]],
+  ["releaseService", [serviceInput({ method: "initialize", args: ["Example/Fresh", "0.1.0"] })]],
+  ["releaseService", [serviceInput({ method: "initialize", args: ["Example/Fresh", "0.1.0"] })]],
+  ["releaseService", [serviceInput({ method: "release", args: [NAME, { kind: "minor", expectedVersion: "2.1.0", title: "Via service", notes: "n" }] })]],
+  ["releaseService", [serviceInput({ method: "release", args: ["Example/Fresh", { kind: "minor", expectedVersion: "0.1.0", title: "t", notes: "", githubRelease: false }] })]],
+  ["releaseService", [serviceInput({ method: "listProjects" })]],
 ];
+
+function relRepository() {
+  return { repository: NAME, id: "repo_rel", rootPath: `${ROOT}/rel`, baseRef: "main" };
+}
+function relPullRequests() {
+  return [
+    { repository: NAME, status: "merged", number: 7, title: "First @here", author: "Example Author", mergeCommitSha: relFirst, mergedAt: "2026-12-01T00:00:00.000Z" },
+    { repository: NAME, status: "merged", title: null, mergeCommitSha: relSecond },
+    { repository: NAME, status: "open", number: 9, mergeCommitSha: relSecond },
+    { repository: "Example/Other", status: "merged", number: 10, mergeCommitSha: relSecond },
+    { repository: NAME, status: "merged", number: 11, mergeCommitSha: "f".repeat(40) },
+  ];
+}
+function releaseInput(extra) {
+  return {
+    repository: relRepository(),
+    kind: "minor",
+    expectedVersion: "1.2.0",
+    title: "Spring <@456>",
+    notes: "Highlights.\n- one\n- two",
+    fake: { github: `${ROOT}/rel.git`, createdUrl: "https://github.com/Example/Widget/releases/tag/v1.3.0" },
+    env: env(ROOT),
+    ...extra,
+  };
+}
+function serviceInput(extra) {
+  return {
+    repositories: [relRepository(), { repository: "Example/Fresh", id: "repo_fresh", rootPath: `${ROOT}/fresh`, baseRef: "main", workflow: "github" }],
+    pullRequests: relPullRequests(),
+    fake: { github: `${ROOT}/rel.git` },
+    env: env(ROOT),
+    ...extra,
+  };
+}
 
 function pendingRef(id) {
   return `refs/revisor/pending-publish/${createHash("sha256").update(String(id)).digest("hex")}`;
