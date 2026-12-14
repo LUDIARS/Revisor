@@ -97,7 +97,8 @@ revisor_configure_target(revisor)
 add_library(revisor_native_server STATIC
   src/server/http_server.cpp
   src/server/contracts.cpp
-  src/server/request_handler.cpp)
+  src/server/request_handler.cpp
+  src/server/ui_pages.cpp)
 target_link_libraries(revisor_native_server PUBLIC revisor_native_cli PRIVATE lapilli_boost revisor_boost_regex OpenSSL::Crypto)
 if(WIN32)
   target_link_libraries(revisor_native_server PRIVATE ws2_32 mswsock)
@@ -155,6 +156,7 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(js_string)
   revisor_add_test(confidential_terms)
   revisor_add_test(decision)
+  revisor_add_test(ui_pages revisor_native_server)
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.")

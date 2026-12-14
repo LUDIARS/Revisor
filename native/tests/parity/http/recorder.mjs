@@ -29,13 +29,6 @@ const { collectRepositoryChanges } = await load("src/repository-changes.mjs");
 const { collectServiceVersions } = await load("src/service-version.mjs");
 const { git } = await load("src/workspace.mjs");
 const { listLocalReleaseTags } = await load("src/git-publication.mjs");
-const pages = new Map([
-  ["/", (await load("src/ui-pr-board-page.mjs")).renderPrBoardPage],
-  ["/dashboard", (await load("src/ui-dashboard-page.mjs")).renderDashboardPage],
-  ["/releases", (await load("src/ui-release-page.mjs")).renderReleasePage],
-  ["/settings", (await load("src/ui-settings-page.mjs")).renderSettingsPage],
-  ["/quizzes", (await load("src/ui-quiz-page.mjs")).renderQuizPage],
-]);
 
 const bin = process.env.PARITY_BIN;
 const reportPath = process.env.PARITY_REPORT;
@@ -387,10 +380,6 @@ export function recordingHandler(create, options, mode) {
       const pending = [...record.calls];
       const answer = async (message) => {
         if (message.ask === "has") return { reply: { value: Boolean(record.has[message.name]) } };
-        if (message.ask === "page") {
-          const render = pages.get(message.pathname);
-          return { reply: { value: render ? render(message.token) : null } };
-        }
         if (message.name === "collectRepositoryChanges" || message.name === "collectServiceVersions") {
           return { reply: await helper(message, pending, differences) };
         }

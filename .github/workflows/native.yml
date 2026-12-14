@@ -64,6 +64,8 @@ jobs:
           node-version: 24
       - name: Node dependencies
         run: npm ci
+      - name: Embedded UI pages match src/ui-*-page.mjs
+        run: node native/scripts/gen-ui-pages.mjs --check
       - name: Stage 1 logic parity with the Node modules
         run: node native/tests/parity/logic-parity.mjs --bin native/build/revisor-native
       - name: Stage 2 CLI parity with src/cli.mjs (fake Revisor API)

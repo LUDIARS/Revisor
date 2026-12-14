@@ -2,6 +2,7 @@
 
 #include "server/http_server.hpp"
 #include "server/request_handler.hpp"
+#include "server/ui_pages.hpp"
 
 #include "lapilli/json.hpp"
 
@@ -122,15 +123,9 @@ int run_serve_bridge() {
     options.cwd = start.value("cwd", std::string());
     options.session_token = start.value("sessionToken", std::string());
     options.manifest_version = REVISOR_PACKAGE_VERSION;
-    options.render_page = [&channel](std::string_view pathname, const std::string& token) -> std::optional<std::string> {
-        Json question = Json::object();
-        question["ask"] = "page";
-        question["pathname"] = std::string(pathname);
-        question["token"] = token;
-        const Json reply = channel.ask(question);
-        const Json page = reply.value("value", Json(nullptr));
-        if (!page.is_string()) return std::nullopt;
-        return page.get<std::string>();
+    // The pages are the embedded ones the real server serves, so the parity covers them too.
+    options.render_page = [](std::string_view pathname, const std::string& token) {
+        return server::render_embedded_page(pathname, token);
     };
     std::optional<server::RequestRouter> router;
     try {
