@@ -1,0 +1,69 @@
+// revisor-native: the C++ port of Revisor (spec/plan/native-migration.md).
+//   revisor-native version          JSON with the versions of the parts it is built from
+//   revisor-native eval             runs ported functions on a JSON batch from stdin (parity scripts)
+//   revisor-native eval --list      the function names eval knows
+#include "tools/eval.hpp"
+
+#include "lapilli/json.hpp"
+
+#include <boost/version.hpp>
+#if REVISOR_NATIVE_HAS_SQLITE
+#include <sqlite3.h>
+#endif
+
+#include <iostream>
+#include <iterator>
+#include <string>
+
+#ifndef REVISOR_NATIVE_VERSION
+#define REVISOR_NATIVE_VERSION "0.0.0"
+#endif
+
+namespace {
+
+int usage() {
+    std::cerr << "usage: revisor-native version | eval [--list]\n";
+    return 2;
+}
+
+int version() {
+    lapilli::Json out = lapilli::Json::object();
+    out["name"] = "revisor-native";
+    out["version"] = REVISOR_NATIVE_VERSION;
+    out["boost"] = std::to_string(BOOST_VERSION / 100000) + "." + std::to_string(BOOST_VERSION / 100 % 1000) + "." +
+                   std::to_string(BOOST_VERSION % 100);
+#if REVISOR_NATIVE_HAS_SQLITE
+    out["sqlite"] = sqlite3_libversion();
+#endif
+    std::cout << lapilli::json::stringify(out) << "\n";
+    return 0;
+}
+
+int eval(bool list) {
+    if (list) {
+        for (const std::string& name : revisor::tools::eval_functions()) std::cout << name << "\n";
+        return 0;
+    }
+    const std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
+    lapilli::json::JsonLimits limits;
+    limits.max_bytes = 256u << 20;
+    try {
+        const lapilli::Json calls = lapilli::json::parse(input, limits);
+        std::cout << lapilli::json::stringify(revisor::tools::eval_batch(calls)) << "\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "revisor-native eval: " << error.what() << "\n";
+        return 1;
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::ios::sync_with_stdio(false);
+    if (argc < 2) return usage();
+    const std::string command = argv[1];
+    if (command == "version") return version();
+    if (command == "eval") return eval(argc > 2 && std::string(argv[2]) == "--list");
+    return usage();
+}

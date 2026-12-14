@@ -1,0 +1,62 @@
+# Revisor native (C++, native/): build and unit tests on Windows (MSVC) and Linux, plus the
+# stage-1 parity check of the ported logic against the Node modules on Linux.
+# The Node CI (ci.yml) is unchanged; the Node version stays the production one until stage 7.
+name: native
+
+on:
+  push:
+    branches: [main, feat/cpp-rewrite]
+    paths: ['native/**', 'src/**', 'lib/lapilli', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', 'src/**', 'lib/lapilli', '.github/workflows/native.yml']
+
+permissions:
+  contents: read
+
+env:
+  # Boost's archive holds non-ASCII path names; CMake cannot extract it under a non-UTF-8 locale.
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: OpenSSL (developer build)
+        shell: pwsh
+        run: |
+          choco install openssl --no-progress -y
+          "OPENSSL_ROOT_DIR=C:\Program Files\OpenSSL-Win64" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Configure
+        run: cmake -S native -B native/build -A x64
+      - name: Build
+        run: cmake --build native/build --config Release --parallel 3
+      - name: Test
+        run: ctest --test-dir native/build -C Release --output-on-failure
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          # The parity check feeds the patches of recent commits to both versions.
+          fetch-depth: 50
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev ninja-build
+      - name: Configure
+        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build native/build --parallel 3
+      - name: Test
+        run: ctest --test-dir native/build --output-on-failure
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Node dependencies
+        run: npm ci
+      - name: Stage 1 logic parity with the Node modules
+        run: node native/tests/parity/logic-parity.mjs --bin native/build/revisor-native

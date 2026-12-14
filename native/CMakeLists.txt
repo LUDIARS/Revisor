@@ -1,0 +1,82 @@
+# Revisor native (C++): the C++ port of Revisor, built beside the Node version.
+# Migration plan: spec/plan/native-migration.md. Stage 0 is this base and the parity harness;
+# stage 1 ports the pure decision logic (leakage, change classification, host policy, ...).
+#
+# Targets:
+#   revisor_native_common   JS-compatible RegExp and value helpers (static)
+#   revisor_native_logic    the ported pure functions (static)
+#   revisor-native          `version`, `eval` (parity scripts feed it JSON vectors)
+#   revisor_native_test_*   unit tests (ctest)
+cmake_minimum_required(VERSION 3.24)
+project(RevisorNative VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(REVISOR_NATIVE_TESTS "Build the Revisor native tests" ON)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RevisorNativeDependencies.cmake")
+
+function(revisor_configure_target target)
+  target_compile_features(${target} PUBLIC cxx_std_20)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /utf-8 /W4 /permissive- /bigobj)
+    target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  lorica_harden_target(${target})
+endfunction()
+
+add_library(revisor_native_common STATIC
+  src/common/js_regex.cpp)
+target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
+revisor_configure_target(revisor_native_common)
+
+# Stage 1: pure decision logic (no I/O). Each file names the Node module it ports.
+add_library(revisor_native_logic STATIC
+  src/logic/leakage.cpp
+  src/logic/leak_exclusions.cpp
+  src/logic/native_languages.cpp
+  src/logic/change_classification.cpp
+  src/logic/host_policy.cpp
+  src/tools/eval.cpp)
+target_include_directories(revisor_native_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(revisor_native_logic PUBLIC revisor_native_common Lapilli::core)
+revisor_configure_target(revisor_native_logic)
+
+add_executable(revisor-native src/tools/revisor_native_main.cpp)
+target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_boost_regex)
+if(REVISOR_NATIVE_SQLITE)
+  target_link_libraries(revisor-native PRIVATE revisor_sqlite)
+  target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
+endif()
+target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}")
+revisor_configure_target(revisor-native)
+
+if(REVISOR_NATIVE_TESTS)
+  enable_testing()
+  function(revisor_add_test name)
+    add_executable(revisor_native_test_${name} tests/${name}_test.cpp)
+    target_link_libraries(revisor_native_test_${name} PRIVATE Lapilli::test_main revisor_native_logic ${ARGN})
+    revisor_configure_target(revisor_native_test_${name})
+    add_test(NAME revisor.native.${name} COMMAND revisor_native_test_${name})
+    set_tests_properties(revisor.native.${name} PROPERTIES TIMEOUT 120)
+  endfunction()
+  revisor_add_test(js_regex)
+  revisor_add_test(leakage)
+  revisor_add_test(change_classification)
+  revisor_add_test(host_policy)
+  add_test(NAME revisor.native.version COMMAND revisor-native version)
+  if(REVISOR_NATIVE_SQLITE)
+    set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.47\\.2\"")
+  else()
+    set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"boost\":\"1\\.87\\.0\"")
+  endif()
+endif()
