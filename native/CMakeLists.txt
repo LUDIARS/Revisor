@@ -123,7 +123,7 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_store)
 endif()
 
-add_executable(revisor-native src/tools/revisor_native_main.cpp)
+add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp)

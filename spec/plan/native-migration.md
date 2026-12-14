@@ -15,7 +15,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | 済。 risk-reassessment はストアに触れない判定だけを移し、 ロック付きの再審査サイクルと通知は段 3 でストアと一緒に移す |
 | 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 済。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) と 2b (`guard-push`: 送り先リモートの解決、 送る履歴の差分とコミットメッセージの漏えい・公開できない語の検査、 判定の記録) は済。 2c (`release`・`repo notify`・`version show` / `set` / `services`・`push` (枝の公開)・`push --handoff`) も済 |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 済 (ストア層)。 DB の口 (`db_port`)、 `revisor-db` (meta・採番・一覧の版)、 塊の置き場 (`pull_request_blobs`、 gzip と SHA-256、 旧テキスト表の読み・移し替え)、 PR とリポジトリのストア、 待ち行列 (列と索引、 前回の審査の分離、 終わった job の要約)、 push handoff の台帳、 保持期間の掃除 (PR・待ち行列・台帳・ワーカーのログ) を移した。 `store-parity.mjs` が DB 契約と保持期間の契約の全ケースと旧 JSON の取り込みを Node・C++・同じファイルでの混在の 4 通りで流し、 一致する。 保持期間の定期実行 (`retention-schedule`)・運用者の道具 (`state-retention-tool`)・ロック付きの再審査サイクルはサーバと一緒に段 4 で移す |
-| 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 未着手 |
+| 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 途中。 4a (HTTP/1.1 の受け口と WebSocket の土台、 設定の settings・allowed-hosts) 済、 4b (要求の振り分け: `/v1` の API、 CLI 用の口 (`server-cli-api`)、 UI 用の `/api`、 クイズの 2 つの接頭辞、 ページと CSP、 `/health`、 WebSocket の受け入れ) 済、 4c (`http-parity.mjs` で Node の handler と突き合わせ) 済。 残りは 4d (サービスの口を実ストアにつなぐ)、 4e (UI のページ資産を生成して埋め込み、 古ければ CI で落とす)、 4f (`serve`・イベントの配信・保持期間の定期実行・`state-retention-tool`・ロック付きの再審査サイクル) |
 | 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 未着手 |
 | 6 | Praesidium、 cloud-build、 クイズ、 ネイティブ依存の脆弱性 | C++ にするか Node の別プロセスで残すかを決めて実施 | 未着手 |
 | 7 | Excubitor catalog の起動を C++ へ、 main へのマージ、 Node 版の削除 | 持ち主の指示 | 指示待ち |
@@ -67,6 +67,8 @@ onEvent の中身と、 最後の DB (sqlite_master をそのまま、 各表の
 並行の書き手のケース (Promise.all) は手順を順に流す。 手元で sqlite.org から取れないときは
 `-DREVISOR_NATIVE_SYSTEM_SQLITE=ON` でシステムの SQLite と zlib を使ってビルドできる (CI とリリースは固定版を使う)。
 
+段 4 の `http-parity.mjs` は、 `createRequestHandler` / `createUiRequestHandler` を叩く Node のテスト (`test/server*.test.mjs`、 `ui-server-*.test.mjs`、 `external-verification.test.mjs`) と、 それらが通らない経路を足した `native/tests/parity/http/cases.test.mjs` を、 handler を包む読み込みフック付きで走らせる。 包みは要求ごとに、 Node の handler が呼んだサービス (待ち行列・ワーカー・差分・PR とリポジトリ・リリース・クイズ・台帳) の呼び出しと結果を記録し、 設定ファイルを要求の前に戻してから、 同じ要求を HTTP/1.1 のバイト列で `revisor-native serve-bridge` に送る。 C++ 側が尋ねるサービスの呼び出しには記録から答え、 呼び出しの名前と引数の並び、 状態コード、 ヘッダ (date・connection・content-length・keep-alive・transfer-encoding を除く)、 本文、 要求の後の設定 (settings・allowed-hosts・workflow token・GitHub App) を比べる。 `bypass-reviewed` の `reviewedAt` のような「今」の時刻は、 比べる時点から 1 分以内の ISO 時刻を同じ印に置き換えて比べる。 テストは Node の応答を突き合わせが終わってから受け取るので、 テストの後始末が突き合わせと競らない。 WebSocket (`/v1/pr-events`) は `http/websocket.mjs` が本物のソケットで、 node:http に `pr-websocket.mjs` を付けたサーバと serve-bridge に同じバイト列を送り、 拒否の応答 (パス・ループバック・Host・Origin・サブプロトコル・鍵・版・メソッド・設定が読めないとき)、 101 の応答、 配信したイベントのフレーム、 ping への pong、 close を比べる。
+
 C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
 別のコマンドへ落ちて黙って動くことはない。
 
@@ -87,6 +89,9 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | ワーカーのログの先頭行の時刻は、 C++ は `toISOString` の形 (`YYYY-MM-DDTHH:MM:SS(.sss)Z`) だけを読み、 他の形はファイルの作成時刻 (取れなければ更新時刻) に落ちる | 先頭行は Revisor 自身が `toISOString` で書く。 作成時刻は Linux では statx、 Windows では作成日時を使う |
 | JSON の文字列に対になっていないサロゲートがあると、 Node は `\udxxx` のまま書き、 C++ は U+FFFD に置き換える | nlohmann::json が UTF-8 しか持たない。 保存される記録では起きない |
 | 語ファイルの JSON で同じキーを 2 回書くと、 Node は後の値、 C++ は前の値を使う。 入れ子が 256 段を超えると C++ は読込失敗 | JSON.parse と nlohmann の違い。 どちらも語ファイルでは起きない書き方 |
+| HTTP の応答本文を、 C++ は Content-Length 付きで送り、 node:http は chunked で送る | 本文は同じ。 parity は content-length と transfer-encoding を比べない |
+| `new URL` が受け付けない Host・URL の要求に、 C++ は 400 `{"error":"Invalid URL"}` を返す。 Node は handler の Promise が拒否されたまま応答を書かない | Node 側は応答のない接続が残るだけで、 利用者に意味のある挙動ではない |
+| 2 MiB を超える要求本文を、 C++ は受け口で 413 にして接続を閉じる。 Node は読みながら 64 KiB を超えた所で「Request body is too large.」の 400 にする | 64 KiB から 2 MiB までは両方とも同じ 400。 大きな本文を受けるルートはなく、 メモリを守る側に倒した |
 
 ### 判断ロジックの入力
 

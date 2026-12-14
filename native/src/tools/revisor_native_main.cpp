@@ -3,7 +3,9 @@
 //   revisor-native eval             runs ported functions on a JSON batch from stdin (parity scripts)
 //   revisor-native eval --list      the function names eval knows
 //   revisor-native store            drives the state stores line by line (store-parity.mjs)
+//   revisor-native serve-bridge     the HTTP server with services answered by http-parity.mjs
 #include "tools/eval.hpp"
+#include "tools/serve_bridge.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
 #include "tools/store_runner.hpp"
 #endif
@@ -26,7 +28,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | serve-bridge\n";
     return 2;
 }
 
@@ -69,6 +71,7 @@ int main(int argc, char** argv) {
     const std::string command = argv[1];
     if (command == "version") return version();
     if (command == "eval") return eval(argc > 2 && std::string(argv[2]) == "--list");
+    if (command == "serve-bridge") return revisor::tools::run_serve_bridge();
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
 #endif

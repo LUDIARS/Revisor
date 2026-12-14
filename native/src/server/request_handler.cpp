@@ -101,6 +101,12 @@ void prune(Json& value) {
     }
 }
 
+} // namespace
+
+void strip_undefined(Json& value) { prune(value); }
+
+namespace {
+
 HttpResponse send(int status, std::string content_type, std::string body, HeaderList extra = {}) {
     HttpResponse response;
     response.status = status;

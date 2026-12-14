@@ -1,5 +1,5 @@
 # Revisor native (C++, native/): build and unit tests on Windows (MSVC) and Linux, plus the
-# stage-1 parity check of the ported logic, the stage-2 CLI parity and the stage-3 state DB parity
+# stage-1 parity check of the ported logic, the stage-2 CLI parity, the stage-3 state DB parity and the stage-4 HTTP parity
 # against the Node version on Linux.
 # The Node CI (ci.yml) is unchanged; the Node version stays the production one until stage 7.
 name: native
@@ -70,3 +70,5 @@ jobs:
         run: node native/tests/parity/cli-parity.mjs --bin native/build/revisor
       - name: Stage 3 state DB parity with the Node stores (Node, C++ and both on one file)
         run: node native/tests/parity/store-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 HTTP and WebSocket parity with src/server.mjs / src/ui-server.mjs
+        run: node native/tests/parity/http-parity.mjs --bin native/build/revisor-native

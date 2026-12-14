@@ -28,6 +28,8 @@ using lapilli::Json;
 /** `undefined`: a discarded Json. JSON.stringify drops it as an object member. */
 Json undefined_value();
 bool is_undefined(const Json& value);
+/** Drops undefined object members (what JSON.stringify leaves out). */
+void strip_undefined(Json& value);
 
 /**
  * A value a service threw. `name` is the constructor (Error, RevisorError, QuizRequestError,
@@ -98,6 +100,8 @@ public:
     HttpResponse handle(HttpRequest& request);
     /** The "upgrade" listener (pr-websocket.mjs attachPrWebSocket). */
     UpgradeAnswer upgrade(const HttpRequest& request);
+    /** The UI listener alone (ui-server.mjs createUiRequestHandler). */
+    HttpResponse handle_ui(HttpRequest& request);
 
 private:
     HttpResponse handle_api(HttpRequest& request, const std::string& host, const std::string& pathname,
@@ -105,7 +109,6 @@ private:
     std::optional<HttpResponse> handle_cli_api(HttpRequest& request, const std::string& pathname);
     std::optional<HttpResponse> handle_quiz(HttpRequest& request, const std::string& pathname,
                                             const std::string& search, std::string_view prefix);
-    HttpResponse handle_ui(HttpRequest& request);
     HttpResponse list_response(ListResponseCache& cache, const std::string& search);
 
     Json call(std::string_view name, Json args = Json::array(), std::string* identity = nullptr);
