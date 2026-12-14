@@ -13,7 +13,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | --- | --- | --- | --- |
 | 0 | `native/` の土台 (CMake・C++20・Lapilli core/crypto/net/one_shot・Boost.Regex・SQLite)、 `revisor-native version` / `eval`、 parity ハーネス、 CI `native.yml` | Linux と Windows でビルドでき、 parity が走る | Linux で済 (Windows は CI 待ち) |
 | 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | 済。 risk-reassessment はストアに触れない判定だけを移し、 ロック付きの再審査サイクルと通知は段 3 でストアと一緒に移す |
-| 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 進行中。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) は済。 2b `guard-push`、 2c `version`・`push`・`push --handoff`・`release`・`repo notify` が残り |
+| 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 進行中。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) と 2b (`guard-push`: 送り先リモートの解決、 送る履歴の差分とコミットメッセージの漏えい・公開できない語の検査、 判定の記録) は済。 2c `version`・`push`・`push --handoff`・`release`・`repo notify` が残り |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 未着手 |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 未着手 |
 | 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 未着手 |
@@ -41,8 +41,11 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 相手にする。 設定のコマンドは別々の設定ディレクトリで走らせ、 片方が書いた設定をもう片方が読み戻し、
 `src/config.mjs` で復号して同じ値かを確かめる。 `@ludiars/one-shot` はリポジトリ内の
 `lib/lapilli/packages/one-shot` を読み込みフックで解決するので、 手元では `npm ci` なしで走る。
+`guard-push` は、 リモート (scp 形式・`ssh://`・URL の綴り違い) と追跡 ref を持つ git リポジトリに、
+枝・main・タグ・削除の pre-push 行を流して比べる。 漏えいの検査に掛かる偽の秘密はテストの中で組み立てるので、
+ファイル自体には含まれない。 記録の `checkedAt` は時刻なので、 形 (ISO 8601) だけを比べる。
 
-C++ の CLI はまだ移していないコマンド (`release`、 `version`、 `push`、 `guard-push`、 `repo notify`、
+C++ の CLI はまだ移していないコマンド (`release`、 `version`、 `push`、 `repo notify`、
 `cloud-build`、 `run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
 別のコマンドへ落ちて黙って動くことはない。
 

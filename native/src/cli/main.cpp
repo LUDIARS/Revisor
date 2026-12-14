@@ -4,6 +4,7 @@
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
 #include "cli/local_pr_commands.hpp"
+#include "cli/push_guard.hpp"
 #include "common/js_value.hpp"
 #include "lapilli/fs.hpp"
 
@@ -173,7 +174,7 @@ int run(const Args& args, const Io& io) {
     }
     if (at(0) == "version" && (at(1) == "show" || at(1) == "set")) not_ported(args, 2);
     if (args[0] == "push") not_ported(args, 1);
-    if (args[0] == "guard-push") not_ported(args, 1);
+    if (args[0] == "guard-push") return run_guard_push(args, env, io);
     if ((args[0] != "serve" && args[0] != "ui") || args.size() != 1) {
         throw CliError("Unknown command '" + join_args(args) + "'.");
     }

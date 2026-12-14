@@ -186,6 +186,50 @@ const divergenceRepositories = [
   { repository: "LUDIARS/BadRef", rootPath: join(work, "repos", "in-sync"), baseRef: "../evil" },
 ];
 
+// Checkouts for `guard-push` (the managed pre-push hook). The fake secrets are assembled here so
+// this file itself holds none; they are made up and match the leakage patterns only by shape.
+const fakeToken = ["gh", "p_", "Z".repeat(36)].join("");
+const fakeAwsKey = ["AK", "IA", "Q".repeat(16)].join("");
+function pushCheckout() {
+  const dir = join(work, "repos", "push");
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  const commit = (file, content, message = file) => {
+    writeFileSync(join(dir, file), content);
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", message);
+    return git(dir, "rev-parse", "HEAD");
+  };
+  const base = commit("a.txt", "a\n", "base");
+  const clean = commit("b.txt", "b\n", "clean change");
+  const leak = commit("c.txt", `token = "${fakeToken}"\n`, "add config");
+  const messageLeak = commit("d.txt", "d\n", `note\n\nkey ${fakeAwsKey} for the demo`);
+  const term = commit("e.txt", "e\n", "Prepare Projectcodename launch");
+  const afterLeak = commit("f.txt", "f\n", "after");
+  git(dir, "remote", "add", "origin", "git@github.com:LUDIARS/Sample.git");
+  git(dir, "remote", "add", "mirror", "ssh://git@Mirror.Example.com:0022/LUDIARS/./x/../Sample.git/");
+  git(dir, "remote", "add", "odd@name", "https://example.invalid/bad.git");
+  git(dir, "update-ref", "refs/remotes/origin/main", base);
+  git(dir, "update-ref", "refs/remotes/mirror/main", term);
+  return { dir, base, clean, leak, messageLeak, term, afterLeak };
+}
+const push = pushCheckout();
+const zero = "0".repeat(40);
+const pushRepositories = [
+  { repository: "LUDIARS/Sample", rootPath: `${push.dir}/`, baseRef: "main" },
+  { repository: "Example/Tool", rootPath: "/srv/repos/tool", workflow: "github" },
+];
+const githubPushRepositories = [{ repository: "Example/Tool", rootPath: push.dir, baseRef: "main", workflow: "github" }];
+const termsFile = join(work, "files-terms.json");
+writeFileSync(termsFile, JSON.stringify({ keywords: ["projectcodename", { id: "t2", value: "Unused Term" }] }));
+const enforcedTermsFile = join(work, "files-terms-enforced.json");
+writeFileSync(enforcedTermsFile, JSON.stringify({ keywords: ["projectcodename"], enforcement: { mode: "enforce-except", exceptRepositories: ["other/*"] } }));
+const exceptedTermsFile = join(work, "files-terms-excepted.json");
+writeFileSync(exceptedTermsFile, JSON.stringify({ keywords: ["projectcodename"], enforcement: { mode: "enforce-except", exceptRepositories: ["ludiars/*"] } }));
+const badTermsFile = join(work, "files-terms-bad.json");
+writeFileSync(badTermsFile, "{ nope");
+const line = (localRef, localSha, remoteRef, remoteSha) => `${localRef} ${localSha} ${remoteRef} ${remoteSha}\n`;
+
 const files = join(work, "files");
 mkdirSync(files);
 writeFileSync(join(files, "submit.json"), JSON.stringify({
@@ -352,6 +396,51 @@ const cases = [
   { name: "secret set missing", argv: ["secret", "set", "webhook.team"], config: true },
 ];
 
+const guardRoutes = (repos = pushRepositories, answer = ok({})) => ({
+  "GET /v1/repositories": ok({ repositories: repos }),
+  "POST /v1/repositories/LUDIARS%2FSample/push-guard": answer,
+  "POST /v1/repositories/Example%2FTool/push-guard": answer,
+});
+const guard = (...rest) => ["guard-push", "--repo", push.dir, "--state", "/tmp/state.json", ...rest];
+cases.push(
+  { name: "guard-push no repo", argv: ["guard-push"] },
+  { name: "guard-push unregistered", argv: ["guard-push", "--repo", "/srv/nowhere"], routes: guardRoutes() },
+  { name: "guard-push list not array", argv: guard(), routes: { "GET /v1/repositories": ok({ repositories: {} }) } },
+  { name: "guard-push branch blocked", argv: guard("origin", "git@github.com:LUDIARS/Sample.git"),
+    input: line("refs/heads/feature", push.clean, "refs/heads/feature", zero) + line("refs/heads/other", push.clean, "refs/heads/other", push.base), routes: guardRoutes() },
+  { name: "guard-push branch delete", argv: guard(), input: line("(delete)", zero, "refs/heads/feature", push.base), routes: guardRoutes() },
+  { name: "guard-push empty input", argv: guard(), input: "\n\n  \n", routes: guardRoutes() },
+  { name: "guard-push short line", argv: guard(), input: `refs/heads/main ${push.clean}\n`, routes: guardRoutes() },
+  { name: "guard-push branch allowed", argv: guard(), env: { REVISOR_BRANCH_PUBLISHING: "1" },
+    input: line("refs/heads/feature", push.clean, "refs/heads/feature", push.base), routes: guardRoutes() },
+  { name: "guard-push main needs publication", argv: guard(), input: line("refs/heads/main", push.clean, "refs/heads/main", push.base), routes: guardRoutes() },
+  { name: "guard-push tag needs publication", argv: guard(), input: line("refs/tags/v1", push.clean, "refs/tags/v1", zero), routes: guardRoutes() },
+  { name: "guard-push main clean", argv: guard(), env: { REVISOR_PUBLISHING: "1" },
+    input: `  refs/heads/main\t${push.clean}   refs/heads/main ${push.base}  \r\n`, routes: guardRoutes() },
+  { name: "guard-push main leak", argv: guard(), env: { REVISOR_PUBLISHING: "1" },
+    input: line("refs/heads/main", push.messageLeak, "refs/heads/main", push.clean), routes: guardRoutes() },
+  { name: "guard-push new ref whole history", argv: guard(), env: { REVISOR_PUBLISHING: "1" },
+    input: line("refs/heads/main", push.afterLeak, "refs/heads/main", zero), routes: guardRoutes() },
+  { name: "guard-push new ref origin", argv: guard("origin", "git@github.com:LUDIARS/Sample.git"), env: { REVISOR_PUBLISHING: "1" },
+    input: line("refs/heads/main", push.afterLeak, "refs/heads/main", zero), routes: guardRoutes() },
+  { name: "guard-push new ref mirror by url", argv: guard("ssh://Mirror.example.com:22/ludiars/sample", "ssh://git@mirror.example.com:22/LUDIARS/Sample.git"), env: { REVISOR_PUBLISHING: "1" },
+    input: line("refs/heads/main", push.afterLeak, "refs/heads/main", zero), routes: guardRoutes() },
+  { name: "guard-push new ref unknown url", argv: guard("https://example.invalid/other.git"), env: { REVISOR_PUBLISHING: "1" },
+    input: line("refs/heads/main", push.afterLeak, "refs/heads/main", zero), routes: guardRoutes() },
+  { name: "guard-push confidential term", argv: guard(), env: { REVISOR_PUBLISHING: "1", REVISOR_CONFIDENTIAL_TERMS_FILE: termsFile },
+    input: line("refs/heads/main", push.term, "refs/heads/main", push.messageLeak), routes: guardRoutes() },
+  { name: "guard-push confidential term enforced", argv: guard(), env: { REVISOR_PUBLISHING: "1", REVISOR_CONFIDENTIAL_TERMS_FILE: enforcedTermsFile },
+    input: line("refs/heads/main", push.term, "refs/heads/main", push.messageLeak), routes: guardRoutes() },
+  { name: "guard-push confidential term excepted", argv: guard(), env: { REVISOR_PUBLISHING: "1", REVISOR_CONFIDENTIAL_TERMS_FILE: exceptedTermsFile },
+    input: line("refs/heads/main", push.term, "refs/heads/main", push.messageLeak), routes: guardRoutes() },
+  { name: "guard-push bad terms file", argv: guard(), env: { REVISOR_PUBLISHING: "1", REVISOR_CONFIDENTIAL_TERMS_FILE: badTermsFile },
+    input: line("refs/heads/main", push.term, "refs/heads/main", push.messageLeak), routes: guardRoutes() },
+  { name: "guard-push github workflow", argv: guard(), input: line("refs/heads/feature", push.leak, "refs/heads/feature", push.clean), routes: guardRoutes(githubPushRepositories) },
+  { name: "guard-push bad sha", argv: guard(), env: { REVISOR_PUBLISHING: "1" }, input: line("refs/heads/main", "HEAD~1", "refs/heads/main", push.base), routes: guardRoutes() },
+  { name: "guard-push record fails", argv: guard(), input: line("refs/heads/main", push.clean, "refs/heads/main", push.base), routes: guardRoutes(pushRepositories, [500, { error: "db" }]) },
+  { name: "guard-push server down", argv: guard(), env: { REVISOR_PORT: "1" }, input: line("refs/heads/main", push.clean, "refs/heads/main", push.base) },
+);
+
 // ---- run ----------------------------------------------------------------------------------------
 const substitute = (argv) => argv.map((value) => value.replaceAll("{files}", files));
 const failures = [];
@@ -362,8 +451,11 @@ function differences(name, left, right) {
   for (const key of ["code", "stdout", "stderr"]) {
     if (left[key] !== right[key]) out.push(`${name}: ${key}\n  node:   ${JSON.stringify(left[key])}\n  native: ${JSON.stringify(right[key])}`);
   }
-  const a = JSON.stringify(left.requests);
-  const b = JSON.stringify(right.requests);
+  // checkedAt is the clock at the moment of the check; only its shape is compared.
+  const stamp = (requests) => JSON.stringify(requests).replace(
+    /\\"checkedAt\\":\\"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\\"/g, '\\"checkedAt\\":\\"<ISO time>\\"');
+  const a = stamp(left.requests);
+  const b = stamp(right.requests);
   if (a !== b) out.push(`${name}: requests\n  node:   ${a}\n  native: ${b}`);
   return out;
 }
