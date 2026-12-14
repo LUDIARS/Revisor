@@ -121,13 +121,18 @@ if(REVISOR_NATIVE_SQLITE)
     src/store/retention.cpp)
   target_link_libraries(revisor_native_store PUBLIC revisor_native_cli revisor_sqlite PRIVATE revisor_zlib)
   revisor_configure_target(revisor_native_store)
+
+  # Stage 4d: the server's services answered from the state DB.
+  add_library(revisor_native_server_store STATIC src/server/store_services.cpp)
+  target_link_libraries(revisor_native_server_store PUBLIC revisor_native_server revisor_native_store)
+  revisor_configure_target(revisor_native_server_store)
 endif()
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
-  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp)
-  target_link_libraries(revisor-native PRIVATE revisor_native_store)
+  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"

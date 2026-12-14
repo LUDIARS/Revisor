@@ -171,6 +171,13 @@ std::optional<std::string> acquire_once(const std::string& directory, const std:
 
 std::string new_random_uuid() { return random_uuid(); }
 
+bool is_lock_held(const std::string& path) {
+    const std::string directory = path + ".lock";
+    std::error_code code;
+    if (!std::filesystem::exists(lapilli::fs::from_utf8(directory), code)) return false;
+    return !lock_can_be_reclaimed(directory, now_millis());
+}
+
 void with_file_lock(const std::string& path, const std::function<void()>& run, const std::string& label,
                     std::chrono::milliseconds timeout) {
     const std::string directory = path + ".lock";

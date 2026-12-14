@@ -13,6 +13,9 @@ namespace revisor::cli {
 void with_file_lock(const std::string& path, const std::function<void()>& run, const std::string& label = "revisor",
                     std::chrono::milliseconds timeout = std::chrono::milliseconds(60000));
 
+/** isLockHeld: whether a live owner holds the lock for `path` (neither takes nor reclaims it). */
+bool is_lock_held(const std::string& path);
+
 /** crypto.randomUUID(): a version 4 UUID. */
 std::string new_random_uuid();
 

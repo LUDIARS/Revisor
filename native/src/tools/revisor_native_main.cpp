@@ -4,9 +4,11 @@
 //   revisor-native eval --list      the function names eval knows
 //   revisor-native store            drives the state stores line by line (store-parity.mjs)
 //   revisor-native serve-bridge     the HTTP server with services answered by http-parity.mjs
+//   revisor-native services         calls the store-backed server services (services-parity.mjs)
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
+#include "tools/services_runner.hpp"
 #include "tools/store_runner.hpp"
 #endif
 
@@ -28,7 +30,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | serve-bridge\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve-bridge\n";
     return 2;
 }
 
@@ -74,6 +76,7 @@ int main(int argc, char** argv) {
     if (command == "serve-bridge") return revisor::tools::run_serve_bridge();
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
+    if (command == "services") return revisor::tools::run_services_protocol();
 #endif
     return usage();
 }
