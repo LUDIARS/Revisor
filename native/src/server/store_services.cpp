@@ -213,6 +213,8 @@ StoreServices::~StoreServices() {
 }
 
 bool StoreServices::has(std::string_view name) {
+    for (const std::string& member : options_.extra_members)
+        if (member == name) return true;
     // createRequestHandler's optional members, as `startRevisor` passes them.
     return name == "localPrService.store" || name == "localPrService.store.listRepositories"
         || name == "localPrService.getRepository" || name == "localPrService.readReviewReports"

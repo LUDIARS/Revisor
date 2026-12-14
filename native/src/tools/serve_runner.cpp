@@ -9,6 +9,8 @@
 #include "server/request_handler.hpp"
 #include "server/store_services.hpp"
 #include "server/ui_pages.hpp"
+#include "quiz/quiz_service.hpp"
+#include "quiz/quiz_store.hpp"
 #include "service/review_context.hpp"
 #include "store/job_store.hpp"
 #include "store/retention.hpp"
@@ -24,6 +26,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <functional>
@@ -200,11 +203,42 @@ int run_serve(const std::vector<std::string>& args) {
             std::cerr << "Revisor could not start a review worker: " << error.what() << "\n" << std::flush;
         };
         service::ReviewContext context(std::move(context_options));
-        server::StoreServicesOptions services_options{env, {}, {}, {}};
-        services_options.write_calls = [&context](std::string_view name, const Json& args) {
+        // Quizzes live in their own DB; generation runs on the auxiliary model inside this process.
+        server::StoreServices* services_ref = nullptr;
+        quiz::QuizStore quiz_store(quiz::QuizStoreOptions{quiz::resolve_quiz_db_path(env), {}, {}});
+        quiz::QuizServiceOptions quiz_options;
+        quiz_options.store = &quiz_store;
+        quiz_options.list_repositories = [&services_ref] {
+            return services_ref->call("localPrService.store.listRepositories", Json::array());
+        };
+        quiz_options.get_repository = [&services_ref](const std::string& repository) {
+            Json args = Json::array();
+            args.push_back(repository);
+            return services_ref->call("localPrService.getRepository", args);
+        };
+        quiz_options.list_pull_requests = [&services_ref] {
+            return services_ref->call("localPrService.store.listPullRequests", Json::array());
+        };
+        quiz_options.log = [](const std::string& event, const Json& fields) {
+            std::cerr << "Revisor quiz " << event << ": " << lapilli::json::stringify(fields) << '\n' << std::flush;
+        };
+        auto quiz_service = std::make_unique<quiz::QuizService>(std::move(quiz_options));
+        server::StoreServicesOptions services_options{env, {}, {}, {}, {"quizService"}};
+        services_options.write_calls = [&context, &quiz_service](std::string_view name,
+                                                                 const Json& args) -> std::optional<Json> {
+            if (name.rfind("quizService.", 0) == 0) {
+                try {
+                    return quiz_service->call(name, args);
+                } catch (const quiz::QuizRequestError& error) {
+                    server::ServiceError failure("QuizRequestError", error.what());
+                    failure.status = error.status();
+                    throw failure;
+                }
+            }
             return context.call(name, args);
         };
         server::StoreServices services(state, jobs, std::move(services_options));
+        services_ref = &services;
 
         server::RequestHandlerOptions options;
         options.env = env;
@@ -260,6 +294,15 @@ int run_serve(const std::vector<std::string>& args) {
         events.attach(nullptr);
         http.stop();
         http.wait();
+        // A generation still running ends with the process, as Node's does; its quiz is settled as
+        // interrupted by the next start's recovery. Its thread still uses the stores, so the process
+        // leaves without unwinding them (SQLite's journal keeps every committed write).
+        if (quiz_service->running()) {
+            std::cout << std::flush;
+            std::cerr << std::flush;
+            std::_Exit(0);
+        }
+        quiz_service.reset();
         jobs.close();
         state.close();
         return 0;

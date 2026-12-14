@@ -28,6 +28,7 @@
 #include "tools/serve_runner.hpp"
 #include "tools/services_runner.hpp"
 #include "tools/store_runner.hpp"
+#include "tools/quiz_runner.hpp"
 #include "tools/shadow_command.hpp"
 #include "tools/worker_command.hpp"
 #endif
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
     if (command == "local-pr") return revisor::tools::run_local_pr_protocol();
     if (command == "state-retention") return revisor::tools::run_retention_tool(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "serve") return revisor::tools::run_serve(std::vector<std::string>(argv + 2, argv + argc));
+    if (command == "quiz") return revisor::tools::run_quiz_protocol();
     if (command == "shadow") return revisor::tools::run_shadow_command(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "run-worker") return revisor::tools::run_worker_command(std::vector<std::string>(argv + 2, argv + argc));
 #endif

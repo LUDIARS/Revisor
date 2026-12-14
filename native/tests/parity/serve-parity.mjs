@@ -232,6 +232,17 @@ const steps = [
   ["release initialize unknown", "POST", "/api/releases/Example%2FNone/initialize", { session: true, body: { confirmed: true, version: "0.1.0" } }],
   ["release publish", "POST", "/api/releases/Example%2FTool/publish", { session: true, body: { confirm: true, kind: "major", expectedVersion: "0.1.0", title: "t", notes: "n", githubRelease: false } }],
   ["release publish unknown", "POST", "/api/releases/Example%2FNone/publish", { session: true, body: { confirm: true, kind: "major", expectedVersion: "0.1.0", title: "t", notes: "n" } }],
+  // Stage 6: the quiz routes. None of these starts a generation (that would run the auxiliary model).
+  ["quiz list", "GET", "/api/quizzes", { session: true }],
+  ["quiz list v1", "GET", "/v1/quizzes?kind=daily&limit=5"],
+  ["quiz list bad kind", "GET", "/v1/quizzes?kind=weekly"],
+  ["quiz list bad limit", "GET", "/v1/quizzes?limit=-1"],
+  ["quiz missing", "GET", "/api/quizzes/daily-2026-12-10", { session: true }],
+  ["quiz daily bad date", "POST", "/v1/quizzes/daily", { body: { date: "2026-02-30" } }],
+  ["quiz daily unregistered", "POST", "/v1/quizzes/daily", { body: { date: "2026-12-10", repository: "Example/None" } }],
+  ["quiz sweep", "POST", "/v1/quizzes/sweep", { body: {} }],
+  ["quiz retry missing", "POST", "/v1/quizzes/daily-2026-12-10/retry", { body: {} }],
+  ["quiz attempt missing", "POST", "/api/quizzes/daily-2026-12-10/attempts", { session: true, body: { respondent: "dev", answers: [] } }],
 ];
 
 let failures = 0;

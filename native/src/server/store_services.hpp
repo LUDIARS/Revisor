@@ -5,7 +5,7 @@
 //
 // The write calls (register, submit, retry, promote, close, merge, sweep) go to the review context
 // through StoreServicesOptions::write_calls (stage 5e). Releases, diffs, changes, service versions,
-// publish-pending and quizzes come later; until then those calls fail with "<name> is not
+// publish-pending and quizzes come through write_calls too; until then those calls fail with "<name> is not
 // available in the native server yet."
 #pragma once
 
@@ -21,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace revisor::server {
 
@@ -49,6 +50,8 @@ struct StoreServicesOptions {
      * hold up the board's reads; the review context serializes its own calls.
      */
     std::function<std::optional<Json>(std::string_view name, const Json& args)> write_calls;
+    /** Further members `has` reports, served by write_calls (the quiz service: "quizService"). */
+    std::vector<std::string> extra_members;
 };
 
 class StoreServices final : public Services {

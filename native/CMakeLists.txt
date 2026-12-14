@@ -175,6 +175,10 @@ if(REVISOR_NATIVE_SQLITE)
   add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp)
   target_link_libraries(revisor_native_service PUBLIC revisor_native_merge revisor_native_worker_store revisor_native_store)
   revisor_configure_target(revisor_native_service)
+  # The service quiz (stage 6): its own SQLite file beside the state anchor.
+  add_library(revisor_native_quiz STATIC src/quiz/quiz.cpp src/quiz/quiz_store.cpp src/quiz/quiz_service.cpp)
+  target_link_libraries(revisor_native_quiz PUBLIC revisor_native_merge revisor_native_store)
+  revisor_configure_target(revisor_native_quiz)
 endif()
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp src/tools/merge_runner.cpp
@@ -187,8 +191,8 @@ target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
     src/tools/worker_command.cpp
-    src/tools/shadow_command.cpp)
-  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service)
+    src/tools/shadow_command.cpp src/tools/quiz_runner.cpp)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service revisor_native_quiz)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"

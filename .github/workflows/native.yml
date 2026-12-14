@@ -100,3 +100,5 @@ jobs:
         run: node native/tests/parity/notice-parity.mjs --bin native/build/revisor-native
       - name: Stage 5f shadow-run tool (prepare and compare on a copy of a seeded state DB)
         run: node native/tests/shadow/shadow-tool.mjs --bin native/build/revisor-native
+      - name: Stage 6 service quiz parity with src/quiz-*.mjs (pure functions, git material, store and service)
+        run: node native/tests/parity/quiz-parity.mjs --bin native/build/revisor-native
