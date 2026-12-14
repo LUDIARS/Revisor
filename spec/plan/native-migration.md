@@ -95,7 +95,14 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    - ローカル PR サービス (落ちた審査の再開・自動マージ) と通知の口は 5e まで空にしておく。
    - KVS は移さないので、 取り出しは 250 ms ごとにキューを見直す。
    - 起動の合図はパイプでなく、 `REVISOR_WORKER_READY_FILE` のファイルを書く。
-   残り (5d の後半の後半): serve からのワーカーの起こし方、 キューへの預けと起こし、 登録 checkout の確認。
+   済 (5d の後半の後半): `native/src/worker/worker_spawn` (`worker-spawn.mjs` の ensureReviewWorker、
+   `db-access-boundary.mjs` の workerSpawnEnvironment、 `persistent-queue.mjs` の預けと起こし、
+   `repository-access.mjs` の登録 checkout の確認)。 `revisor-native serve` は起動時にワーカーを起こし、
+   読めない登録 checkout を 1 件 1 行で出す。 ワーカーは自分のセッション (Windows では切り離した
+   プロセスグループ) で動き、 出力は `<jobs>.worker.log` (所有者だけが読める、 14 日か 8 MiB で切り直す)
+   へ行く。 単体テスト `worker_spawn_test` が本物の `run-worker` の起動まで確かめる (Linux・macOS)。
+   預け口 (PersistentReviewQueue) はできたが、 それを呼ぶ PR の受付・再審査・昇格は 5e の
+   ローカル PR サービスと一緒に serve へつなぐ。
 5. **5e マージ・公開・リリース**: ローカルのマージと自動マージの実行、 準備済みマージ、 main への公開
    (git / GitHub ワークフロー / 保留中の公開)、 base の追随と載せ直し、 リリース、 GitHub App、
    Discord / Slack の通知。
@@ -183,7 +190,8 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | 2 MiB を超える要求本文を、 C++ は受け口で 413 にして接続を閉じる。 Node は読みながら 64 KiB を超えた所で「Request body is too large.」の 400 にする | 64 KiB から 2 MiB までは両方とも同じ 400。 大きな本文を受けるルートはなく、 メモリを守る側に倒した |
 | C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS は後回し (「移さないもの」)。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
 | クイズのサービスを C++ のサーバは持たないので、 クイズの経路は 503 (サービスなし) を返す | クイズは段 6 で決める |
-| `revisor-native serve` は起動時に審査ワーカーを起こさず、 登録 checkout が読めるかも確かめない。 KVS からの PR の変化の中継と二重書きの毎晩の比較も持たない | ワーカーの起こし方と checkout の確認は段 5d で移す。 KVS の中継は後回し、 二重書きの比較は移さない。 本番を替えるまでは Node の `revisor serve` が持つ |
+| `revisor-native serve` は KVS からの PR の変化の中継と二重書きの毎晩の比較を持たない | KVS の中継は後回し、 二重書きの比較は移さない。 本番を替えるまでは Node の `revisor serve` が持つ |
+| ワーカーが起きたことを、 Node は IPC の ready、 C++ は環境変数 `REVISOR_WORKER_READY_FILE` が指すファイルで知らせる | Lapilli に IPC が無い。 待つ時間 (15 秒) と、 間に合わないとき・先に終わったときの文言は同じ |
 | 段の作業は、 C++ では作業ごとに新しい子プロセスを起こす。 Node は枠ごとに fork した子を使い回す | Lapilli に走っている子と話す管が無い。 作業は数分かかるので起動の費用は小さく、 1 つの段が落ちてもその作業だけが落ちるのは同じ |
 | 段の作業の進み具合は、 C++ では子が書くファイルを親が 100 ms ごとに読むので、 届くのが最大 100 ms 遅れる | 同上。 届く順は同じ |
 | `revisor-native state-retention --now` は ISO の日付だけ (UTC) か、 Z または ±HH:MM の付いた日時だけを受ける。 Node の `Date.parse` が受ける地方時の日時やほかの書き方は「--now must be an ISO time.」で拒む | 地方時の解釈を道具に持ち込まないため。 運用の手順は Z 付きの時刻で書く |

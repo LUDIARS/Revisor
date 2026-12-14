@@ -13,6 +13,8 @@
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
+#include "worker/workspace.hpp"
+#include "worker/worker_spawn.hpp"
 
 #include "lapilli/crypto.hpp"
 #include "lapilli/json.hpp"
@@ -212,6 +214,31 @@ int run_serve(const std::vector<std::string>& args) {
         std::signal(SIGINT, on_stop_signal);
         std::signal(SIGTERM, on_stop_signal);
         std::cout << "Revisor: http://127.0.0.1:" << bound << "/\n" << std::flush;
+        // Picking up interrupted reviews and merge-ready Test OK PRs happens when the worker
+        // starts and ends; the server only wakes it when work may be left over.
+        try {
+            worker::EnsureWorkerOptions wake;
+            wake.jobs_path = jobs.path();
+            wake.cwd = cwd;
+            wake.env = env.list();
+            const worker::EnsureWorkerResult woke = worker::ensure_review_worker(wake);
+            if (!woke.started && !woke.reason.empty())
+                std::cout << "Revisor did not start a review worker: " << woke.reason << '\n' << std::flush;
+        } catch (const std::exception& error) {
+            std::cout << "Revisor did not start a review worker: " << error.what() << '\n' << std::flush;
+        }
+        // An unreadable registered checkout used to surface only when a merge of that repository was
+        // tried. Name every one at start; a failure of the check itself never stops the server.
+        try {
+            const Json access = worker::inspect_registered_repositories(
+                state.list_repositories(),
+                [](const std::string& root, const std::vector<std::string>& git_args) { return worker::git(root, git_args); });
+            for (const Json& failure : worker::unreachable_repositories(access))
+                std::cerr << "Revisor cannot read a registered checkout: "
+                          << worker::format_repository_access_failure(failure) << '\n';
+        } catch (const std::exception& error) {
+            std::cerr << "Revisor could not check registered checkouts: " << error.what() << '\n';
+        }
         while (!g_stop_requested.load()) std::this_thread::sleep_for(200ms);
 
         retention.stop();

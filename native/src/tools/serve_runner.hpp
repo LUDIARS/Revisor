@@ -3,7 +3,7 @@
 // the UI pages and /v1/pr-events on 127.0.0.1, fans the store's PR events out to the WebSockets,
 // and runs the retention schedule (src/retention/retention-schedule.mjs). Calls that need git,
 // a review run, releases or quizzes answer "not available in the native server yet" until
-// stage 5, and it starts no review worker.
+// stage 5. At start it wakes the review worker and names unreadable registered checkouts (stage 5d).
 #pragma once
 
 #include <string>

@@ -144,6 +144,11 @@ if(REVISOR_NATIVE_SQLITE)
   add_library(revisor_native_server_store STATIC src/server/store_services.cpp)
   target_link_libraries(revisor_native_server_store PUBLIC revisor_native_server revisor_native_store)
   revisor_configure_target(revisor_native_server_store)
+
+  # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
+  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp)
+  target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
+  revisor_configure_target(revisor_native_worker_store)
 endif()
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp
@@ -155,7 +160,7 @@ target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp
     src/tools/worker_command.cpp)
-  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"
@@ -182,6 +187,10 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(review_scheduler revisor_native_worker)
   set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   add_test(NAME revisor.native.version COMMAND revisor-native version)
+  if(REVISOR_NATIVE_SQLITE)
+    revisor_add_test(worker_spawn revisor_native_worker_store)
+    set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
+  endif()
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.")
   elseif(REVISOR_NATIVE_SQLITE)
