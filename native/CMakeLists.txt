@@ -102,7 +102,10 @@ add_library(revisor_native_worker STATIC
   src/worker/review_tools.cpp
   src/worker/review_flow.cpp
   src/worker/review_runner.cpp
-  src/worker/local_reporter.cpp)
+  src/worker/local_reporter.cpp
+  src/worker/review_scheduler.cpp
+  src/worker/stage_child.cpp
+  src/worker/review_worker.cpp)
 target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_worker)
 
@@ -150,7 +153,8 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/reporter_calls.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
-  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp)
+  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp
+    src/tools/worker_command.cpp)
   target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
@@ -175,6 +179,8 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(confidential_terms)
   revisor_add_test(decision)
   revisor_add_test(ui_pages revisor_native_server)
+  revisor_add_test(review_scheduler revisor_native_worker)
+  set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.")

@@ -16,6 +16,9 @@ void with_file_lock(const std::string& path, const std::function<void()>& run, c
 /** isLockHeld: whether a live owner holds the lock for `path` (neither takes nor reclaims it). */
 bool is_lock_held(const std::string& path);
 
+/** tryAcquireLock: the release function, or an empty function when another live owner holds it. */
+std::function<void()> try_acquire_lock(const std::string& path, const std::string& label = "revisor");
+
 /** crypto.randomUUID(): a version 4 UUID. */
 std::string new_random_uuid();
 

@@ -100,6 +100,8 @@ bool reviewer_capacity_unavailable(const Json& result);
 std::optional<std::string> forced_reviewer_for(const Json* model);
 /** configuredForcedReviewModel(env): the stored forcedReviewModel normalized, "" when unreadable. */
 std::string configured_forced_review_model(const EnvList& env);
+/** configuredForcedReviewEffort(env): "low" / "medium" / "high", "" when unset or unreadable. */
+std::string configured_forced_review_effort(const EnvList& env);
 
 /** claudeSessionLogPath({ cwd, sessionId, home }). */
 std::string claude_session_log_path(const std::string& cwd, const std::string& session_id, const std::string& home);

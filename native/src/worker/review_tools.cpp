@@ -1054,6 +1054,17 @@ std::string configured_forced_review_model(const EnvList& env) {
     }
 }
 
+std::string configured_forced_review_effort(const EnvList& env) {
+    try {
+        const Json settings = cli::config::read_settings(cli::Env(env));
+        const Json* value = member(&settings, "forcedReviewEffort");
+        return cli::config::is_forced_review_effort(value) ? value->get<std::string>() : std::string();
+    } catch (...) {
+        // A review worker must remain usable when optional settings are unreadable.
+        return "";
+    }
+}
+
 std::string home_directory() {
     const EnvList env = process_env();
 #ifdef _WIN32

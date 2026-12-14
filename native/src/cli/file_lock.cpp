@@ -9,6 +9,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <thread>
 
@@ -170,6 +171,25 @@ std::optional<std::string> acquire_once(const std::string& directory, const std:
 } // namespace
 
 std::string new_random_uuid() { return random_uuid(); }
+
+std::function<void()> try_acquire_lock(const std::string& path, const std::string& label) {
+    const std::string directory = path + ".lock";
+    {
+        std::error_code code;
+        std::filesystem::create_directories(lapilli::fs::from_utf8(node_path::dirname(directory)), code);
+    }
+    // The first attempt can end in clearing a dead holder; one retry takes the lock after that.
+    std::optional<std::string> token = acquire_once(directory, label, now_millis());
+    if (!token) token = acquire_once(directory, label, now_millis());
+    if (!token) return {};
+    auto released = std::make_shared<bool>(false);
+    return [directory, token = *token, released] {
+        if (*released) return;
+        *released = true;
+        const auto owner = read_owner(directory);
+        if (owner && owner->is_object() && owner->contains("token") && owner->at("token") == token) remove_directory(directory);
+    };
+}
 
 bool is_lock_held(const std::string& path) {
     const std::string directory = path + ".lock";

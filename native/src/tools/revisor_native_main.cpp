@@ -10,16 +10,20 @@
 //   revisor-native workspace        calls the worker's process / Git workspace layer (workspace-parity.mjs)
 //   revisor-native checks           calls the registered-check launchers (checks-parity.mjs)
 //   revisor-native review-tools     calls the Anatomia / codex-security / reviewer helpers (review-tools-parity.mjs)
+//   revisor-native run-worker       the review worker that drains the queue (started by the server)
+//   revisor-native review-stage     one review stage, run by the worker's stage pools
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
 #include "tools/checks_runner.hpp"
 #include "tools/review_tools_runner.hpp"
 #include "tools/workspace_runner.hpp"
+#include "worker/stage_child.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
 #include "tools/retention_tool.hpp"
 #include "tools/serve_runner.hpp"
 #include "tools/services_runner.hpp"
 #include "tools/store_runner.hpp"
+#include "tools/worker_command.hpp"
 #endif
 
 #include "lapilli/json.hpp"
@@ -41,7 +45,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | checks | review-tools\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | checks | review-tools | run-worker | review-stage\n";
     return 2;
 }
 
@@ -88,11 +92,13 @@ int main(int argc, char** argv) {
     if (command == "workspace") return revisor::tools::run_workspace_protocol();
     if (command == "checks") return revisor::tools::run_checks_protocol();
     if (command == "review-tools") return revisor::tools::run_review_tools_protocol();
+    if (command == "review-stage" && argc == 2) return revisor::worker::run_review_stage_entry(std::cin, std::cout);
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
     if (command == "services") return revisor::tools::run_services_protocol();
     if (command == "state-retention") return revisor::tools::run_retention_tool(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "serve") return revisor::tools::run_serve(std::vector<std::string>(argv + 2, argv + argc));
+    if (command == "run-worker") return revisor::tools::run_worker_command(std::vector<std::string>(argv + 2, argv + argc));
 #endif
     return usage();
 }

@@ -83,6 +83,19 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    記録を取る偽のストアの上で動かし、 `local-reporter-parity.mjs` の 85 手順が一致。 絶対パスを隠す
    正規表現は Node では長さの違う後読み (`(?<=^|[\s"'(=])`) で、 Boost が受け付けないので、 同じ意味の
    長さ 1 の否定後読みに書き換えた。
+   済 (5d の後半の前半): `native/src/worker/review_scheduler` (`queue-read-backoff.mjs` の待ち直し、
+   `review-job-scheduler.mjs` の取り出しと並列実行・速いレーンの予約、 `worker-pool.mjs` の段ごとの
+   ワーカー枠と優先度の挿入・補助レビュアーの選び方、 `review-stage-workers.mjs` の 4 つの枠)、
+   `stage_child` (`worker-entry.mjs`: 段の作業を `revisor-native review-stage` の子プロセスで走らせる)、
+   `review_worker` (`worker-command.mjs` の runReviewWorker・runOne、 `worker-state.mjs`) と
+   `revisor-native run-worker`。 Node と同じく `REVISOR_DB_ROLE=worker` が無ければ動かない。
+   単体テスト `review_scheduler_test` が Node の同名テストの場合を写す。 推奨で置いた判断:
+   - 審査の job ごとに 1 本のスレッド、 段の作業ごとに 1 つの子プロセス。 Lapilli のプロセス起動は
+     走っている子と話す管を持たないので、 進み具合は子が書く一時ファイルを親が 100 ms ごとに読む。
+   - ローカル PR サービス (落ちた審査の再開・自動マージ) と通知の口は 5e まで空にしておく。
+   - KVS は移さないので、 取り出しは 250 ms ごとにキューを見直す。
+   - 起動の合図はパイプでなく、 `REVISOR_WORKER_READY_FILE` のファイルを書く。
+   残り (5d の後半の後半): serve からのワーカーの起こし方、 キューへの預けと起こし、 登録 checkout の確認。
 5. **5e マージ・公開・リリース**: ローカルのマージと自動マージの実行、 準備済みマージ、 main への公開
    (git / GitHub ワークフロー / 保留中の公開)、 base の追随と載せ直し、 リリース、 GitHub App、
    Discord / Slack の通知。
@@ -171,6 +184,8 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS は後回し (「移さないもの」)。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
 | クイズのサービスを C++ のサーバは持たないので、 クイズの経路は 503 (サービスなし) を返す | クイズは段 6 で決める |
 | `revisor-native serve` は起動時に審査ワーカーを起こさず、 登録 checkout が読めるかも確かめない。 KVS からの PR の変化の中継と二重書きの毎晩の比較も持たない | ワーカーの起こし方と checkout の確認は段 5d で移す。 KVS の中継は後回し、 二重書きの比較は移さない。 本番を替えるまでは Node の `revisor serve` が持つ |
+| 段の作業は、 C++ では作業ごとに新しい子プロセスを起こす。 Node は枠ごとに fork した子を使い回す | Lapilli に走っている子と話す管が無い。 作業は数分かかるので起動の費用は小さく、 1 つの段が落ちてもその作業だけが落ちるのは同じ |
+| 段の作業の進み具合は、 C++ では子が書くファイルを親が 100 ms ごとに読むので、 届くのが最大 100 ms 遅れる | 同上。 届く順は同じ |
 | `revisor-native state-retention --now` は ISO の日付だけ (UTC) か、 Z または ±HH:MM の付いた日時だけを受ける。 Node の `Date.parse` が受ける地方時の日時やほかの書き方は「--now must be an ISO time.」で拒む | 地方時の解釈を道具に持ち込まないため。 運用の手順は Z 付きの時刻で書く |
 | 審査ワーカーが起こす子プロセスの出力は、 C++ では標準出力・標準エラーそれぞれ 512 MiB で打ち切り、 超えたら失敗にする。 Node は上限なしで溜める。 子が入力を読まずに閉じたときの書き込み失敗も、 C++ は失敗に数えない (Node は `stdin write failed` を足して失敗にする) | 審査で読む出力はどれも数 MiB に収まる。 入力を読まずに閉じる子は終了コードで失敗が分かる |
 
