@@ -1,6 +1,8 @@
 #include "common/js_ops.hpp"
+#include "common/js_value.hpp"
 #include "logic/complexity_comparison.hpp"
 #include "logic/human_decision.hpp"
+#include "logic/local_contracts.hpp"
 #include "logic/merge_risk.hpp"
 #include "logic/pr_disposition.hpp"
 #include "logic/review_gate.hpp"
@@ -147,4 +149,35 @@ LAPILLI_TEST("a high-risk PR is reviewed once more, then held") {
     pr["riskReassessment"] = done["riskReassessment"];
     pr["mergeRisk"]["score"] = 60;
     LAPILLI_CHECK_EQ(logic::risk_reassessment_action(&pr, &on), std::string("clear"));
+}
+
+LAPILLI_TEST("Date.parse accepts the ISO forms V8 accepts") {
+    LAPILLI_CHECK(logic::iso_timestamp_parses("2026-12-14T10:00:00Z"));
+    LAPILLI_CHECK(logic::iso_timestamp_parses("2026-12-14T10:00+0900"));
+    LAPILLI_CHECK(logic::iso_timestamp_parses("2026-02-30T00:00Z"));
+    LAPILLI_CHECK(logic::iso_timestamp_parses("2026-12-14T24:00:00.000"));
+    LAPILLI_CHECK(!logic::iso_timestamp_parses("2026-12-14T24:00:00.001"));
+    LAPILLI_CHECK(!logic::iso_timestamp_parses("2026-12-14T10:00:00 GMT"));
+    LAPILLI_CHECK(!logic::iso_timestamp_parses("2026-13-01T00:00Z"));
+    LAPILLI_CHECK(!logic::iso_timestamp_parses("2026-12-14T10:00+24:00"));
+}
+
+LAPILLI_TEST("a registered test must run inside the repository") {
+    const auto registration = [](const char* cwd) {
+        const Json body = Json{{"repository", "LUDIARS/Sample"},
+                               {"root_path", "/srv/repos/sample"},
+                               {"test_cases", Json::array({Json{{"name", "a"}, {"command", "node"}, {"cwd", cwd}}})}};
+        return logic::validate_repository_registration(&body);
+    };
+    LAPILLI_CHECK_EQ(registration("./a/../b")["testCases"][0]["cwd"].get<std::string>(), std::string("./a/../b"));
+    LAPILLI_CHECK_EQ(registration("x")["augurBlockTimeoutMs"].get<int>(), 1'800'000);
+    for (const char* escaping : {"..", "a/../..", "..foo", "/abs"}) {
+        bool thrown = false;
+        try {
+            registration(escaping);
+        } catch (const js::ThrownError& error) {
+            thrown = std::string(error.what()) == "test_cases[0].cwd must stay inside the repository.";
+        }
+        LAPILLI_CHECK(thrown);
+    }
 }

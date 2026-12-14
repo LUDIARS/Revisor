@@ -16,6 +16,7 @@
 #include "logic/host_policy.hpp"
 #include "logic/leak_exclusions.hpp"
 #include "logic/leakage.hpp"
+#include "logic/local_contracts.hpp"
 #include "logic/native_languages.hpp"
 
 #include <functional>
@@ -385,6 +386,32 @@ const std::map<std::string, Handler>& handlers() {
         {"risk-reassessment.resetRiskCycleProjection", [](const Json&) -> Json { return logic::reset_risk_cycle_projection(); }},
         {"risk-reassessment.completedRiskCycle",
          [](const Json& a) -> Json { return logic::completed_risk_cycle(value_arg(a, 0), value_arg(a, 1), value_arg(a, 2)); }},
+        // ---- local-contracts.mjs and the small modules it uses
+        {"augur-block-timeout.validateAugurBlockTimeout",
+         [](const Json& a) -> Json { return logic::validate_augur_block_timeout(value_arg(a, 0)); }},
+        {"review-lane.reviewLaneFromOptIn",
+         [](const Json& a) -> Json {
+             const Json* field = value_arg(a, 1);
+             return field ? logic::review_lane_from_opt_in(value_arg(a, 0), js::to_string(field))
+                          : logic::review_lane_from_opt_in(value_arg(a, 0));
+         }},
+        {"repository-workflow.assertRepositoryWorkflow",
+         [](const Json& a) -> Json {
+             const Json* label = value_arg(a, 1);
+             return label ? logic::assert_repository_workflow(value_arg(a, 0), js::to_string(label))
+                          : logic::assert_repository_workflow(value_arg(a, 0));
+         }},
+        {"local-contracts.validateRepositoryRegistration",
+         [](const Json& a) -> Json { return logic::validate_repository_registration(value_arg(a, 0)); }},
+        {"local-contracts.repositoryNotify", [](const Json& a) -> Json { return logic::repository_notify(value_arg(a, 0)); }},
+        {"local-contracts.validatePullRequestSubmission",
+         [](const Json& a) -> Json { return logic::validate_pull_request_submission(value_arg(a, 0)); }},
+        {"local-contracts.validateFastLanePromotion",
+         [](const Json& a) -> Json { return logic::validate_fast_lane_promotion(value_arg(a, 0)); }},
+        {"local-contracts.validateReviewRetry",
+         [](const Json& a) -> Json { return logic::validate_review_retry(value_arg(a, 0)); }},
+        {"local-contracts.validateExternalVerification",
+         [](const Json& a) -> Json { return logic::validate_external_verification(value_arg(a, 0)); }},
     };
     return table;
 }

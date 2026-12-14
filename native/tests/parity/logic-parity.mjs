@@ -29,9 +29,14 @@ import * as prDisposition from "../../../src/pr-disposition.mjs";
 import * as autoMerge from "../../../src/auto-merge.mjs";
 import * as complexityComparison from "../../../src/complexity-comparison.mjs";
 import * as riskReassessment from "../../../src/risk-reassessment.mjs";
+import * as localContracts from "../../../src/local-contracts.mjs";
+import * as augurBlockTimeout from "../../../src/augur-block-timeout.mjs";
+import * as reviewLane from "../../../src/review-lane.mjs";
+import * as repositoryWorkflow from "../../../src/repository-workflow.mjs";
 
 import { decisionCalls } from "./decision-vectors.mjs";
 import { reviewCycleCalls } from "./review-cycle-vectors.mjs";
+import { contractCalls } from "./contract-vectors.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -70,6 +75,10 @@ const MODULES = {
   "auto-merge": autoMerge,
   "complexity-comparison": complexityComparison,
   "risk-reassessment": riskReassessment,
+  "local-contracts": localContracts,
+  "augur-block-timeout": augurBlockTimeout,
+  "review-lane": reviewLane,
+  "repository-workflow": repositoryWorkflow,
 };
 
 function runNode(fn, args) {
@@ -409,6 +418,7 @@ function buildCalls(options) {
   calls.push(...confidentialCalls(options.termsDir, patches));
   calls.push(...decisionCalls(MODULES, classifications));
   calls.push(...reviewCycleCalls());
+  calls.push(...contractCalls());
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: [Array.from({ length: 65 }, (_, i) => `h${i}`)] });
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: ["x"] });
   return calls;
