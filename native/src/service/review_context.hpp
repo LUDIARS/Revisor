@@ -51,6 +51,12 @@ struct ReviewContextOptions {
     std::function<void(const std::exception&)> on_worker_error;
     /** The state store's onEvent (the server's UI event stream). */
     store::EventFn on_event;
+    /**
+     * The shadow run (stage 5f): no notice leaves (lifecycle, completion, review restart, risk), the
+     * review base is not refreshed from the hosting service and a passed review does not go on to the
+     * auto-merge.
+     */
+    bool quiet = false;
 };
 
 class ReviewContext {

@@ -240,4 +240,6 @@ bool apply_session_hook_injection_strip() {
     return true;
 }
 
+void set_process_env(const std::string& name, const std::optional<std::string>& value) { set_variable(name, value); }
+
 } // namespace revisor::cli

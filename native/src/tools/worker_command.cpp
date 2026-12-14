@@ -60,6 +60,15 @@ int run_worker_command(const std::vector<std::string>& args) {
                          "審査を進めるには、サーバが動いている状態で revisor pr submit / revisor pr retry を使います。\n";
             return 1;
         }
+        return drain_review_queue(env, false);
+    } catch (const std::exception& error) {
+        std::cerr << "Error: " << error.what() << '\n';
+        return 1;
+    }
+}
+
+int drain_review_queue(const cli::Env& env, bool quiet) {
+    try {
         store::declare_process_db_role(store::DbRole::worker);
         const std::string cwd = std::filesystem::current_path().string();
         const Json settings = cli::config::read_settings(env);
@@ -68,6 +77,7 @@ int run_worker_command(const std::vector<std::string>& args) {
         service::ReviewContextOptions context_options;
         context_options.env = env;
         context_options.cwd = cwd;
+        context_options.quiet = quiet;
         service::ReviewContext context(std::move(context_options));
         store::LocalPrStore& state = context.store();
         store::JobStore& jobs = context.jobs();
@@ -120,7 +130,10 @@ int run_worker_command(const std::vector<std::string>& args) {
         };
         deps.describe_error = describe_store_error;
         deps.recover_interrupted_reviews = [&context] { return context.service().recover_interrupted_reviews(); };
-        deps.sweep_auto_merge = [&context] { return context.service().sweep_auto_merge(); };
+        deps.sweep_auto_merge = [&context, quiet] {
+            // The shadow run merges nothing.
+            return quiet ? Json::object() : context.service().sweep_auto_merge();
+        };
         const worker::ReviewWorkerOutcome outcome = worker::run_review_worker(std::move(deps));
         context.close();
         std::cout << (outcome.skipped ? std::string("Revisor worker: another worker is already draining the queue.\n")

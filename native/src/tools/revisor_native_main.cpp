@@ -13,6 +13,7 @@
 //   revisor-native checks           calls the registered-check launchers (checks-parity.mjs)
 //   revisor-native review-tools     calls the Anatomia / codex-security / reviewer helpers (review-tools-parity.mjs)
 //   revisor-native run-worker       the review worker that drains the queue (started by the server)
+//   revisor-native shadow ...       the shadow run of stage 5f (prepare | run | compare)
 //   revisor-native review-stage     one review stage, run by the worker's stage pools
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
@@ -27,6 +28,7 @@
 #include "tools/serve_runner.hpp"
 #include "tools/services_runner.hpp"
 #include "tools/store_runner.hpp"
+#include "tools/shadow_command.hpp"
 #include "tools/worker_command.hpp"
 #endif
 
@@ -49,7 +51,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | review-stage\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | shadow | review-stage\n";
     return 2;
 }
 
@@ -104,6 +106,7 @@ int main(int argc, char** argv) {
     if (command == "local-pr") return revisor::tools::run_local_pr_protocol();
     if (command == "state-retention") return revisor::tools::run_retention_tool(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "serve") return revisor::tools::run_serve(std::vector<std::string>(argv + 2, argv + argc));
+    if (command == "shadow") return revisor::tools::run_shadow_command(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "run-worker") return revisor::tools::run_worker_command(std::vector<std::string>(argv + 2, argv + argc));
 #endif
     return usage();

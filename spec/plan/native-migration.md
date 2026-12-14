@@ -133,6 +133,35 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 6. **5f 影運転**: 本番の状態 DB の写しと同じ PR を C++ のワーカーに審査させ、 判定を Node の判定と比べる
    道具と手順。 本番の横で走らせるのは持ち主の PC で、 本番の状態・枝には書かない。 走らせる日は
    持ち主が決める。
+   - 済み (道具): `revisor-native shadow prepare | run | compare` (tools/shadow_command)。
+     - `prepare --work DIR --pr ID... [--source-db PATH]`: 状態 DB (既定は REVISOR_DB_PATH か設定の横の
+       revisor.db) を読み取り専用で開き、 SQLite の online backup で `DIR/revisor.db` に写す。 選んだ PR の
+       登録 checkout を `DIR/checkouts/` に `git clone --shared` し、 head 枝を記録の headSha に置き、
+       skip-worktree のファイル (.revisor-version) を写して印も付け、 写しの登録をその clone に向ける。
+       マージ済みの PR は base 枝を mergeBaseSha に戻すので、 同じリポジトリから選べるのはその 1 件だけ。
+       Node の記録を `DIR/baseline.json` に残し、 写しの PR から前の審査の結果を消して (再利用させない)
+       強制の再審査を積む。 head の commit が消えた PR は積まずに理由を残す。
+     - `run --work DIR`: 写しの待ち行列を C++ のワーカーで流す。 ReviewContext の quiet で、 通知
+       (lifecycle・完了・再審査・リスク)、 GitHub からの審査 base の取り直し、 自動マージをしない。
+     - `compare --work DIR`: PR ごとに checkStatus・reviewedHeadSha・ci の名前と結論・reasons の数・
+       leakage と security の status を Node と C++ で比べ、 `DIR/report.json` に書く。 判定 (checkStatus)
+       が違う PR があれば終了コード 3、 審査中の PR は pending と数える。
+     - どのサブコマンドも REVISOR_DB_PATH / REVISOR_STATE_PATH を写しに、 REVISOR_LOG_DIR を `DIR/logs` に向け、
+       SQLite だけにして KVS・二重書き・公開の変数を外す (子のステージも同じ環境を継ぐ)。 設定
+       (REVISOR_CONFIG_PATH) は本番のものを読むだけ。
+     - `native/tests/shadow/shadow-tool.mjs` が Node のストアで種をまいた DB と実 Git で、 元の DB と枝が
+       変わらないこと、 clone の向け替え、 baseline と積んだ審査、 compare の数え方、 拒否 (空でない作業
+       ディレクトリ、 不明・閉じた PR、 元の DB がない、 マージ済み PR と同じリポジトリの別の PR) を確かめる。
+   - 手順 (走らせる日は持ち主が決める。 LLM の審査が実際に走るので利用量がかかる):
+     1. 本番の Node 版 Revisor はそのまま動かしておく。 比べたい PR (Node が審査を終えたもの) の id を選ぶ。
+     2. `revisor-native shadow prepare --work <新しいディレクトリ> --pr <id> ...` を本番の設定のある PC で走らせる。
+     3. `revisor-native shadow run --work <同じディレクトリ>` で C++ の審査を流す (終わるまで待つ)。
+     4. `revisor-native shadow compare --work <同じディレクトリ>` で report.json を見る。 違いは PR ごとの
+        differences と、 写しの PR の記録 (reasons・reviewStages) で追う。
+     5. 終わったら作業ディレクトリを消す。 clone は本番の object を共有するので、 本番の checkout で
+        `git gc --prune=now` を走らせる前に消しておく。
+   - 推奨: 段 6 の前に、 持ち主が選んだ 5〜10 件 (通過・差し戻し・漏洩・セキュリティ所見を含む) で
+     1 回走らせ、 checkStatus が全部一致したら段 6 と本番切替の判断材料にする。
 
 ## 移さないもの・形が変わるもの
 

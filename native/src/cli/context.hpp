@@ -74,6 +74,8 @@ std::string executable_directory();
  * renumbering the slots it keeps. Returns nullopt when nothing changes.
  */
 std::optional<lapilli::process::EnvList> strip_session_hook_injection(const lapilli::process::EnvList& env);
+/** Sets (or, for nullopt, removes) one variable of this process's environment; children inherit it. */
+void set_process_env(const std::string& name, const std::optional<std::string>& value);
 /** Applies strip_session_hook_injection to this process's environment (children inherit it). */
 bool apply_session_hook_injection_strip();
 

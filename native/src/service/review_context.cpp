@@ -210,6 +210,11 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     reporter_options.notify_review_status = [this](const std::string& event, const Json& pull_request) {
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
     };
+    if (options_.quiet) {
+        reporter_options.after_completed = [](const Json&) {};
+        reporter_options.notify_completion = [](const Json&) {};
+        reporter_options.notify_review_status = [](const std::string&, const Json&) {};
+    }
     reporter_ = std::make_unique<worker::LocalPrReporter>(reporter_store_, reporter_options);
 
     worker::PersistentQueueOptions queue_options;
@@ -235,6 +240,13 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
                                                  js::get(&message, "text"), post_));
         });
     };
+    if (options_.quiet) {
+        service_options.notify_lifecycle = [](const std::string&, const Json&) {};
+        service_options.notify_review_restart = [](const Json&, const std::string&) {};
+        service_options.notify_risk = [](const std::string&, const Json&) { return std::string("unavailable"); };
+        // The shadow clones are the base: nothing is fetched from the hosting service.
+        service_options.refresh_review_base = [](const Json&, const Json&) {};
+    }
     service_ = std::make_unique<LocalPrService>(std::move(service_options));
 }
 

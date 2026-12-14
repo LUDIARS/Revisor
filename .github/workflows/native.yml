@@ -98,3 +98,5 @@ jobs:
         run: node native/tests/parity/local-pr-parity.mjs --bin native/build/revisor-native
       - name: Stage 5e webhook, Concordia, repository and completion notice parity
         run: node native/tests/parity/notice-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5f shadow-run tool (prepare and compare on a copy of a seeded state DB)
+        run: node native/tests/shadow/shadow-tool.mjs --bin native/build/revisor-native
