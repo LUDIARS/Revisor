@@ -53,6 +53,8 @@ public:
     [[nodiscard]] bool test_units(std::wstring_view units) const;
     /** RegExp#exec from UTF-16 index `from`. */
     [[nodiscard]] std::optional<RegexMatch> exec(std::string_view utf8, std::size_t from = 0) const;
+    /** String#matchAll with the g flag (an empty match moves on by one unit, as without u). */
+    [[nodiscard]] std::vector<RegexMatch> match_all(std::string_view utf8) const;
     /** The Boost pattern the source was translated to (for tests and error messages). */
     [[nodiscard]] const std::wstring& translated() const noexcept;
     [[nodiscard]] const std::string& source() const noexcept { return source_; }

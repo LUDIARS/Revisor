@@ -45,10 +45,10 @@ int eval(bool list) {
         return 0;
     }
     const std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
-    lapilli::json::JsonLimits limits;
-    limits.max_bytes = 256u << 20;
     try {
-        const lapilli::Json calls = lapilli::json::parse(input, limits);
+        // A local test tool fed by the parity scripts: nlohmann's own parser without Lapilli's
+        // budget callback, which grows quadratically on a batch of 100k+ calls.
+        const lapilli::Json calls = lapilli::Json::parse(input);
         std::cout << lapilli::json::stringify(revisor::tools::eval_batch(calls)) << "\n";
         return 0;
     } catch (const std::exception& error) {

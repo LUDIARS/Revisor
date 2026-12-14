@@ -1,4 +1,5 @@
 #include "logic/leakage.hpp"
+#include "logic/unified_diff.hpp"
 
 #include "common/js_regex.hpp"
 #include "common/js_value.hpp"
@@ -56,23 +57,6 @@ const JsRegex& safe_env_template() {
     static const JsRegex re(R"((?:^|\/)\.env\.(?:example|sample|template)$)", "i");
     return re;
 }
-const JsRegex& hunk_header() {
-    static const JsRegex re(R"(^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@)");
-    return re;
-}
-
-std::optional<std::string> diff_path(std::string_view raw) {
-    if (raw == "/dev/null") return std::nullopt;
-    std::string value(raw);
-    if (!value.empty() && value.front() == '"') {
-        const auto parsed = lapilli::json::try_parse(value);
-        if (!parsed || !parsed->is_string()) return std::nullopt;
-        value = parsed->get<std::string>();
-    }
-    if (lapilli::text::starts_with(value, "b/")) return value.substr(2);
-    return value;
-}
-
 bool is_embedded_credential(std::string_view line) {
     const auto match = credential_assignment().exec(line);
     if (!match) return false;

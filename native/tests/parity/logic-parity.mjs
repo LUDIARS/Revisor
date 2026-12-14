@@ -8,7 +8,8 @@
 // patches of their last --commits commits (default 40), which feed the diff scanners and
 // classifyChange. Nothing is written anywhere; findings carry no matched values.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +18,8 @@ import * as leakExclusions from "../../../src/leak-exclusions.mjs";
 import * as languages from "../../../src/praesidium/languages.mjs";
 import * as classification from "../../../src/change-classification.mjs";
 import * as hostPolicy from "../../../src/host-policy.mjs";
+import * as hostIdentifiers from "../../../src/host-identifiers.mjs";
+import * as confidentialTerms from "../../../src/confidential-terms.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -44,6 +47,8 @@ const MODULES = {
   languages,
   "change-classification": classification,
   "host-policy": hostPolicy,
+  "host-identifiers": hostIdentifiers,
+  "confidential-terms": confidentialTerms,
 };
 
 function runNode(fn, args) {
@@ -55,7 +60,8 @@ function runNode(fn, args) {
       const { pattern: _pattern, ...row } = value;
       return { ok: true, value: row };
     }
-    return { ok: true, value: value === undefined ? null : value };
+    // Through JSON, as eval answers: functions (a detector's test) drop out.
+    return { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) };
   } catch (error) {
     return { ok: false, error: { name: error?.name ?? "Error", message: String(error?.message ?? error) } };
   }
@@ -130,6 +136,172 @@ const EDGE_HOSTS = [
   "a..b", "[fe80::1%25eth0]", "999.1.1.1",
 ];
 
+const EDGE_HOST_LINES = [
+  "", "10.0.0.1", "ssh admin@192.168.1.23", "192.168.1.0/24", "10.0.0.255", "100.64.0.1", "100.128.0.1",
+  "172.16.5.4", "172.32.5.4", "169.254.10.10", "127.0.0.1", "8.8.8.8", "v1.10.0.1.2", "10.0.0.1.5", "a10.0.0.1",
+  "10.0.0.1a", "192.168.001.010", "999.168.1.1", "x 192.168.1.2/x", "１０.0.0.1", "10.0.0.１",
+  "C:\\Users\\someone\\repo", "C:\\Users\\<name>\\x", "C:\\Users", "C:/Users/%USERNAME%/x", "D:\\work\\ludiars\\Revisor\\src",
+  "D:\\\\work", "path=C:/tools", "xC:\\Windows", "\"C:\\Program Files\\x\"", "/Users/someone/x", "/home/someone/.ssh/",
+  "/home/<user>/x", "/home/${USER}/x", "~/home/someone/x", "/srv/home/someone/x", "a/home/someone/", "/Users/someone", "/home//x",
+  "E:\\ＷＯＲＫ\\x", "C:\\Users\\Ñame\\x", "C:\\Users\\İ\\x", "/home/someone/a:b/c", "x: d:\\a d:\\b\\c e:/z",
+];
+
+const ROOTS = ["d:/work/ludiars", "/home/someone/src"];
+
+// Invented terms only: the real dictionary never enters this repository.
+const TERMS_FILES = {
+  "full.json": JSON.stringify({
+    keywords: [
+      "Zephyrion", { id: "proj-x", value: "Nimbus Lab", category: "site-name" },
+      { value: "KZM", match: "word", caseSensitive: true }, { value: "tok", match: "token" }, { value: "Wörd", match: "word" },
+      { id: "dup", value: "aa-term" }, { id: "dup", value: "bb-term" }, { id: "has-zephyrion", value: "cc-term" },
+      { id: "bad id", value: "dd-term" }, { id: "term:1", value: "ee-term" }, { id: " spaced ", value: "ff-term" },
+      "  ", 5, null, [], { value: "ΣΟΦΙΑΣ" }, { value: "İzmir" }, { value: "  mixed CASE  " },
+      { value: "dev-box-07", category: "machine-name" }, { value: "火星基地", match: "word" }, { value: "x_y", match: "token" },
+    ],
+    enforcement: { mode: "enforce-except", exceptRepositories: ["LUDIARS/Private", " acme/* "] },
+    categories: { "private-ip": "enforce", "machine-name": { mode: "enforce" }, "site-name": "advisory", "local-path": "advisory" },
+    workspaceRoots: ["/home/someone/src", "D:\\work\\ludiars"],
+  }),
+  "advisory.json": JSON.stringify({ keywords: ["Zephyrion", { value: "dev-box-07", category: "machine-name" }] }),
+  "off.json": JSON.stringify({ keywords: ["Zephyrion"], categories: { "private-ip": "off", "local-path": "off" } }),
+  "invalid.json": "{ keywords: [",
+  "bom.json": "\uFEFF{\"keywords\":[\"x\"]}",
+  "array.json": "[]",
+  "no-keywords.json": "{}",
+  "empty.json": JSON.stringify({ keywords: ["  ", 1] }),
+  "category.json": JSON.stringify({ keywords: [{ value: "x", category: "planet" }] }),
+  "null-category.json": JSON.stringify({ keywords: [{ value: "x", category: null }] }),
+  "match.json": JSON.stringify({ keywords: [{ value: "x", match: "regex" }] }),
+  "case.json": JSON.stringify({ keywords: [{ value: "x", caseSensitive: "yes" }] }),
+  "enforcement.json": JSON.stringify({ keywords: ["x"], enforcement: { mode: "enforce" } }),
+  "repo.json": JSON.stringify({ keywords: ["x"], enforcement: { mode: "enforce-except", exceptRepositories: ["no slash"] } }),
+  "categories.json": JSON.stringify({ keywords: ["x"], categories: { "private-ip": "block" } }),
+  "roots.json": JSON.stringify({ keywords: ["x"], workspaceRoots: ["/home"] }),
+  "skip-bad-entry.json": JSON.stringify({ keywords: ["x", { value: "  ", category: "planet" }] }),
+  "large.json": JSON.stringify({ keywords: ["x"], pad: "p".repeat(1024 * 1024) }),
+};
+
+function writeTermsFiles() {
+  const dir = mkdtempSync(join(tmpdir(), "revisor-parity-"));
+  for (const [name, contents] of Object.entries(TERMS_FILES)) writeFileSync(join(dir, name), contents);
+  writeFileSync(join(dir, "bad-utf8.json"), Buffer.concat([Buffer.from('{"keywords":["Zeph'), Buffer.from([0xff, 0xc3]), Buffer.from('yrion"]}')]));
+  mkdirSync(join(dir, "directory.json"));
+  return dir;
+}
+
+const CONFIDENTIAL_TEXTS = [
+  "", "Zephyrion", "the zephyrion build", "ZEPHYRION", "nimbus lab", "Nimbus  Lab", "KZM", "kzm", "AKZM", "KZM_1", "KZM-1",
+  "tok", "a_tok", "tok_b", "tok-b", "1tok", "wörd", "WÖRD", "Wörds", "σοφιας", "ΣΟΦΙΑΣ", "ΣΟΦΙΑΣ.", "i̇zmir", "İZMİR", "izmir",
+  "mixed case", "dev-box-07", "ssh dev-box-07.local", "火星基地", "第二火星基地", "火星基地a", "x_y", "ax_y", "x_yz", "x-y",
+  "10.0.0.7 is the box", "see /home/someone/notes/", "/home/someone/src/Revisor/a.mjs", "D:\\work\\ludiars\\Revisor\\x",
+  "D:\\private\\x", "Zephyrion at 192.168.1.20", "line1\r\nZephyrion\nline3", "\u0000Zephyrion",
+];
+
+const SYNTHETIC_DIFF = [
+  "diff --git a/docs/Zephyrion.md b/docs/Zephyrion.md",
+  "new file mode 100644",
+  "--- /dev/null",
+  "+++ b/docs/Zephyrion.md",
+  "@@ -0,0 +1,6 @@",
+  "+# Zephyrion plan",
+  "+host 192.168.10.5 and /home/someone/notes/x",
+  "+path /home/someone/src/Revisor/a.mjs only",
+  "++++ an added line that starts with ++",
+  "+Nimbus Lab on dev-box-07",
+  "\\ No newline at end of file",
+  "diff --git a/tests/fixtures/ip.txt b/tests/fixtures/ip.txt",
+  "+++ b/tests/fixtures/ip.txt",
+  "@@ -1,3 +1,4 @@",
+  " context",
+  "-removed 10.0.0.9",
+  "+added 10.0.0.9",
+  "+KZM and tok_x",
+  "diff --git \"a/\\346\\227\\245.txt\" \"b/\\346\\227\\245.txt\"",
+  "+++ \"b/\\346\\227\\245.txt\"",
+  "@@ -1 +1 @@",
+  "+zephyrion again",
+  "diff --git a/x b/x",
+  "+++ \"b/broken",
+  "@@ -5 +7,2 @@",
+  "+Zephyrion with an unparsed path",
+  "diff --git a/ctrl b/ctrl",
+  "+++ b/ctrl\tname",
+  "@@ -1 +1 @@",
+  "+Zephyrion in a control path",
+  "",
+].join("\n");
+
+function confidentialCalls(dir, patches) {
+  const calls = [];
+  const file = (name) => join(dir, name);
+  const names = [...Object.keys(TERMS_FILES), "bad-utf8.json", "directory.json", "missing.json"];
+  for (const name of names) {
+    calls.push({ fn: "confidential-terms.loadConfidentialPolicy", args: [file(name)] });
+    calls.push({ fn: "confidential-terms.loadConfidentialTerms", args: [file(name)] });
+  }
+  for (const path of ["", "relative/terms.json", "//server/share/x.json", "\\\\server\\x.json", null]) {
+    calls.push({ fn: "confidential-terms.loadConfidentialPolicy", args: [path] });
+  }
+  for (const env of [{}, { REVISOR_CONFIDENTIAL_TERMS_FILE: "  /x/y.json  " }, { REVISOR_CONFIDENTIAL_TERMS_FILE: "   " }, { REVISOR_CONFIDENTIAL_TERMS_FILE: 3 }]) {
+    calls.push({ fn: "confidential-terms.confidentialTermsPath", args: [env] });
+  }
+  const policy = confidentialTerms.loadConfidentialPolicy(file("full.json"));
+  const terms = policy.terms;
+  for (const text of CONFIDENTIAL_TEXTS) {
+    for (const term of terms) calls.push({ fn: "confidential-terms.confidentialTermMatches", args: [text, term] });
+  }
+  const detectors = hostIdentifiers.enabledBuiltinDetectors(policy.categories);
+  const exclusions = { workspaceRoots: policy.workspaceRoots };
+  // Small patches only: each call carries its diff, and the large ones are covered by the leak scans.
+  const diffs = [SYNTHETIC_DIFF, ...patches.map(({ diff }) => diff).filter((diff) => diff.length < 200_000).slice(0, 6)];
+  for (const diff of diffs) {
+    calls.push({ fn: "confidential-terms.scanAddedDiffForConfidentialTerms", args: [diff, terms, { changedPaths: ["Zephyrion/a.txt", "", 4], detectors, exclusions }] });
+    calls.push({ fn: "confidential-terms.scanAddedDiffForConfidentialTerms", args: [diff, terms, {}] });
+    calls.push({ fn: "confidential-terms.scanAddedDiffForConfidentialTerms", args: [diff, [], { detectors }] });
+    for (const name of ["full.json", "advisory.json", "off.json", "invalid.json"]) {
+      const env = { REVISOR_CONFIDENTIAL_TERMS_FILE: file(name) };
+      calls.push({ fn: "confidential-terms.configuredConfidentialTermsAdvisory", args: [{ unifiedDiff: diff, changedPaths: ["docs/Zephyrion.md"], env }] });
+      for (const repository of ["ludiars/revisor", " LUDIARS/Private ", "acme/tool", null, ""]) {
+        calls.push({ fn: "confidential-terms.configuredConfidentialTermsOutcome", args: [{ unifiedDiff: diff, changedPaths: [], pullRequest: { title: "Add Zephyrion", body: "on dev-box-07\nat 10.0.0.7\nsee /home/someone/src/Revisor" }, repository, env }] });
+      }
+    }
+  }
+  const many = ["--- a/m", "+++ b/m", "@@ -1 +1,150 @@", ...Array.from({ length: 150 }, (_, i) => `+Zephyrion ${i} 10.0.0.${(i % 200) + 1}`)].join("\n");
+  calls.push({ fn: "confidential-terms.scanAddedDiffForConfidentialTerms", args: [many, terms, { detectors, exclusions }] });
+  for (const repository of ["ludiars/revisor", "acme/x"]) {
+    calls.push({ fn: "confidential-terms.configuredConfidentialTermsOutcome", args: [{ unifiedDiff: many, repository, env: { REVISOR_CONFIDENTIAL_TERMS_FILE: file("full.json") } }] });
+  }
+  calls.push({ fn: "confidential-terms.scanAddedDiffForConfidentialTerms", args: [null, terms, {}] });
+  calls.push({ fn: "confidential-terms.scanAddedDiffForConfidentialTerms", args: [null, [], {}] });
+  calls.push({ fn: "confidential-terms.configuredConfidentialTermsOutcome", args: [{ unifiedDiff: 5, env: { REVISOR_CONFIDENTIAL_TERMS_FILE: file("full.json") } }] });
+  calls.push({ fn: "confidential-terms.configuredConfidentialTermsOutcome", args: [{ unifiedDiff: "", env: {} }] });
+  calls.push({ fn: "confidential-terms.configuredConfidentialTermsAdvisory", args: [{ unifiedDiff: "", env: {} }] });
+  for (const text of [...CONFIDENTIAL_TEXTS, null, 3]) {
+    calls.push({ fn: "confidential-terms.scanTextForConfidentialTerms", args: [text, terms, "[pr-body]", detectors, exclusions] });
+    calls.push({ fn: "confidential-terms.scanTextForConfidentialTerms", args: [text, terms, "tests/x", detectors, null] });
+  }
+  for (const repository of ["ludiars/revisor", "LUDIARS/Private", "acme/a", "acmex/a", "", null, 7]) {
+    calls.push({ fn: "confidential-terms.isConfidentialTermsEnforced", args: [policy, repository] });
+    for (const kind of [null, "private-ip", "local-path", "machine-name", "site-name"]) {
+      calls.push({ fn: "confidential-terms.isConfidentialKindEnforced", args: [policy, repository, kind] });
+    }
+    for (const [title, body] of [["Add Zephyrion", "fine"], ["fine", "on dev-box-07"], ["ip", "10.0.0.7"], ["ok", "/home/someone/src/Revisor"], ["clean", null]]) {
+      calls.push({ fn: "confidential-terms.assertCommitMessageFreeOfConfidentialTerms", args: [{ repository, title, body, env: { REVISOR_CONFIDENTIAL_TERMS_FILE: file("full.json") } }] });
+    }
+  }
+  calls.push({ fn: "confidential-terms.isConfidentialTermsEnforced", args: [null, "x/y"] });
+  calls.push({ fn: "confidential-terms.assertCommitMessageFreeOfConfidentialTerms", args: [{ title: "Zephyrion", env: { REVISOR_CONFIDENTIAL_TERMS_FILE: file("invalid.json") } }] });
+  calls.push({ fn: "confidential-terms.assertCommitMessageFreeOfConfidentialTerms", args: [{ title: "Zephyrion", env: {} }] });
+  for (const result of [
+    null, { scanned: false }, { scanned: true, totalFindings: 0, findings: [] },
+    { scanned: true, totalFindings: 3, totalFiles: 9, findings: [{ path: "a" }, { path: "b", kind: "private-ip" }, { path: "a", kind: "local-path" }] },
+    { scanned: true, totalFindings: 7, findings: Array.from({ length: 7 }, (_, i) => ({ path: `p${i}` })) },
+    { scanned: true, totalFindings: 2, totalFiles: 1.5, findings: [{ path: "x", kind: "site-name" }, { path: "x", kind: "machine-name" }] },
+  ]) calls.push({ fn: "confidential-terms.confidentialTermsAdvisory", args: [result] });
+  return calls;
+}
+
 function buildCalls(options) {
   const calls = [];
   const paths = new Set(EDGE_PATHS);
@@ -175,6 +347,43 @@ function buildCalls(options) {
     calls.push({ fn: "host-policy.isLoopbackAddress", args: [host] });
     calls.push({ fn: "host-policy.normalizeAllowedHosts", args: [[host]] });
   }
+  const hostLines = new Set(EDGE_HOST_LINES);
+  for (const { diff } of patches) {
+    for (const line of diff.split("\n")) if (line.startsWith("+") && !line.startsWith("+++")) hostLines.add(line.slice(1));
+  }
+  for (const line of hostLines) {
+    calls.push({ fn: "host-identifiers.containsPrivateIp", args: [line] });
+    calls.push({ fn: "host-identifiers.containsLocalPath", args: [line] });
+    calls.push({ fn: "host-identifiers.localPathsAllUnderRoots", args: [line, ROOTS] });
+    calls.push({ fn: "leak-exclusions.isExcludedHostFinding", args: [{ kind: "local-path", path: "docs/a.md", lineText: line }, { workspaceRoots: ROOTS }] });
+  }
+  for (const line of EDGE_HOST_LINES) {
+    calls.push({ fn: "host-identifiers.localPathsAllUnderRoots", args: [line, ["c:/users/someone", "e:/ｗｏｒｋ", "c:/users/ñame", "c:/users/i̇"]] });
+  }
+  for (const finding of [
+    { kind: "private-ip", path: "tests/a.txt" }, { kind: "site-name", path: "report/x.json" }, { kind: "secret", path: "tests/x" },
+    { kind: "local-path", path: "a.md", lineText: 5 }, { kind: "local-path", path: "a.md", lineText: null }, { kind: "local-path", path: 3 },
+    {}, null, "x", { kind: "machine-name", path: "a\\__tests__\\b" },
+  ]) {
+    calls.push({ fn: "leak-exclusions.isExcludedHostFinding", args: [finding, { workspaceRoots: ROOTS }] });
+    calls.push({ fn: "leak-exclusions.isExcludedHostFinding", args: [finding] });
+  }
+  for (const raw of [
+    [], ["d:/work/x"], ["D:\\Work\\X\\"], ["  /home/someone/src  "], ["c:/"], ["c:/x"], ["/home"], ["/home/x"], ["/home//x"],
+    [5], [""], "d:/x", null, {}, ["\u3000/home/someone/x\u3000"], ["/HOME/KAZ"], ["ｃ:/x/y"],
+  ]) calls.push({ fn: "host-identifiers.normalizeWorkspaceRoots", args: [raw] });
+  calls.push({ fn: "host-identifiers.normalizeWorkspaceRoots", args: [] });
+  for (const raw of [
+    {}, { "private-ip": "off" }, { "local-path": { mode: "enforce" } }, { "site-name": "bad" }, { "unknown": "off" },
+    { "machine-name": { mode: 3 } }, { "1": "off", "site-name": "bad" }, { "site-name": "bad", "1": "off" },
+    { toString: "off" }, { "private-ip": null }, [], null, "x", { "local-path": ["off"] },
+  ]) {
+    calls.push({ fn: "host-identifiers.normalizeCategoryModes", args: [raw] });
+    if (raw && typeof raw === "object") calls.push({ fn: "host-identifiers.enabledBuiltinDetectors", args: [raw] });
+  }
+  calls.push({ fn: "host-identifiers.normalizeCategoryModes", args: [] });
+  calls.push({ fn: "host-identifiers.enabledBuiltinDetectors", args: [] });
+  calls.push(...confidentialCalls(options.termsDir, patches));
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: [Array.from({ length: 65 }, (_, i) => `h${i}`)] });
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: ["x"] });
   return calls;
@@ -182,6 +391,15 @@ function buildCalls(options) {
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
+  options.termsDir = writeTermsFiles();
+  try {
+    run(options);
+  } finally {
+    rmSync(options.termsDir, { recursive: true, force: true });
+  }
+}
+
+function run(options) {
   const calls = buildCalls(options);
   const started = Date.now();
   const native = spawnSync(options.bin, ["eval"], { input: JSON.stringify(calls), encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });

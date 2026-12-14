@@ -12,7 +12,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 段 | 中身 | 完了条件 | 状態 |
 | --- | --- | --- | --- |
 | 0 | `native/` の土台 (CMake・C++20・Lapilli core/crypto/net/one_shot・Boost.Regex・SQLite)、 `revisor-native version` / `eval`、 parity ハーネス、 CI `native.yml` | Linux と Windows でビルドでき、 parity が走る | Linux で済 (Windows は CI 待ち) |
-| 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy。 続けて host-identifiers、 confidential-terms、 local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | 前半済 |
+| 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | confidential-terms まで済 |
 | 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 未着手 |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 未着手 |
 | 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 未着手 |
@@ -39,6 +39,19 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 差 | 理由 |
 | --- | --- |
 | 非 ASCII のホスト名 (IDNA) を許可ホストに書くと、 Node は punycode にし、 C++ は不正として拒む | Lapilli の URL パーサが IDNA を持たない。 拒む側に倒れるので緩くはならない |
+| 語ファイルの JSON で同じキーを 2 回書くと、 Node は後の値、 C++ は前の値を使う。 入れ子が 256 段を超えると C++ は読込失敗 | JSON.parse と nlohmann の違い。 どちらも語ファイルでは起きない書き方 |
+
+### Unicode
+
+`String#toLowerCase` と `\p{L}` `\p{N}` は `native/scripts/gen-unicode-tables.mjs` が Node の Unicode
+データから作った表 (`native/src/common/unicode_data.inc`) で引く。 今の表は Node 22 (Unicode 17.0)。
+Revisor を動かす Node の Unicode 版が上がったら作り直す。 Σ の語末形 (Final_Sigma) も Node と同じ。
+
+### Lapilli の JSON 読込
+
+`lapilli::json::parse` は予算の callback を付けると要素数に対して二乗で遅くなる (23 万件の配列で
+14 秒、 callback なしで 0.8 秒)。 `revisor-native eval` は試験用なので callback なしで読む。
+段 4 で API の本文を読む前に Lapilli 側で直す (Lapilli へ報告する)。
 
 ### 正規表現
 

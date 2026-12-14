@@ -2,6 +2,8 @@
 
 #include "common/js_value.hpp"
 #include "logic/change_classification.hpp"
+#include "logic/confidential_terms.hpp"
+#include "logic/host_identifiers.hpp"
 #include "logic/host_policy.hpp"
 #include "logic/leak_exclusions.hpp"
 #include "logic/leakage.hpp"
@@ -20,6 +22,8 @@ const Json& arg(const Json& args, std::size_t index) {
     static const Json undefined;  // null stands for undefined
     return index < args.size() ? args[index] : undefined;
 }
+
+bool given(const Json& args, std::size_t index) { return index < args.size(); }
 
 bool present(const Json& args, std::size_t index) { return index < args.size() && !args[index].is_null(); }
 
@@ -54,6 +58,52 @@ Json strings(const std::vector<std::string>& list) {
     return out;
 }
 
+std::vector<logic::ConfidentialTerm> terms_arg(const Json& value) {
+    std::vector<logic::ConfidentialTerm> terms;
+    if (!value.is_array()) return terms;
+    for (const Json& item : value) terms.push_back(logic::confidential_term_from_json(item));
+    return terms;
+}
+
+std::vector<logic::HostDetector> detectors_arg(const Json& value) {
+    std::vector<logic::HostDetector> detectors;
+    if (!value.is_array()) return detectors;
+    for (const Json& item : value) {
+        if (!item.is_object() || !item.contains("kind") || !item["kind"].is_string())
+            js::throw_type_error("A detector needs a kind in revisor-native eval.");
+        const std::string kind = item["kind"].get<std::string>();
+        detectors.push_back({item.contains("id") && item["id"].is_string() ? item["id"].get<std::string>() : kind, kind});
+    }
+    return detectors;
+}
+
+std::optional<std::vector<std::string>> exclusions_arg(const Json& value) {
+    if (!value.is_object()) return std::nullopt;  // null / undefined: no exclusions
+    if (!value.contains("workspaceRoots")) return std::vector<std::string>{};
+    return string_list(value["workspaceRoots"], "workspaceRoots");
+}
+
+std::optional<logic::ConfidentialPolicy> policy_arg(const Json& value) {
+    if (!value.is_object()) return std::nullopt;
+    logic::ConfidentialPolicy policy;
+    if (value.contains("terms")) policy.terms = terms_arg(value["terms"]);
+    if (value.contains("enforcement") && value["enforcement"].is_object()) {
+        const Json& enforcement = value["enforcement"];
+        if (enforcement.contains("mode") && enforcement["mode"].is_string()) policy.enforcement_mode = enforcement["mode"].get<std::string>();
+        if (enforcement.contains("exceptRepositories"))
+            policy.except_repositories = string_list(enforcement["exceptRepositories"], "exceptRepositories");
+    }
+    if (value.contains("categories")) policy.categories = value["categories"];
+    if (value.contains("workspaceRoots")) policy.workspace_roots = string_list(value["workspaceRoots"], "workspaceRoots");
+    return policy;
+}
+
+Json member(const Json& object, const char* key) {
+    return object.is_object() && object.contains(key) ? object[key] : Json();
+}
+
+Json optional_string(const std::optional<std::string>& value) { return value ? Json(*value) : Json(); }
+
 const std::map<std::string, Handler>& handlers() {
     static const std::map<std::string, Handler> table = {
         // ---- leakage.mjs
@@ -72,6 +122,103 @@ const std::map<std::string, Handler>& handlers() {
          [](const Json& a) -> Json {
              if (!arg(a, 0).is_string()) js::throw_type_error("Leakage scan requires a unified diff string.");
              return logic::scan_added_diff_for_leaks(arg(a, 0).get<std::string>());
+         }},
+        // ---- host-identifiers.mjs
+        {"host-identifiers.containsPrivateIp",
+         [](const Json& a) -> Json { return arg(a, 0).is_string() && logic::contains_private_ip(arg(a, 0).get<std::string>()); }},
+        {"host-identifiers.containsLocalPath",
+         [](const Json& a) -> Json { return arg(a, 0).is_string() && logic::contains_local_path(arg(a, 0).get<std::string>()); }},
+        {"host-identifiers.normalizeCategoryModes",
+         [](const Json& a) -> Json { return logic::normalize_category_modes(arg(a, 0), !given(a, 0)); }},
+        {"host-identifiers.normalizeWorkspaceRoots",
+         [](const Json& a) -> Json { return strings(logic::normalize_workspace_roots(arg(a, 0), !given(a, 0))); }},
+        {"host-identifiers.localPathsAllUnderRoots",
+         [](const Json& a) -> Json {
+             if (!arg(a, 0).is_string() || !arg(a, 1).is_array()) return false;
+             return logic::local_paths_all_under_roots(arg(a, 0).get<std::string>(), string_list(arg(a, 1), "roots"));
+         }},
+        {"host-identifiers.enabledBuiltinDetectors",
+         [](const Json& a) -> Json {
+             Json out = Json::array();
+             for (const auto& kind : logic::enabled_builtin_detector_kinds(given(a, 0) ? arg(a, 0) : Json::object()))
+                 out.push_back(Json{{"id", kind}, {"kind", kind}});
+             return out;
+         }},
+        // ---- confidential-terms.mjs
+        {"confidential-terms.confidentialTermMatches",
+         [](const Json& a) -> Json {
+             return logic::confidential_term_matches(string_arg(arg(a, 0), "text"), logic::confidential_term_from_json(arg(a, 1)));
+         }},
+        {"confidential-terms.loadConfidentialPolicy",
+         [](const Json& a) -> Json {
+             const auto policy = logic::load_confidential_policy(arg(a, 0).is_string() ? std::optional<std::string>(arg(a, 0).get<std::string>()) : std::nullopt);
+             return policy ? logic::confidential_policy_to_json(*policy) : Json();
+         }},
+        {"confidential-terms.loadConfidentialTerms",
+         [](const Json& a) -> Json {
+             const auto policy = logic::load_confidential_policy(arg(a, 0).is_string() ? std::optional<std::string>(arg(a, 0).get<std::string>()) : std::nullopt);
+             return policy ? logic::confidential_policy_to_json(*policy)["terms"] : Json();
+         }},
+        {"confidential-terms.isConfidentialTermsEnforced",
+         [](const Json& a) -> Json {
+             const auto policy = policy_arg(arg(a, 0));
+             return logic::is_confidential_terms_enforced(policy ? &*policy : nullptr, arg(a, 1));
+         }},
+        {"confidential-terms.isConfidentialKindEnforced",
+         [](const Json& a) -> Json {
+             const auto policy = policy_arg(arg(a, 0));
+             const Json& kind = arg(a, 2);
+             return logic::is_confidential_kind_enforced(policy ? &*policy : nullptr, arg(a, 1),
+                                                         kind.is_string() ? std::optional<std::string>(kind.get<std::string>()) : std::nullopt);
+         }},
+        {"confidential-terms.confidentialTermsPath",
+         [](const Json& a) -> Json { return optional_string(logic::confidential_terms_path(arg(a, 0))); }},
+        {"confidential-terms.scanAddedDiffForConfidentialTerms",
+         [](const Json& a) -> Json {
+             const Json& options = arg(a, 2);
+             logic::ScanOptions scan;
+             if (options.is_object() && options.contains("changedPaths")) scan.changed_paths = options["changedPaths"];
+             scan.detectors = detectors_arg(member(options, "detectors"));
+             scan.exclusions = exclusions_arg(member(options, "exclusions"));
+             return logic::scan_added_diff_for_confidential_terms(arg(a, 0), terms_arg(arg(a, 1)), scan);
+         }},
+        {"confidential-terms.confidentialTermsAdvisory",
+         [](const Json& a) -> Json { return optional_string(logic::confidential_terms_advisory(arg(a, 0))); }},
+        {"confidential-terms.configuredConfidentialTermsAdvisory",
+         [](const Json& a) -> Json {
+             const Json& o = arg(a, 0);
+             const Json changed = member(o, "changedPaths").is_null() ? Json::array() : member(o, "changedPaths");
+             return optional_string(logic::configured_confidential_terms_advisory(member(o, "unifiedDiff"), changed, member(o, "env")));
+         }},
+        {"confidential-terms.scanTextForConfidentialTerms",
+         [](const Json& a) -> Json {
+             if (!arg(a, 1).is_array()) return Json::array();
+             const std::string label = arg(a, 2).is_string() ? arg(a, 2).get<std::string>() : "";
+             return logic::scan_text_for_confidential_terms(arg(a, 0), terms_arg(arg(a, 1)), label, detectors_arg(arg(a, 3)),
+                                                            exclusions_arg(arg(a, 4)));
+         }},
+        {"confidential-terms.configuredConfidentialTermsOutcome",
+         [](const Json& a) -> Json {
+             const Json& o = arg(a, 0);
+             const Json changed = member(o, "changedPaths").is_null() ? Json::array() : member(o, "changedPaths");
+             return logic::configured_confidential_terms_outcome(member(o, "unifiedDiff"), changed, member(o, "pullRequest"),
+                                                                 member(o, "repository"), member(o, "env"));
+         }},
+        {"confidential-terms.assertCommitMessageFreeOfConfidentialTerms",
+         [](const Json& a) -> Json {
+             const Json& o = arg(a, 0);
+             logic::assert_commit_message_free_of_confidential_terms(member(o, "repository"), member(o, "title"), member(o, "body"),
+                                                                     member(o, "env"));
+             return nullptr;
+         }},
+        // ---- leak-exclusions.mjs
+        {"leak-exclusions.isExcludedHostFinding",
+         [](const Json& a) -> Json {
+             const Json& options = arg(a, 1);
+             std::vector<std::string> roots;
+             if (options.is_object() && options.contains("workspaceRoots") && options["workspaceRoots"].is_array())
+                 roots = string_list(options["workspaceRoots"], "workspaceRoots");
+             return logic::is_excluded_host_finding(arg(a, 0), roots);
          }},
         // ---- leak-exclusions.mjs (path rules)
         {"leak-exclusions.isGeneratedReportPath",

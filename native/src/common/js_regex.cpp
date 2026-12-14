@@ -429,14 +429,16 @@ bool JsRegex::test_units(std::wstring_view units) const {
     return boost::regex_search(units.begin(), units.end(), impl_->regex, boost::match_default);
 }
 
-std::optional<RegexMatch> JsRegex::exec(std::string_view utf8, std::size_t from) const {
-    const std::wstring units = to_units(utf8);
+namespace {
+
+std::optional<RegexMatch> exec_units(const std::wstring& units, std::size_t from,
+                                     const boost::basic_regex<wchar_t, JsTraits>& regex) {
     if (from > units.size()) return std::nullopt;
     boost::match_results<std::wstring::const_iterator> match;
     // match_prev_avail: lookbehind and \b see the units before `from`, as lastIndex does in JS.
     auto flags = boost::match_default;
     if (from > 0) flags |= boost::match_prev_avail;
-    if (!boost::regex_search(units.cbegin() + static_cast<std::ptrdiff_t>(from), units.cend(), match, impl_->regex, flags))
+    if (!boost::regex_search(units.cbegin() + static_cast<std::ptrdiff_t>(from), units.cend(), match, regex, flags))
         return std::nullopt;
     RegexMatch result;
     result.index = static_cast<std::size_t>(match[0].first - units.cbegin());
@@ -446,6 +448,23 @@ std::optional<RegexMatch> JsRegex::exec(std::string_view utf8, std::size_t from)
         else result.groups.emplace_back(std::nullopt);
     }
     return result;
+}
+
+} // namespace
+
+std::optional<RegexMatch> JsRegex::exec(std::string_view utf8, std::size_t from) const {
+    return exec_units(to_units(utf8), from, impl_->regex);
+}
+
+std::vector<RegexMatch> JsRegex::match_all(std::string_view utf8) const {
+    const std::wstring units = to_units(utf8);
+    std::vector<RegexMatch> all;
+    std::size_t from = 0;
+    while (auto match = exec_units(units, from, impl_->regex)) {
+        from = match->end == match->index ? match->end + 1 : match->end;
+        all.push_back(std::move(*match));
+    }
+    return all;
 }
 
 std::vector<std::string> split_lines(std::string_view text) {
