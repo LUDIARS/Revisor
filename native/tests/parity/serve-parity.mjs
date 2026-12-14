@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+// Stage 4f parity for `revisor-native serve`: one state DB, seeded by the Node stores and copied
+// twice, is served by src/server.mjs startRevisor and by the C++ server. The same requests go to
+// both over real sockets (pages, the /v1 and /api lists, a verification write, the notify
+// update), and a /v1/pr-events WebSocket on each must get the same PR event for the write.
+// The session tokens differ by design and compare as a placeholder, as do "now" stamps.
+//
+//   node native/tests/parity/serve-parity.mjs --bin <build>/revisor-native
+import { spawn } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { randomBytes } from "node:crypto";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const load = (path) => import(pathToFileURL(join(repoRoot, path)).href);
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith("REVISOR_")) delete process.env[name];
+}
+const { LocalPrStore } = await load("src/state-store.mjs");
+const { resolveDbTarget } = await load("src/db-target.mjs");
+const { startRevisor } = await load("src/server.mjs");
+const { writeWorkflowToken } = await load("src/config.mjs");
+
+const args = process.argv.slice(2);
+const binIndex = args.indexOf("--bin");
+const bin = resolve(binIndex === -1 ? "native/build/revisor-native" : args[binIndex + 1]);
+const show = process.env.PARITY_SHOW === "1";
+const HEAD = "a".repeat(40);
+// A made-up token for the temporary config only.
+const WORKFLOW_TOKEN = `parity-${randomBytes(9).toString("base64url")}`;
+const envFor = (directory) => ({
+  REVISOR_CONFIG_PATH: join(directory, "config.json"),
+  REVISOR_KEY_PATH: join(directory, "config.key"),
+});
+
+async function seed(directory) {
+  writeWorkflowToken(WORKFLOW_TOKEN, envFor(directory));
+  let clock = Date.parse("2026-12-01T00:00:00.000Z");
+  let id = 0;
+  const store = new LocalPrStore({
+    path: join(directory, "revisor.db"),
+    database: resolveDbTarget({}),
+    legacyPath: join(directory, "revisor.state.json"),
+    now: () => new Date(clock += 60_000).toISOString(),
+    createId: () => `id-${++id}`,
+  });
+  await store.registerRepository({ repository: "Example/Tool", rootPath: join(directory, "missing-checkout"), baseRef: "main",
+    testCases: [{ name: "unit", command: "npm test" }] });
+  const base = { author: "author", headRef: "feat/x", baseRef: "main", baseSha: "b".repeat(40), body: "本文", repository: "Example/Tool" };
+  const ids = [];
+  ids.push((await store.createPullRequest({ ...base, title: "審査済み", status: "open", checkStatus: "test_ok", headSha: "1".repeat(40), reviewedHeadSha: "1".repeat(40) })).id);
+  ids.push((await store.createPullRequest({ ...base, title: "外部検証待ち", status: "open", checkStatus: "running", headSha: HEAD })).id);
+  ids.push((await store.createPullRequest({ ...base, title: "マージ済み", status: "merged", checkStatus: "test_ok", headSha: "2".repeat(40), reviewedHeadSha: "2".repeat(40) })).id);
+  await store.close();
+  return ids;
+}
+
+function freePort() {
+  return new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolvePort(port));
+    });
+  });
+}
+
+async function startNode(directory) {
+  const port = await freePort();
+  const service = await startRevisor({ env: { ...envFor(directory) }, port, cwd: directory, createRetentionSchedule: null });
+  return { port, close: () => service.close() };
+}
+
+async function startNative(directory) {
+  const port = await freePort();
+  const child = spawn(bin, ["serve", "--port", String(port)], {
+    cwd: directory,
+    env: { PATH: process.env.PATH, HOME: directory, ...envFor(directory) },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const lines = createInterface({ input: child.stdout });
+  await new Promise((ready, reject) => {
+    child.once("exit", (code) => reject(new Error(`revisor-native serve exited with ${code}`)));
+    lines.on("line", (line) => {
+      if (show) console.log(`native: ${line}`);
+      if (line.startsWith("Revisor: http://127.0.0.1:")) ready();
+    });
+  });
+  return {
+    port,
+    close: () => new Promise((done) => {
+      child.removeAllListeners("exit");
+      child.once("exit", done);
+      child.kill("SIGTERM");
+    }),
+  };
+}
+
+async function request(side, method, path, { body, token, bearer } = {}) {
+  const headers = { host: `127.0.0.1:${side.port}` };
+  if (token) headers["x-revisor-session"] = token;
+  if (bearer) headers.authorization = `Bearer ${WORKFLOW_TOKEN}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(`http://127.0.0.1:${side.port}${path}`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, type: response.headers.get("content-type"), csp: response.headers.get("content-security-policy"), text };
+}
+
+/** A WebSocket on /v1/pr-events that keeps the text frames it gets. */
+function openEvents(side, token) {
+  return new Promise((opened, reject) => {
+    const socket = connect(side.port, "127.0.0.1");
+    const messages = [];
+    let buffer = Buffer.alloc(0);
+    let upgraded = false;
+    socket.on("error", reject);
+    socket.on("connect", () => {
+      socket.write([
+        "GET /v1/pr-events HTTP/1.1",
+        `Host: 127.0.0.1:${side.port}`,
+        `Origin: http://127.0.0.1:${side.port}`,
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        "Sec-WebSocket-Version: 13",
+        `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`,
+        `Sec-WebSocket-Protocol: revisor-session.${token}`,
+        "", "",
+      ].join("\r\n"));
+    });
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (!upgraded) {
+        const end = buffer.indexOf("\r\n\r\n");
+        if (end === -1) return;
+        const head = buffer.subarray(0, end).toString("latin1");
+        buffer = buffer.subarray(end + 4);
+        if (!head.startsWith("HTTP/1.1 101")) {
+          reject(new Error(`no upgrade: ${head.split("\r\n")[0]}`));
+          return;
+        }
+        upgraded = true;
+        opened({ messages, close: () => socket.destroy() });
+      }
+      while (buffer.length >= 2) {
+        let length = buffer[1] & 0x7f;
+        let offset = 2;
+        if (length === 126) { if (buffer.length < 4) return; length = buffer.readUInt16BE(2); offset = 4; }
+        else if (length === 127) { if (buffer.length < 10) return; length = Number(buffer.readBigUInt64BE(2)); offset = 10; }
+        if (buffer.length < offset + length) return;
+        if ((buffer[0] & 0x0f) === 1) messages.push(JSON.parse(buffer.subarray(offset, offset + length).toString("utf8")));
+        buffer = buffer.subarray(offset + length);
+      }
+    });
+  });
+}
+
+const waitFor = async (check, ms = 3000) => {
+  const until = Date.now() + ms;
+  while (!check() && Date.now() < until) await new Promise((next) => setTimeout(next, 20));
+};
+
+const seedDirectory = mkdtempSync(join(tmpdir(), "revisor-serve-seed-"));
+const [reviewed, waiting] = await seed(seedDirectory);
+const nodeDirectory = mkdtempSync(join(tmpdir(), "revisor-serve-node-"));
+const nativeDirectory = mkdtempSync(join(tmpdir(), "revisor-serve-native-"));
+cpSync(seedDirectory, nodeDirectory, { recursive: true });
+cpSync(seedDirectory, nativeDirectory, { recursive: true });
+const startedAt = Date.now();
+const sides = { node: await startNode(nodeDirectory), native: await startNative(nativeDirectory) };
+
+const tokens = {};
+for (const [name, side] of Object.entries(sides)) {
+  const page = await request(side, "GET", "/");
+  tokens[name] = /const sessionToken = "([^"]+)"/.exec(page.text)?.[1] ?? "";
+}
+
+function normalize(name, outcome) {
+  const token = tokens[name];
+  const port = String(sides[name].port);
+  return JSON.stringify(outcome, (_, item) => {
+    if (typeof item !== "string") return item;
+    let text = token ? item.split(token).join("<token>") : item;
+    text = text.split(`127.0.0.1:${port}`).join("127.0.0.1:<port>");
+    return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, (stamp) => (Date.parse(stamp) >= startedAt - 1000 ? "<now>" : stamp));
+  });
+}
+
+const verification = { source: "augur", headSha: HEAD, runId: "run-1", decision: "accept", by: "augur", at: "2026-12-01T00:00:00Z",
+  summary: { total: 3, passed: 3, failed: 0, skipped: 0, error: 0 }, bundle: { kind: "unit", testIds: ["t1", "t2", "t3"] }, reportUrl: null, note: null };
+const steps = [
+  ["page /", "GET", "/"],
+  ["page /dashboard", "GET", "/dashboard"],
+  ["health", "GET", "/health"],
+  ["api lists", "GET", "/api/local-prs", { session: true }],
+  ["api repositories", "GET", "/api/repositories", { session: true }],
+  ["api jobs", "GET", "/api/jobs", { session: true }],
+  ["api without session", "GET", "/api/local-prs"],
+  ["v1 lists", "GET", "/v1/local-prs"],
+  ["v1 without the token", "GET", "/v1/local-prs", { noBearer: true }],
+  ["v1 repositories", "GET", "/v1/repositories"],
+  ["v1 detail", "GET", `/v1/local-prs/${reviewed}`],
+  ["verification", "POST", `/api/local-prs/${waiting}/verification`, { session: true, body: verification }],
+  ["v1 detail after", "GET", `/v1/local-prs/${waiting}`],
+  ["notify", "PATCH", "/v1/repositories/Example%2FTool/notify", { body: { notify: { merged: ["concordia"] } } }],
+  ["api lists after", "GET", "/api/local-prs", { session: true }],
+  ["not ported yet", "POST", `/v1/local-prs/${reviewed}/merge`, { body: {} }],
+];
+
+let failures = 0;
+const sockets = {};
+for (const [name, side] of Object.entries(sides)) sockets[name] = await openEvents(side, tokens[name]);
+for (const [label, method, path, options = {}] of steps) {
+  const outcomes = {};
+  for (const [name, side] of Object.entries(sides)) {
+    // A merge on the Node side would really run (git, then a state write), so only C++ gets it.
+    if (label === "not ported yet" && name === "node") continue;
+    const result = await request(side, method, path, { body: options.body, token: options.session ? tokens[name] : undefined, bearer: path.startsWith("/v1/") && !options.noBearer });
+    outcomes[name] = normalize(name, result);
+  }
+  if (label === "not ported yet") {
+    // The merge needs git and the review worker (stage 5): the C++ server says so plainly.
+    const native = JSON.parse(outcomes.native);
+    if (native.status !== 400 || !native.text.includes("is not available in the native server yet")) {
+      failures += 1;
+      console.log(`DIFF ${label}: ${outcomes.native.slice(0, 400)}`);
+    }
+    continue;
+  }
+  if (outcomes.node !== outcomes.native) {
+    failures += 1;
+    console.log(`DIFF ${label}\n  node:   ${outcomes.node.slice(0, 1500)}\n  native: ${outcomes.native.slice(0, 1500)}`);
+  } else if (show) {
+    console.log(`ok ${label} ${outcomes.node.slice(0, 160)}`);
+  }
+}
+await waitFor(() => sockets.node.messages.length >= 1 && sockets.native.messages.length >= 1);
+await new Promise((settle) => setTimeout(settle, 300)); // and nothing more than Node sends
+const events = Object.fromEntries(Object.entries(sockets).map(([name, socket]) => [name, normalize(name, socket.messages)]));
+if (sockets.node.messages.length === 0 || events.node !== events.native) {
+  failures += 1;
+  console.log(`DIFF pr-events\n  node:   ${events.node.slice(0, 1500)}\n  native: ${events.native.slice(0, 1500)}`);
+} else if (show) {
+  console.log(`ok pr-events ${events.node.slice(0, 300)}`);
+}
+for (const socket of Object.values(sockets)) socket.close();
+await sides.node.close();
+await sides.native.close();
+for (const directory of [seedDirectory, nodeDirectory, nativeDirectory]) rmSync(directory, { recursive: true, force: true });
+const total = steps.length + 1;
+console.log(`serve parity: ${total - failures}/${total} checks agree`);
+process.exit(failures ? 1 : 0);

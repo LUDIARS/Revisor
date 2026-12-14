@@ -15,7 +15,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 | 1 | 判断ロジック: leakage、 leak-exclusions (パス規則)、 praesidium/languages、 change-classification、 host-policy、 host-identifiers、 leak-exclusions (ホスト所見)、 confidential-terms。 続けて local-contracts、 review-gate、 merge-risk、 pr-disposition、 auto-merge、 human-decision、 review-plan、 complexity-comparison、 risk-reassessment | `logic-parity.mjs` で Node と一致 | 済。 risk-reassessment はストアに触れない判定だけを移し、 ロック付きの再審査サイクルと通知は段 3 でストアと一緒に移す |
 | 2 | CLI クライアント (ループバック API を呼ぶコマンド全部)、 `guard-push`、 `config`、 `version`、 `push --handoff` | 偽の Revisor API 相手に要求・出力・終了コードが一致 | 済。 2a (設定の暗号化・`config`・`secret`・ループバック API の呼び出し・PR / リポ / 待ち行列の操作コマンド) と 2b (`guard-push`: 送り先リモートの解決、 送る履歴の差分とコミットメッセージの漏えい・公開できない語の検査、 判定の記録) は済。 2c (`release`・`repo notify`・`version show` / `set` / `services`・`push` (枝の公開)・`push --handoff`) も済 |
 | 3 | 状態 DB (SQLite の `revisor.db` を今のスキーマのまま)、 待ち行列、 保持期間の掃除 | `test/shared` の DB 契約テストの各ケースが C++ で通る | 済 (ストア層)。 DB の口 (`db_port`)、 `revisor-db` (meta・採番・一覧の版)、 塊の置き場 (`pull_request_blobs`、 gzip と SHA-256、 旧テキスト表の読み・移し替え)、 PR とリポジトリのストア、 待ち行列 (列と索引、 前回の審査の分離、 終わった job の要約)、 push handoff の台帳、 保持期間の掃除 (PR・待ち行列・台帳・ワーカーのログ) を移した。 `store-parity.mjs` が DB 契約と保持期間の契約の全ケースと旧 JSON の取り込みを Node・C++・同じファイルでの混在の 4 通りで流し、 一致する。 保持期間の定期実行 (`retention-schedule`)・運用者の道具 (`state-retention-tool`)・ロック付きの再審査サイクルはサーバと一緒に段 4 で移す |
-| 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 途中。 4a (HTTP/1.1 の受け口と WebSocket の土台、 設定の settings・allowed-hosts) 済、 4b (要求の振り分け: `/v1` の API、 CLI 用の口 (`server-cli-api`)、 UI 用の `/api`、 クイズの 2 つの接頭辞、 ページと CSP、 `/health`、 WebSocket の受け入れ) 済、 4c (`http-parity.mjs` で Node の handler と突き合わせ) 済、 4d (サービスの口を実ストアにつなぐ `StoreServices`、 `services-parity.mjs` で Node の `LocalPrService` と突き合わせ) 済、 4e (UI のページを `native/scripts/gen-ui-pages.mjs` で Node の描画から `ui_pages.inc` に生成して埋め込み、 CI の `--check` で古ければ落とす。 `http-parity.mjs` のページの要求も埋め込みのページで比べる) 済。 残りは 4f (`serve`・イベントの配信・保持期間の定期実行・`state-retention-tool`・ロック付きの再審査サイクル) |
+| 4 | HTTP サーバと API (Lapilli::net)、 UI (今の HTML とスクリプトを資産として埋め込む)、 WebSocket | server / server-cli-api / ui のテストの要求に同じ応答 | 途中。 4a (HTTP/1.1 の受け口と WebSocket の土台、 設定の settings・allowed-hosts) 済、 4b (要求の振り分け: `/v1` の API、 CLI 用の口 (`server-cli-api`)、 UI 用の `/api`、 クイズの 2 つの接頭辞、 ページと CSP、 `/health`、 WebSocket の受け入れ) 済、 4c (`http-parity.mjs` で Node の handler と突き合わせ) 済、 4d (サービスの口を実ストアにつなぐ `StoreServices`、 `services-parity.mjs` で Node の `LocalPrService` と突き合わせ) 済、 4e (UI のページを `native/scripts/gen-ui-pages.mjs` で Node の描画から `ui_pages.inc` に生成して埋め込み、 CI の `--check` で古ければ落とす。 `http-parity.mjs` のページの要求も埋め込みのページで比べる) 済、 4f の前半 (`revisor-native serve`: 実ストアと HTTP・WebSocket、 ストアのイベントの配信、 保持期間の定期実行。 `serve-parity.mjs` で `startRevisor` と突き合わせ) 済。 残りは 4f の後半 (`state-retention-tool`・ロック付きの再審査サイクル) |
 | 5 | 審査ワーカー、 runner、 git worktree、 登録テスト・Anatomia・Augur・codex-security・LLM の起動、 マージ・公開・リリース、 GitHub App | 本番の横で同じ PR を審査し (影運転)、 判定が一致 | 未着手 |
 | 6 | Praesidium、 cloud-build、 クイズ、 ネイティブ依存の脆弱性 | C++ にするか Node の別プロセスで残すかを決めて実施 | 未着手 |
 | 7 | Excubitor catalog の起動を C++ へ、 main へのマージ、 Node 版の削除 | 持ち主の指示 | 指示待ち |
@@ -73,6 +73,8 @@ onEvent の中身と、 最後の DB (sqlite_master をそのまま、 各表の
 
 段 4e の UI のページは、 Node の `render*Page` を仮のセッショントークンで描いた HTML を `native/src/server/ui_pages.inc` に文字列の断片として持ち、 C++ が要求ごとに本物のトークンへ置き換える。 トークンは base64url なので、 nonce 属性にも JSON の文字列にもそのまま入り、 置き換えた結果は本物のトークンで描いた HTML と同じバイトになる (生成のスクリプトが別のトークンで描き直して確かめる)。 `src/ui-*` を変えたら `node native/scripts/gen-ui-pages.mjs` で作り直す。 CI は `--check` で生成物が今のページと違えば落ちる。
 
+段 4f の `revisor-native serve [--port N]` は、 状態 DB の持ち主としてストアと待ち行列を開き、 127.0.0.1 で API・CLI 用の口・UI のページ・`/v1/pr-events` を受け、 ストアの PR のイベントを WebSocket へ配り、 保持期間の掃除を起動の 1 分後と 6 時間ごとに走らせる (1 回に移す塊は 20 バッチまで、 VACUUM はしない、 ワーカーが居なければワーカーのログを回す)。 ポートを渡さなければ Excubitor のカタログから読む。 `serve-parity.mjs` は Node のストアで種の DB を作って 2 つに写し、 `startRevisor` と `revisor-native serve` を本物のソケットで並べて、 ページ・一覧・詳細・外部検証の書き込み・通知先の更新・認可の拒否の応答と、 書き込みで WebSocket に届く PR のイベントを比べる (セッショントークン・ポート・「今」の時刻は印に置き換える)。 段 5 まで、 C++ のサーバは審査ワーカーを起こさず、 登録 checkout の読み取りの確認も、 KVS からの中継も、 二重書きの比較もしない。 本番の `revisor serve` を C++ に替えるのは段 6 で、 それまで本番は Node のまま。
+
 C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worker`、 `serve`) を「native CLI へ未移植」と言って終了コード 1 で止まる。
 別のコマンドへ落ちて黙って動くことはない。
 
@@ -98,6 +100,7 @@ C++ の CLI はまだ移していないコマンド (`cloud-build`、 `run-worke
 | 2 MiB を超える要求本文を、 C++ は受け口で 413 にして接続を閉じる。 Node は読みながら 64 KiB を超えた所で「Request body is too large.」の 400 にする | 64 KiB から 2 MiB までは両方とも同じ 400。 大きな本文を受けるルートはなく、 メモリを守る側に倒した |
 | C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS の口は段 5 で移す。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
 | クイズのサービスを C++ のサーバは持たないので、 クイズの経路は 503 (サービスなし) を返す | クイズは段 5 で移す |
+| `revisor-native serve` は起動時に審査ワーカーを起こさず、 登録 checkout が読めるかも確かめない。 KVS からの PR の変化の中継と二重書きの毎晩の比較も持たない | どれも git・ワーカー・KVS を要り、 段 5 で移す。 段 6 で本番を替えるまでは Node の `revisor serve` が持つ |
 
 ### 判断ロジックの入力
 

@@ -76,3 +76,5 @@ jobs:
         run: node native/tests/parity/http-parity.mjs --bin native/build/revisor-native
       - name: Stage 4 server services on the real stores, parity with LocalPrService and the stores
         run: node native/tests/parity/services-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 `revisor-native serve` next to src/server.mjs startRevisor on one seeded DB
+        run: node native/tests/parity/serve-parity.mjs --bin native/build/revisor-native
