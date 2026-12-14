@@ -74,7 +74,7 @@ function mulberry32(seed) {
   };
 }
 
-function generator(seed) {
+export function generator(seed) {
   const random = mulberry32(seed);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const chance = (p) => random() < p;

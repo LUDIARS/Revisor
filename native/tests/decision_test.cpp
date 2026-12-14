@@ -1,9 +1,11 @@
 #include "common/js_ops.hpp"
+#include "logic/complexity_comparison.hpp"
 #include "logic/human_decision.hpp"
 #include "logic/merge_risk.hpp"
 #include "logic/pr_disposition.hpp"
 #include "logic/review_gate.hpp"
 #include "logic/review_plan.hpp"
+#include "logic/risk_reassessment.hpp"
 
 #include "lapilli/test/check.hpp"
 
@@ -104,4 +106,45 @@ LAPILLI_TEST("a person may lift a Genius card hold but not a failed test") {
     hold["reviewer"] = "claude";
     LAPILLI_CHECK(logic::has_concrete_review_failure(&hold));
     LAPILLI_CHECK(!logic::is_human_overrideable_review_hold(&hold));
+}
+
+namespace {
+Json complexity_side(const Json& functions) {
+    return Json{{"complexity", Json{{"functions", functions.size()}, {"score", 80}}},
+                {"functionComplexity",
+                 Json{{"version", 1}, {"metric", "call-out-degree-plus-one"}, {"functions", functions}}}};
+}
+Json row(const char* key, const char* hash, int value) {
+    return Json{{"key", key}, {"structuralHash", hash ? Json(hash) : Json(nullptr)}, {"value", value}};
+}
+} // namespace
+
+LAPILLI_TEST("complexity compares matched functions and ignores a new one") {
+    const Json before = complexity_side(Json::array({row("a", "h1", 1), row("b", "h2", 2)}));
+    const Json after = complexity_side(Json::array({row("a", "h9", 5), row("moved", "h2", 2), row("c", "h3", 9)}));
+    const Json out = logic::compare_complexity(&before, &after);
+    LAPILLI_CHECK_EQ(out["mode"].get<std::string>(), std::string("matched-functions"));
+    LAPILLI_CHECK_EQ(out["compared"].get<int>(), 2);
+    LAPILLI_CHECK_EQ(out["added"].get<int>(), 1);
+    LAPILLI_CHECK_EQ(out["addedMaximum"].get<int>(), 9);
+    LAPILLI_CHECK_EQ(out["regressions"].size(), std::size_t{1});
+    LAPILLI_CHECK_EQ(out["delta"].get<int>(), -50);
+    const Json twin = complexity_side(Json::array({row("a", "h1", 1), row("a", "h2", 1)}));
+    LAPILLI_CHECK_EQ(logic::compare_complexity(&twin, &after)["reason"].get<std::string>(),
+                     std::string("Ambiguous existing function identities"));
+}
+
+LAPILLI_TEST("a high-risk PR is reviewed once more, then held") {
+    Json pr = Json{{"status", "open"}, {"checkStatus", "test_ok"}, {"mergeRisk", Json{{"score", 140}}}};
+    const Json on = true;
+    LAPILLI_CHECK_EQ(logic::risk_reassessment_action(&pr, &on), std::string("retry"));
+    pr["riskReassessment"] = Json{{"state", "reserved"}, {"originJobId", "j0"}};
+    LAPILLI_CHECK_EQ(logic::risk_reassessment_action(&pr, &on), std::string("hold"));
+    const Json job = Json{{"id", "j1"}, {"request", Json{{"riskReassessment", true}, {"headSha", "h"}}}};
+    const Json done = logic::completed_risk_cycle(&pr, &job, nullptr);
+    LAPILLI_CHECK_EQ(done["riskReassessment"]["state"].get<std::string>(), std::string("completed"));
+    LAPILLI_CHECK_EQ(done["riskReassessment"]["reviewedHeadSha"].get<std::string>(), std::string("h"));
+    pr["riskReassessment"] = done["riskReassessment"];
+    pr["mergeRisk"]["score"] = 60;
+    LAPILLI_CHECK_EQ(logic::risk_reassessment_action(&pr, &on), std::string("clear"));
 }

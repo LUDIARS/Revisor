@@ -27,8 +27,11 @@ import * as reviewGate from "../../../src/review-gate.mjs";
 import * as mergeRisk from "../../../src/merge-risk.mjs";
 import * as prDisposition from "../../../src/pr-disposition.mjs";
 import * as autoMerge from "../../../src/auto-merge.mjs";
+import * as complexityComparison from "../../../src/complexity-comparison.mjs";
+import * as riskReassessment from "../../../src/risk-reassessment.mjs";
 
 import { decisionCalls } from "./decision-vectors.mjs";
+import { reviewCycleCalls } from "./review-cycle-vectors.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -65,6 +68,8 @@ const MODULES = {
   "merge-risk": mergeRisk,
   "pr-disposition": prDisposition,
   "auto-merge": autoMerge,
+  "complexity-comparison": complexityComparison,
+  "risk-reassessment": riskReassessment,
 };
 
 function runNode(fn, args) {
@@ -403,6 +408,7 @@ function buildCalls(options) {
   calls.push({ fn: "host-identifiers.enabledBuiltinDetectors", args: [] });
   calls.push(...confidentialCalls(options.termsDir, patches));
   calls.push(...decisionCalls(MODULES, classifications));
+  calls.push(...reviewCycleCalls());
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: [Array.from({ length: 65 }, (_, i) => `h${i}`)] });
   calls.push({ fn: "host-policy.normalizeAllowedHosts", args: ["x"] });
   return calls;

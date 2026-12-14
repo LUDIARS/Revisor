@@ -3,12 +3,14 @@
 #include "common/js_value.hpp"
 #include "common/js_ops.hpp"
 #include "logic/change_classification.hpp"
+#include "logic/complexity_comparison.hpp"
 #include "logic/external_verification.hpp"
 #include "logic/human_decision.hpp"
 #include "logic/merge_risk.hpp"
 #include "logic/pr_disposition.hpp"
 #include "logic/review_gate.hpp"
 #include "logic/review_plan.hpp"
+#include "logic/risk_reassessment.hpp"
 #include "logic/confidential_terms.hpp"
 #include "logic/host_identifiers.hpp"
 #include "logic/host_policy.hpp"
@@ -375,6 +377,14 @@ const std::map<std::string, Handler>& handlers() {
          [](const Json& a) -> Json { return logic::decide_pull_requests(arg(a, 0), value_arg(a, 1)); }},
         {"auto-merge.autoMergeDecision",
          [](const Json& a) -> Json { return logic::auto_merge_decision(arg(a, 0), value_arg(a, 1)); }},
+        // ---- complexity-comparison.mjs / risk-reassessment.mjs
+        {"complexity-comparison.compareComplexity",
+         [](const Json& a) -> Json { return logic::compare_complexity(value_arg(a, 0), value_arg(a, 1)); }},
+        {"risk-reassessment.riskReassessmentAction",
+         [](const Json& a) -> Json { return logic::risk_reassessment_action(value_arg(a, 0), value_arg(a, 1)); }},
+        {"risk-reassessment.resetRiskCycleProjection", [](const Json&) -> Json { return logic::reset_risk_cycle_projection(); }},
+        {"risk-reassessment.completedRiskCycle",
+         [](const Json& a) -> Json { return logic::completed_risk_cycle(value_arg(a, 0), value_arg(a, 1), value_arg(a, 2)); }},
     };
     return table;
 }

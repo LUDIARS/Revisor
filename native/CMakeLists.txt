@@ -57,6 +57,8 @@ add_library(revisor_native_logic STATIC
   src/logic/review_gate.cpp
   src/logic/merge_risk.cpp
   src/logic/pr_disposition.cpp
+  src/logic/complexity_comparison.cpp
+  src/logic/risk_reassessment.cpp
   src/tools/eval.cpp)
 target_include_directories(revisor_native_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_logic PUBLIC revisor_native_common Lapilli::core)
