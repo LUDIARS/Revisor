@@ -9,9 +9,11 @@
 //   revisor-native state-retention  the operator's retention tool (scripts/state-retention.mjs)
 //   revisor-native workspace        calls the worker's process / Git workspace layer (workspace-parity.mjs)
 //   revisor-native checks           calls the registered-check launchers (checks-parity.mjs)
+//   revisor-native review-tools     calls the Anatomia / codex-security / reviewer helpers (review-tools-parity.mjs)
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
 #include "tools/checks_runner.hpp"
+#include "tools/review_tools_runner.hpp"
 #include "tools/workspace_runner.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
 #include "tools/retention_tool.hpp"
@@ -39,7 +41,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | checks\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | checks | review-tools\n";
     return 2;
 }
 
@@ -85,6 +87,7 @@ int main(int argc, char** argv) {
     if (command == "serve-bridge") return revisor::tools::run_serve_bridge();
     if (command == "workspace") return revisor::tools::run_workspace_protocol();
     if (command == "checks") return revisor::tools::run_checks_protocol();
+    if (command == "review-tools") return revisor::tools::run_review_tools_protocol();
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
     if (command == "services") return revisor::tools::run_services_protocol();

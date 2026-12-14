@@ -84,3 +84,5 @@ jobs:
         run: node native/tests/parity/workspace-parity.mjs --bin native/build/revisor-native
       - name: Stage 5b registered tests, Praesidium preflight, C++ code checks and dependency row parity
         run: node native/tests/parity/checks-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5b Anatomia, codex-security, reviewer launch, prompt and report parity
+        run: node native/tests/parity/review-tools-parity.mjs --bin native/build/revisor-native

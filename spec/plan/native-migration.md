@@ -49,7 +49,16 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    `REVISOR_NODE` (既定 `node`)、 その置き場は `REVISOR_NODE_ROOT` (既定は実行ファイルから上へ
    `@ludiars/revisor` の package.json を探す)。 既知の違い: 依存の行の橋渡しそのものが動かないとき、
    C++ は「the C++ dependency check could not be run」のエラー行を出す (Node 版は同じ過程の中で動くので
-   この失敗がない)。 後半 (Anatomia の解析・孤立検出・審査ゲート、 codex-security、 LLM の起動) は次。
+   この失敗がない)。
+   後半も済: `native/src/worker/review_tools` と `revisor-native review-tools`。 Anatomia (初回の
+   プロジェクト解析、 PR 解析と二層ドメインの強制時の判定の保持、 プロジェクト全体の孤立数、 審査の
+   前段ゲートと解析できなかったときの止め方)、 codex-security (引数・専用の状態フォルダと綴り違いの
+   変数の除去・所見の取り出しと 200 文字の切り詰め・閾値の順位・終了コードの読み方・作業フォルダの
+   片付け)、 LLM の起動 (用途ごとの役割名・強制モデル・codex の sandbox と WSL 経路の引数と引用・
+   Claude のセッション記録からの容量判定・補助用途の容量切れ時の切り替え・失敗の分類)、 プロンプトと
+   反パターン観点と審査レポートの 171 手順が `review-tools-parity.mjs` で一致。 Anatomia は今も
+   Node のスクリプトなので `REVISOR_NODE` で起動する。 WSL 経路の one-shot の cli.js は
+   `REVISOR_NODE_ROOT` の下の `lib/lapilli` を指す。
 3. **5c 審査の流れ**: `runner.mjs` (通常の審査と部分検証)、 `review-work.mjs` の各段、 plan-advisor、
    pr-narrative、 Concordia からの作者の情報、 review-strategy、 Elegantia の反パターン、 test autofix。
    偽の道具一式で runner 全体を Node と突き合わせる。
