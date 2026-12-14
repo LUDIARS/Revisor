@@ -29,7 +29,12 @@ jobs:
         shell: pwsh
         run: |
           choco install openssl --no-progress -y
-          "OPENSSL_ROOT_DIR=C:\Program Files\OpenSSL-Win64" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # The package has installed to both of these over its versions.
+          $root = @("C:\Program Files\OpenSSL", "C:\Program Files\OpenSSL-Win64") |
+            Where-Object { Test-Path (Join-Path $_ "include\openssl\crypto.h") } | Select-Object -First 1
+          if (-not $root) { throw "OpenSSL headers not found after choco install" }
+          Write-Output "OpenSSL at $root"
+          "OPENSSL_ROOT_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Configure
         run: cmake -S native -B native/build -A x64
       - name: Build
