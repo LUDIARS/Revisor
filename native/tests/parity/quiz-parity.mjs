@@ -477,9 +477,11 @@ await settle("retry 13 b");
 await both("retry 13 c", () => node.service.retry("daily-2026-12-13"), "quizService.retry", "daily-2026-12-13");
 await both("retry missing", () => node.service.retry("nope"), "quizService.retry", "nope");
 
-// Merge quizzes: two per sweep, oldest first.
+// Merge quizzes: two per sweep, oldest first. The two generations of one sweep
+// run at once, and in C++ on two threads, so which one takes which queued reply
+// is not fixed: both get the same reply.
 await queue(validReply(["spec/architecture.md", "src.mjs"]));
-await queue(validReply(["src.mjs"]));
+await queue(validReply(["spec/architecture.md", "src.mjs"]));
 await both("sweep 1", () => node.service.sweepMerged(), "quizService.sweepMerged");
 await settle("sweep 1");
 // Each later sweep runs a second on, so the merge quizzes differ in created_at.
@@ -520,9 +522,11 @@ for (const [label, input] of [["list", {}], ["list daily", { kind: "daily" }], [
     { kind: input.kind ?? null, ...(input.limit === undefined ? {} : { limit: input.limit }) });
 }
 
+// The calls and log lines of generations that ran at once come in no fixed order.
+const unordered = (items) => items.map((item) => JSON.stringify(item)).sort();
 const nodePrompts = node.state.prompts;
-same("prompts", nodePrompts, await nativeValue("world.prompts"));
-const logShape = (logs) => logs.map((entry) => ({ event: entry.event, repository: entry.fields.repository }));
+same("prompts", unordered(nodePrompts), unordered(await nativeValue("world.prompts")));
+const logShape = (logs) => unordered(logs.map((entry) => ({ event: entry.event, repository: entry.fields.repository })));
 same("logs", logShape(node.state.logs), logShape(await nativeValue("world.logs")));
 
 // The scenario reached every outcome it means to compare.
