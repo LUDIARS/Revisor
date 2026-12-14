@@ -455,6 +455,36 @@ void write_webhook_secret(std::string_view name, std::string_view url, const Env
     write_config(file);
 }
 
+std::optional<std::string> optional_discord_webhook_url(const Env& env) {
+    const ConfigFile file = read_config(env);
+    const Json* blob = secret(file, "discordWebhookUrl");
+    if (blob == nullptr) return std::nullopt;
+    try {
+        const std::string value = js::trim(decrypt_string(blob, read_master_key(file.path, env)));
+        if (!is_discord_webhook_url(value)) throw CliError("invalid webhook URL");
+        return value;
+    } catch (const std::exception&) {
+        throw CliError("Discord webhook URL could not be decrypted.");
+    }
+}
+
+std::optional<std::string> optional_webhook_secret(std::string_view name, const Env& env) {
+    static const js::JsRegex name_pattern("^webhook\\.[A-Za-z0-9_.-]+$");
+    const std::string key = js::trim(name);
+    if (!name_pattern.test(key)) throw CliError("Webhook secret name must be webhook.<name>.");
+    const ConfigFile file = read_config(env);
+    const Json* blob = secret(file, key);
+    if ((blob == nullptr || blob->is_null()) && key == "webhook.discord") blob = secret(file, "discordWebhookUrl");
+    if (blob == nullptr) return std::nullopt;
+    try {
+        const std::string value = js::trim(decrypt_string(blob, read_master_key(file.path, env)));
+        if (!is_discord_webhook_url(value) && !is_slack_webhook_url(value)) throw CliError("invalid webhook URL");
+        return value;
+    } catch (const std::exception&) {
+        throw CliError("Webhook secret '" + key + "' could not be decrypted.");
+    }
+}
+
 bool is_discord_webhook_url(std::string_view value) {
     static const js::JsRegex pattern("^https:\\/\\/(?:discord\\.com|discordapp\\.com)\\/api\\/webhooks\\/\\d+\\/[\\w-]+$");
     return pattern.test(js::trim(value));

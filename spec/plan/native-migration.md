@@ -114,9 +114,12 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
      (一覧などの読み出しは待たない)。 push ガードのフックは JS ランタイムを通さず、 同じ場所にある C++ の
      `revisor` CLI の `guard-push` を直接呼ぶ。 Augur の契約ラッパーは移さない。 マージ失敗のサービスログの
      `detail` には JS のスタックが付かない。
-   - まだ: 保留中の公開 (publishPending)、 リリースのサービス、 GitHub App、 通知 (Discord の webhook、
-     Concordia のチャット・注入、 リポの通知、 審査完了の通知、 再審査の通知)。 通知の口はそれまで空で、
-     サービスは「通知なし」として進む。 リスク通知だけはつないである。
+   - 済み (通知): `worker/notices` に Discord / Slack の webhook、 Concordia のセッション注入とチャット投稿、
+     PR のライフサイクル通知、 リポごとの通知先 (`discord:` / `slack:` / `concordia`)、 審査失敗の詳細、
+     審査完了の通知と 1 回だけ送る記録 (completionNotice)、 暗号化した webhook 設定の読み出しを移し、
+     ReviewContext の announceLifecycle・審査完了・再審査・リスク通知の口につないだ。
+     `notice-parity.mjs` が同じ入力を Node と C++ に流し、 送る URL と本文・戻り値・ストアへの記録を比べる。
+   - まだ: 保留中の公開 (publishPending)、 リリースのサービス、 GitHub App。
 6. **5f 影運転**: 本番の状態 DB の写しと同じ PR を C++ のワーカーに審査させ、 判定を Node の判定と比べる
    道具と手順。 本番の横で走らせるのは持ち主の PC で、 本番の状態・枝には書かない。 走らせる日は
    持ち主が決める。

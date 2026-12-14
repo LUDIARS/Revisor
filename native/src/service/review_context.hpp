@@ -2,9 +2,9 @@
 // persistent queue and LocalPrService wired with the real collaborators, as the server, the worker
 // and a one-shot CLI each need them.
 //
-// The lifecycle, review-restart and completion notifications (Discord, Concordia chat, repository
-// notifications) come with the notification step of stage 5e; until then those notifiers are left
-// out, which LocalPrService and the reporter read as "no notifier". The risk notice is wired.
+// The notifiers are the Node ones: the lifecycle notice (repository targets on a merge, then
+// Revisor's Discord webhook or the submitting session's Concordia chat), the risk notice, the
+// review restart and the completion notice (Concordia session inject, recorded on the PR).
 #pragma once
 
 #include "cli/context.hpp"
@@ -13,6 +13,7 @@
 #include "store/job_store.hpp"
 #include "store/state_store.hpp"
 #include "worker/local_reporter.hpp"
+#include "worker/notices.hpp"
 #include "worker/worker_spawn.hpp"
 
 #include "lapilli/json.hpp"
@@ -32,6 +33,14 @@ namespace revisor::service {
  * push guard (the native `revisor` CLI next to this executable runs guard-push) and the risk notice.
  */
 LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, const std::string& cwd);
+
+/**
+ * announceLifecycle(event, pullRequest) of createReviewContext: on merged / bypass_merged the
+ * repository's "merged" targets first, then Revisor's Discord webhook when one is configured, else
+ * the submitting session's 報告 channel through Concordia.
+ */
+void announce_lifecycle(const std::string& event, const Json& pull_request, store::LocalPrStore& store,
+                        const cli::Env& env, const std::string& cwd, const worker::NoticePost& post);
 
 struct ReviewContextOptions {
     cli::Env env = cli::Env::current();
@@ -75,6 +84,7 @@ private:
     std::unique_ptr<worker::PersistentReviewQueue> queue_;
     merge::PublicationCoordinator coordinator_;
     std::unique_ptr<LocalPrService> service_;
+    worker::NoticePost post_;
     std::mutex calls_;
     bool closed_ = false;
 };

@@ -101,6 +101,7 @@ add_library(revisor_native_worker STATIC
   src/worker/workspace.cpp
   src/worker/registered_checks.cpp
   src/worker/review_tools.cpp
+  src/worker/notices.cpp
   src/worker/review_flow.cpp
   src/worker/review_runner.cpp
   src/worker/local_reporter.cpp
@@ -177,7 +178,8 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/checks_runner.cpp
   src/tools/review_tools_runner.cpp
   src/tools/review_flow_calls.cpp
-  src/tools/reporter_calls.cpp)
+  src/tools/reporter_calls.cpp
+  src/tools/notice_calls.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp

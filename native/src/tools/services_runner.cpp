@@ -45,7 +45,7 @@ int run_services_protocol() {
     const cli::Env env(std::move(variables));
     store::LocalPrStore state(env);
     store::JobStore jobs(env);
-    server::StoreServices services(state, jobs, {env, {}, {}});
+    server::StoreServices services(state, jobs, {env, {}, {}, {}});
     Json ready = Json::object();
     ready["ready"] = true;
     send(ready);

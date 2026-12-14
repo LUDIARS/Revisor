@@ -2,6 +2,8 @@
 
 #include "tools/review_flow_calls.hpp"
 #include "tools/reporter_calls.hpp"
+#include "tools/notice_calls.hpp"
+#include "cli/context.hpp"
 
 #include "worker/registered_checks.hpp"
 #include "worker/review_tools.hpp"
@@ -97,6 +99,7 @@ Json call(const std::string& name, const Json& args) {
     const Json* a2 = arg(args, 2);
     if (std::optional<Json> flow = review_flow_call(name, args)) return *flow;
     if (std::optional<Json> reporter = reporter_call(name, args)) return *reporter;
+    if (std::optional<Json> notice = notice_call(name, args)) return *notice;
 
     // ---- Anatomia ----
     if (name == "ensureInitialAnalysis")
@@ -226,6 +229,9 @@ int run_review_tools_protocol() {
             if (!value.is_discarded()) answer["value"] = std::move(value);
         } catch (const js::ThrownError& error) {
             answer["error"] = Json{{"name", error.name()}, {"message", error.what()}};
+        } catch (const cli::CliError& error) {
+            // CliError is the C++ side of RevisorError (src/errors.mjs).
+            answer["error"] = Json{{"name", "RevisorError"}, {"message", error.what()}};
         } catch (const std::exception& error) {
             answer["error"] = Json{{"name", "Error"}, {"message", error.what()}};
         }

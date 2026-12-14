@@ -39,6 +39,13 @@ void remove_discord_webhook_url(const Env& env);
 void write_github_app_credentials(std::string_view app_id, std::string_view private_key, const Env& env);
 void remove_github_app_credentials(const Env& env);
 void write_webhook_secret(std::string_view name, std::string_view url, const Env& env);
+/** optionalDiscordWebhookUrl(env): nullopt when unset; throws CliError when set but unreadable. */
+std::optional<std::string> optional_discord_webhook_url(const Env& env);
+/**
+ * optionalWebhookSecret(name, env): the Discord or Slack URL stored as `webhook.<name>` (the former
+ * discordWebhookUrl stands in for webhook.discord); nullopt when unset, CliError when unreadable.
+ */
+std::optional<std::string> optional_webhook_secret(std::string_view name, const Env& env);
 
 /** isDiscordWebhookUrl / isSlackWebhookUrl (on the trimmed text). */
 bool is_discord_webhook_url(std::string_view value);

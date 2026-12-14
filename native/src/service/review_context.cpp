@@ -128,18 +128,54 @@ LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, cons
         };
         return worker::notify_risk_system(&base_url, &event_value, &pull_request, transport);
     };
-    // The lifecycle (Discord webhook / Concordia chat / repository notification) and review-restart
-    // notifiers arrive with the notification step of stage 5e; left empty, the service skips them.
+    // notify_lifecycle and notify_review_restart need the state store: ReviewContext sets them.
     options.now = [] { return worker::iso_now(); };
     options.write_stderr = [](const std::string& text) { std::cerr << text << std::flush; };
     return options;
 }
 
+void announce_lifecycle(const std::string& event, const Json& pull_request, store::LocalPrStore& store,
+                        const cli::Env& env, const std::string& cwd, const worker::NoticePost& post) {
+    const Json event_value(event);
+    if (event == "merged" || event == "bypass_merged") {
+        const Json* name = js::get(&pull_request, "repository");
+        Json repository = store.get_repository(name == nullptr ? Json(Json::value_t::discarded) : *name);
+        Json input = Json::object();
+        input["repository"] = repository.is_discarded() ? Json(nullptr) : repository;
+        input["event"] = "merged";
+        input["text"] = worker::pull_request_lifecycle_message(&event_value, &pull_request);
+        worker::RepositoryNotifyDeps deps = worker::default_repository_notify_deps(env, cwd);
+        deps.post = post;
+        worker::notify_repository_event(input, deps);
+    }
+    if (const std::optional<std::string> webhook = cli::config::optional_discord_webhook_url(env)) {
+        const Json url(*webhook);
+        worker::notify_pull_request_lifecycle_webhook(&event_value, &pull_request, &url, post);
+        return;
+    }
+    const Json enabled(true);
+    const std::optional<std::string> base = worker::optional_concordia_url(cwd, &enabled);
+    const Json base_url = base ? Json(*base) : Json(nullptr);
+    worker::notify_pull_request_lifecycle(&event_value, &pull_request, &base_url, post);
+}
+
+namespace {
+
+/** optionalConcordiaUrl(cwd, readSettings(env).concordiaContextEnabled), as a JSON value. */
+Json session_notice_url(const cli::Env& env, const std::string& cwd) {
+    const Json settings = cli::config::read_settings(env);
+    const std::optional<std::string> base = worker::optional_concordia_url(cwd, js::get(&settings, "concordiaContextEnabled"));
+    return base ? Json(*base) : Json(nullptr);
+}
+
+} // namespace
+
 ReviewContext::ReviewContext(ReviewContextOptions options)
     : options_(std::move(options)),
       store_(options_.env, state_options(options_)),
       jobs_(options_.env),
-      coordinator_(store_.path() + ".publication") {
+      coordinator_(store_.path() + ".publication"),
+      post_(worker::default_notice_post()) {
     reporter_store_.get_pull_request = [this](const Json& id) { return store_.get_pull_request(id); };
     reporter_store_.update_pull_request = [this](const Json& id, const Json& patch) {
         store_.update_pull_request(id, optional_patch(patch));
@@ -158,6 +194,18 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     reporter_options.after_completed = [this](const Json& id) {
         if (service_) service_->auto_merge_if_eligible(id);
     };
+    reporter_options.notify_completion = [this](const Json& pull_request) {
+        worker::deliver_completion_notice(
+            reporter_store_, pull_request,
+            [this](const Json& current) {
+                const Json base_url = session_notice_url(options_.env, options_.cwd);
+                return worker::notify_review_completion(&current, &base_url, post_);
+            },
+            worker::iso_now, {});
+    };
+    reporter_options.notify_review_status = [this](const std::string& event, const Json& pull_request) {
+        announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
+    };
     reporter_ = std::make_unique<worker::LocalPrReporter>(reporter_store_, reporter_options);
 
     worker::PersistentQueueOptions queue_options;
@@ -173,6 +221,16 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     service_options.queue.submit = [this](const Json& request, bool force) { return queue_->submit(request, force); };
     service_options.queue.promote = [this](const Json& id) { return queue_->promote(id); };
     service_options.publication_coordinator = &coordinator_;
+    service_options.notify_lifecycle = [this](const std::string& event, const Json& pull_request) {
+        announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
+    };
+    service_options.notify_review_restart = [this](const Json& pull_request, const std::string& reason) {
+        const Json base_url = session_notice_url(options_.env, options_.cwd);
+        merge::notify_review_restart(&pull_request, reason, &base_url, [this](const Json& message) {
+            return Json(worker::notify_concordia(js::get(&message, "baseUrl"), js::get(&message, "sessionId"),
+                                                 js::get(&message, "text"), post_));
+        });
+    };
     service_ = std::make_unique<LocalPrService>(std::move(service_options));
 }
 
