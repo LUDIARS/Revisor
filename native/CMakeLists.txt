@@ -79,6 +79,7 @@ add_library(revisor_native_cli STATIC
   src/cli/git.cpp
   src/cli/local_pr_commands.cpp
   src/cli/push_guard.cpp
+  src/cli/push_guard_install.cpp
   src/cli/simple_commands.cpp
   src/cli/service_log.cpp
   src/cli/github_access.cpp
@@ -165,6 +166,11 @@ if(REVISOR_NATIVE_SQLITE)
   add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp)
   target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
   revisor_configure_target(revisor_native_worker_store)
+
+  # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
+  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp)
+  target_link_libraries(revisor_native_service PUBLIC revisor_native_merge revisor_native_worker_store revisor_native_store)
+  revisor_configure_target(revisor_native_service)
 endif()
 
 add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp src/tools/merge_runner.cpp
@@ -174,9 +180,9 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/reporter_calls.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
-  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp
+  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
     src/tools/worker_command.cpp)
-  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"

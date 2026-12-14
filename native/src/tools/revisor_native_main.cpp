@@ -5,6 +5,7 @@
 //   revisor-native store            drives the state stores line by line (store-parity.mjs)
 //   revisor-native serve-bridge     the HTTP server with services answered by http-parity.mjs
 //   revisor-native services         calls the store-backed server services (services-parity.mjs)
+//   revisor-native local-pr         drives the LocalPrService write paths (local-pr-parity.mjs)
 //   revisor-native serve [--port N] the native server on the real state DB (stage 4)
 //   revisor-native state-retention  the operator's retention tool (scripts/state-retention.mjs)
 //   revisor-native workspace        calls the worker's process / Git workspace layer (workspace-parity.mjs)
@@ -18,6 +19,7 @@
 #include "tools/checks_runner.hpp"
 #include "tools/review_tools_runner.hpp"
 #include "tools/workspace_runner.hpp"
+#include "tools/local_pr_runner.hpp"
 #include "tools/merge_runner.hpp"
 #include "worker/stage_child.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
@@ -47,7 +49,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | review-stage\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | review-stage\n";
     return 2;
 }
 
@@ -99,6 +101,7 @@ int main(int argc, char** argv) {
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
     if (command == "services") return revisor::tools::run_services_protocol();
+    if (command == "local-pr") return revisor::tools::run_local_pr_protocol();
     if (command == "state-retention") return revisor::tools::run_retention_tool(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "serve") return revisor::tools::run_serve(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "run-worker") return revisor::tools::run_worker_command(std::vector<std::string>(argv + 2, argv + argc));
