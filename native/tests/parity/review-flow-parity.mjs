@@ -623,7 +623,8 @@ for (const step of steps) {
   if (Array.isArray(step)) {
     [name, callArgs] = step;
     const root = join(work, "steps");
-    cpSync(fixture, root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+    cpSync(fixture, root, { recursive: true });
     const filled = JSON.parse(JSON.stringify(callArgs).replaceAll(ROOT, root));
     outcomes.node = mask(await nodeCall(name, filled), root);
     outcomes.native = mask(await native.call(name, filled), root);
