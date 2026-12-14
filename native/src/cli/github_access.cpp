@@ -103,7 +103,66 @@ bool parses_as_date(const Json* value) {
     return iso.test(value->get<std::string>());
 }
 
+struct IssuedToken {
+    std::string token;
+    std::optional<double> expires_ms;
+};
+
+/** Date.parse of an expires_at GitHub writes: YYYY-MM-DDTHH:MM:SS[.fff](Z|±HH:MM); nullopt otherwise. */
+std::optional<double> parse_expiry_ms(const std::string& text) {
+    const auto digits = [&](std::size_t at, std::size_t count) -> int {
+        if (at + count > text.size()) return -1;
+        int out = 0;
+        for (std::size_t i = at; i < at + count; ++i) {
+            if (text[i] < '0' || text[i] > '9') return -1;
+            out = out * 10 + (text[i] - '0');
+        }
+        return out;
+    };
+    const int year = digits(0, 4), month = digits(5, 2), day = digits(8, 2);
+    const int hour = digits(11, 2), minute = digits(14, 2), second = digits(17, 2);
+    if (year < 0 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || minute < 0 || second < 0
+        || text.size() < 20 || text[4] != '-' || text[7] != '-' || text[10] != 'T' || text[13] != ':' || text[16] != ':')
+        return std::nullopt;
+    std::size_t at = 19;
+    double fraction = 0;
+    if (text[at] == '.') {
+        std::size_t end = at + 1;
+        double scale = 100;
+        while (end < text.size() && text[end] >= '0' && text[end] <= '9') {
+            fraction += (text[end] - '0') * scale;
+            scale /= 10;
+            ++end;
+        }
+        if (end == at + 1) return std::nullopt;
+        at = end;
+    }
+    long long offset_minutes = 0;
+    if (at < text.size() && text[at] == 'Z' && at + 1 == text.size()) {
+    } else if (at + 6 == text.size() && (text[at] == '+' || text[at] == '-') && text[at + 3] == ':') {
+        const int oh = digits(at + 1, 2), om = digits(at + 4, 2);
+        if (oh < 0 || om < 0) return std::nullopt;
+        offset_minutes = (text[at] == '-' ? -1 : 1) * (oh * 60LL + om);
+    } else {
+        return std::nullopt;
+    }
+    // days_from_civil (Howard Hinnant).
+    const int y = month <= 2 ? year - 1 : year;
+    const long long era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(y - era * 400);
+    const unsigned doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const long long days = era * 146097 + static_cast<long long>(doe) - 719468;
+    return static_cast<double>(((days * 24 + hour) * 60 + minute - offset_minutes) * 60 + second) * 1000.0 + fraction;
+}
+
+IssuedToken issue_installation_token(const config::GitHubAppCredentials& credentials, const Json* repository);
+
 std::string installation_token(const config::GitHubAppCredentials& credentials, const Json* repository) {
+    return issue_installation_token(credentials, repository).token;
+}
+
+IssuedToken issue_installation_token(const config::GitHubAppCredentials& credentials, const Json* repository) {
     if (repository == nullptr || !repository->is_string()) {
         js::throw_type_error(std::string("Cannot read properties of ") + (repository != nullptr && repository->is_null() ? "null" : "undefined")
                              + " (reading 'toLowerCase')");
@@ -130,11 +189,14 @@ std::string installation_token(const config::GitHubAppCredentials& credentials, 
     if (token == nullptr || !token->is_string() || token->get<std::string>().empty()) {
         throw CliError("GitHub returned an invalid installation token.");
     }
-    if (!parses_as_date(js::get(&issued.body, "expires_at"))) {
+    const Json* expires_at = js::get(&issued.body, "expires_at");
+    if (!parses_as_date(expires_at)) {
         throw CliError("GitHub returned an invalid installation-token expiry.");
     }
-    return token->get<std::string>();
+    return {token->get<std::string>(), parse_expiry_ms(expires_at->get<std::string>())};
 }
+
+} // namespace
 
 bool is_installation_not_found(const std::exception& error) {
     if (const auto* api = dynamic_cast<const GitHubApiError*>(&error)) {
@@ -144,8 +206,6 @@ bool is_installation_not_found(const std::exception& error) {
     static const js::JsRegex message("\\/installation returned 404\\b");
     return message.test(error.what());
 }
-
-} // namespace
 
 long long now_millis() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -204,6 +264,43 @@ std::string create_app_jwt(const std::string& app_id, const std::string& private
     }
     signature.resize(length);
     return unsigned_part + "." + lapilli::crypto::base64url_encode(signature);
+}
+
+GitHubAppClient::GitHubAppClient(config::GitHubAppCredentials credentials) : credentials_(std::move(credentials)) {
+    static const js::JsRegex kAppId("^\\d+$");
+    if (!kAppId.test(credentials_.app_id)) js::throw_type_error("GitHub App id is required.");
+    if (js::trim(credentials_.private_key).empty()) js::throw_type_error("GitHub App private key is required.");
+}
+
+std::string GitHubAppClient::installation_token(const std::string& repository) {
+    constexpr double kRefreshMarginMs = 2 * 60'000;
+    const std::string key = js::to_lower_case(repository);
+    {
+        std::lock_guard<std::mutex> guard(mutex_);
+        const auto cached = tokens_.find(key);
+        if (cached != tokens_.end() && cached->second.second - kRefreshMarginMs > static_cast<double>(now_millis()))
+            return cached->second.first;
+    }
+    const Json name(repository);
+    const IssuedToken issued = issue_installation_token(credentials_, &name);
+    if (issued.expires_ms) {
+        std::lock_guard<std::mutex> guard(mutex_);
+        tokens_[key] = {issued.token, *issued.expires_ms};
+    }
+    return issued.token;
+}
+
+Json GitHubAppClient::release_by_tag(const std::string& repository, const std::string& tag) {
+    const std::string token = installation_token(repository);
+    const GitHubResponse result = github_request(
+        "GET", "/repos/" + repository_path(repository) + "/releases/tags/" + lapilli::url::encode_uri_component(tag), token,
+        nullptr, {200, 404});
+    return result.status == 404 ? Json(nullptr) : result.body;
+}
+
+Json GitHubAppClient::create_release(const std::string& repository, const Json& release) {
+    const std::string token = installation_token(repository);
+    return github_request("POST", "/repos/" + repository_path(repository) + "/releases", token, &release, {201}).body;
 }
 
 GitHubAccess resolve_github_access(const Json& repository, const Env& env) {

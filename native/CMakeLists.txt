@@ -110,6 +110,17 @@ add_library(revisor_native_worker STATIC
 target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_worker)
 
+# Stage 5e: the merge path (merge-repository.mjs is in the worker library; base-relanding.mjs,
+# base-reconcile.mjs, checkout-sync.mjs, the publication records and what local-merge.mjs calls).
+add_library(revisor_native_merge STATIC
+  src/merge/publication_records.cpp
+  src/merge/checkout_sync.cpp
+  src/merge/base_relanding.cpp
+  src/merge/github_port.cpp
+  src/merge/base_reconcile.cpp)
+target_link_libraries(revisor_native_merge PUBLIC revisor_native_worker PRIVATE revisor_boost_regex)
+revisor_configure_target(revisor_native_merge)
+
 # Stage 4: the HTTP server (Boost.Beast, since Lapilli's server has no Upgrade), the routing of
 # server.mjs / ui-server.mjs / server-cli-api.mjs / quiz-http.mjs and the /v1/pr-events WebSocket.
 add_library(revisor_native_server STATIC
@@ -157,7 +168,7 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/review_tools_runner.cpp
   src/tools/review_flow_calls.cpp
   src/tools/reporter_calls.cpp)
-target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_boost_regex)
+target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp
     src/tools/worker_command.cpp)

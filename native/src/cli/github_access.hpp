@@ -4,8 +4,11 @@
 // src/plain-git-publication.mjs.
 #pragma once
 
+#include "cli/config_store.hpp"
 #include "cli/context.hpp"
 
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,6 +26,27 @@ public:
 private:
     int status_;
     std::string api_path_;
+};
+
+/** isInstallationNotFound(error): the App is not installed for the repository (installation 404). */
+bool is_installation_not_found(const std::exception& error);
+
+/**
+ * GitHubAppClient of src/github-app.mjs: installation tokens (kept per repository until two minutes
+ * before they expire), releaseByTag (null on 404) and createRelease.
+ */
+class GitHubAppClient {
+public:
+    /** Throws TypeError for a non-numeric App id or an empty private key. */
+    explicit GitHubAppClient(config::GitHubAppCredentials credentials);
+    std::string installation_token(const std::string& repository);
+    Json release_by_tag(const std::string& repository, const std::string& tag);
+    Json create_release(const std::string& repository, const Json& release);
+
+private:
+    config::GitHubAppCredentials credentials_;
+    std::mutex mutex_;
+    std::map<std::string, std::pair<std::string, double>> tokens_;
 };
 
 /** githubRemoteUrl(repository). */
