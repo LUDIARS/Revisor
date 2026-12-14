@@ -15,25 +15,11 @@ namespace {
 
 std::string catalog_dir() { return node_path::join({"Excubitor", "catalog"}); }
 
-std::optional<std::string> central_catalog(const std::string& cwd) {
-    const std::string candidate = node_path::join({find_workspace_root(cwd), catalog_dir(), "services.yaml"});
-    return exists(candidate) ? std::optional<std::string>(candidate) : std::nullopt;
-}
 
 std::optional<int> port_from_fragments(const std::string& root, std::string_view code) {
-    std::error_code error;
-    std::filesystem::directory_iterator it(lapilli::fs::from_utf8(root), error);
-    if (error) return std::nullopt;
-    // readdirSync lists in alphasort order (libuv's scandir).
-    std::vector<std::string> names;
-    for (const auto& entry : it) {
-        std::error_code type_error;
-        if (!entry.is_directory(type_error)) continue;
-        const std::u8string name = entry.path().filename().u8string();
-        names.emplace_back(name.begin(), name.end());
-    }
-    std::sort(names.begin(), names.end());
-    for (const std::string& name : names) {
+    const auto names = directory_names(root);
+    if (!names) return std::nullopt;
+    for (const std::string& name : *names) {
         const std::string fragment = node_path::join({root, name, "excubitor.catalog.yaml"});
         if (!exists(fragment)) continue;
         try {
@@ -46,6 +32,27 @@ std::optional<int> port_from_fragments(const std::string& root, std::string_view
 }
 
 } // namespace
+
+std::optional<std::vector<std::string>> directory_names(const std::string& root) {
+    std::error_code error;
+    std::filesystem::directory_iterator it(lapilli::fs::from_utf8(root), error);
+    if (error) return std::nullopt;
+    // readdirSync lists in alphasort order (libuv's scandir); a Dirent of a link is not a directory.
+    std::vector<std::string> names;
+    for (const auto& entry : it) {
+        std::error_code type_error;
+        if (!std::filesystem::is_directory(entry.symlink_status(type_error))) continue;
+        const std::u8string name = entry.path().filename().u8string();
+        names.emplace_back(name.begin(), name.end());
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+std::optional<std::string> central_catalog(const std::string& cwd) {
+    const std::string candidate = node_path::join({find_workspace_root(cwd), catalog_dir(), "services.yaml"});
+    return exists(candidate) ? std::optional<std::string>(candidate) : std::nullopt;
+}
 
 std::string find_workspace_root(const std::string& cwd) {
     std::string current = node_path::resolve({cwd});

@@ -97,7 +97,7 @@ Json ApiClient::call(const std::string& method, const std::string& path, const J
         case Kind::too_large: throw CliError("Revisor API response is too large.");
         case Kind::connect:
         case Kind::dns:
-        case Kind::protocol: throw CliError(unavailable_message(url->origin()));
+        case Kind::protocol: throw ServerUnavailableError(unavailable_message(url->origin()));
         default: throw CliError(failure.message);
         }
     }

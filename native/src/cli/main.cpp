@@ -5,6 +5,9 @@
 #include "cli/context.hpp"
 #include "cli/local_pr_commands.hpp"
 #include "cli/push_guard.hpp"
+#include "cli/service_versions.hpp"
+#include "cli/simple_commands.hpp"
+#include "common/node_path.hpp"
 #include "common/js_value.hpp"
 #include "lapilli/fs.hpp"
 
@@ -122,9 +125,9 @@ int run(const Args& args, const Io& io) {
     const Env env = Env::current();
     const auto at = [&](std::size_t i) -> std::string_view { return i < args.size() ? std::string_view(args[i]) : std::string_view("\x01"); };
 
-    if (args[0] == "release") not_ported(args, 1);
-    if (at(0) == "version" && at(1) == "services") not_ported(args, 2);
-    if (at(0) == "repo" && at(1) == "notify") not_ported(args, 2);
+    if (auto handled = run_release_command(args, env, io)) return *handled;
+    if (auto handled = run_service_version_command(args, env, io)) return *handled;
+    if (auto handled = run_repository_notify_command(args, env, io)) return *handled;
     if (args[0] == "cloud-build") not_ported(args, 1);
     if (auto handled = run_local_pr_command(args, env, io)) return *handled;
     if (args[0] == "run-worker" && args.size() == 1) not_ported(args, 1);
@@ -172,7 +175,19 @@ int run(const Args& args, const Io& io) {
         io.out << "GitHub App credentials removed.\n";
         return 0;
     }
-    if (at(0) == "version" && (at(1) == "show" || at(1) == "set")) not_ported(args, 2);
+    if (at(0) == "version" && at(1) == "show") {
+        const auto repo = option(args, "--repo");
+        io.out << read_local_version(repo ? *repo : node_path::cwd(), true) << "\n";
+        return 0;
+    }
+    if (at(0) == "version" && at(1) == "set") {
+        const auto repo = option(args, "--repo");
+        if (args.size() < 3 || args[2].empty() || args[2].rfind("--", 0) == 0) {
+            throw CliError("version set requires MAJOR.MINOR.PATCH.");
+        }
+        io.out << write_local_version(repo ? *repo : node_path::cwd(), args[2]) << "\n";
+        return 0;
+    }
     if (args[0] == "push") not_ported(args, 1);
     if (args[0] == "guard-push") return run_guard_push(args, env, io);
     if ((args[0] != "serve" && args[0] != "ui") || args.size() != 1) {

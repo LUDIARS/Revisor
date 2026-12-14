@@ -230,6 +230,91 @@ const badTermsFile = join(work, "files-terms-bad.json");
 writeFileSync(badTermsFile, "{ nope");
 const line = (localRef, localSha, remoteRef, remoteSha) => `${localRef} ${localSha} ${remoteRef} ${remoteSha}\n`;
 
+// `release` finds the service port in the Excubitor catalog above the current directory.
+mkdirSync(join(work, "Excubitor", "catalog"), { recursive: true });
+// The same catalog answers `version services`: a central services.yaml and a CRLF fragment.
+writeFileSync(join(work, "Excubitor", "catalog", "services.yaml"), [
+  "services:",
+  "  - code: other",
+  "    port: 1",
+  "  - code: revisor",
+  "    name: Revisor",
+  `    port: ${port}`,
+  "    cwd: ${ARS_ROOT}/repos/version-ready",
+  "    repo: LUDIARS/Revisor",
+  "    project_code: Rv",
+  "    health:",
+  `      url: http://localhost:${port}/health/revisor`,
+  "  - code: sample",
+  "    name: \"Sample Service\"",
+  "    port: '0x50'",
+  "    cwd: ${ARS_ROOT}/repos/version-uninit/server/",
+  "    repo: LUDIARS/Sample",
+  "    health:",
+  `      url: http://127.0.0.1:${port}/health/sample`,
+  "      timeout_ms: 100",
+  "  - code: sample-control",
+  "    cwd: ${ARS_ROOT}/repos/version-invalid",
+  "    repo: LUDIARS/Sample",
+  "    health:",
+  `      url: http://127.0.0.1:${port}/health/missing`,
+  "  - code: down",
+  "    port: 70000",
+  "    health:",
+  "      url: http://127.0.0.1:1/health",
+  "  - code: weird",
+  "    cwd: ${ARS_ROOT}/pkg-bad",
+  "    health:",
+  `      url: http://127.0.0.1:${port}/health/weird`,
+  "  - code: nohealth",
+  "    cwd: ${ARS_ROOT}/repos/version-ready/",
+  "",
+].join("\n"));
+mkdirSync(join(work, "Fragment"));
+writeFileSync(join(work, "Fragment", "excubitor.catalog.yaml"), [
+  "services:",
+  "  - code: private-svc",
+  "    port: 9999",
+  "    cwd: ${ARS_ROOT}/pkg",
+  "    health:",
+  `      url: http://127.0.0.1:${port}/health/private`,
+  "  - code: revisor",
+  "    port: 2",
+  "",
+].join("\r\n"));
+mkdirSync(join(work, "pkg"));
+writeFileSync(join(work, "pkg", "package.json"), JSON.stringify({ name: "pkg", version: "0.9.0" }));
+mkdirSync(join(work, "pkg-bad"));
+writeFileSync(join(work, "pkg-bad", "package.json"), "{ not json");
+
+// Checkouts for `version show` / `version set`.
+function versionCheckout(name, content, { track = true, skip = true } = {}) {
+  const dir = join(work, "repos", `version-${name}`);
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  if (content !== null) writeFileSync(join(dir, ".revisor-version"), content);
+  if (track) {
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "base");
+    if (skip) git(dir, "update-index", "--skip-worktree", "--", ".revisor-version");
+  }
+  return dir;
+}
+const versions = {
+  ready: versionCheckout("ready", "1.2.3\n"),
+  uninitialized: versionCheckout("uninit", "uninitialized\n"),
+  notSkipped: versionCheckout("not-skipped", "1.0.0\n", { skip: false }),
+  untracked: versionCheckout("untracked", "1.0.0\n", { track: false }),
+  invalid: versionCheckout("invalid", " 01.2.3\n"),
+  huge: versionCheckout("huge", "9007199254740992.0.0\n"),
+  edge: versionCheckout("edge", "\t9007199254740991.0.0  \n"),
+  setTarget: versionCheckout("set", "uninitialized\n", { skip: false }),
+  deleted: versionCheckout("deleted", "1.0.0\n"),
+};
+rmSync(join(versions.deleted, ".revisor-version"));
+writeFileSync(join(versions.ready, "package.json"), JSON.stringify({ version: "1.2.0" }));
+
 const files = join(work, "files");
 mkdirSync(files);
 writeFileSync(join(files, "submit.json"), JSON.stringify({
@@ -441,6 +526,96 @@ cases.push(
   { name: "guard-push server down", argv: guard(), env: { REVISOR_PORT: "1" }, input: line("refs/heads/main", push.clean, "refs/heads/main", push.base) },
 );
 
+const release = (n, answer) => ({ "POST /v1/repositories/LUDIARS%2FSample/releases": answer });
+const releaseArgs = ["release", "LUDIARS/Sample", "--kind", "minor", "--title", "版 1.3", "--notes-file", "{files}/body.md", "--expected-version", "1.3.0"];
+const released = { release: { tag: "v1.3.0", repository: "LUDIARS/Sample", githubRelease: true, "1": "x" } };
+cases.push(
+  { name: "release", argv: releaseArgs, routes: release(0, ok(released)) },
+  { name: "release json", argv: [...releaseArgs, "--json"], routes: release(0, ok(released)) },
+  { name: "release tag only", argv: [...releaseArgs, "--no-github-release"], routes: release(0, ok({ release: { ...released.release, githubRelease: false } })) },
+  { name: "release both flags", argv: [...releaseArgs, "--no-github-release", "--github-release"], routes: release(0, ok(released)) },
+  { name: "release no repository", argv: ["release"] },
+  { name: "release blank repository", argv: ["release", "  ", "--kind", "major"] },
+  { name: "release bad kind", argv: ["release", "LUDIARS/Sample", "--kind", "patch"] },
+  { name: "release no notes", argv: ["release", "LUDIARS/Sample", "--kind", "major", "--title", "t", "--expected-version", "2.0.0"] },
+  { name: "release no version", argv: ["release", "LUDIARS/Sample", "--kind", "major", "--title", "t", "--notes-file", "{files}/body.md"] },
+  { name: "release no title", argv: ["release", "LUDIARS/Sample", "--kind", "major", "--notes-file", "{files}/body.md", "--expected-version", "2.0.0"] },
+  { name: "release notes missing", argv: ["release", "LUDIARS/Sample", "--kind", "major", "--title", "t", "--notes-file", "{files}/nope.md", "--expected-version", "2.0.0"] },
+  { name: "release no token", token: false, argv: releaseArgs, routes: release(0, ok(released)) },
+  { name: "release 409", argv: releaseArgs, routes: release(0, [409, { error: "version moved" }]) },
+  { name: "release 500 plain", argv: releaseArgs, routes: release(0, [500, "oops"]) },
+  { name: "release 400 object error", argv: releaseArgs, routes: release(0, [400, { error: { message: "x" } }]) },
+  { name: "release 400 null", argv: releaseArgs, routes: release(0, [400, null]) },
+  { name: "release ok non-JSON", argv: releaseArgs, routes: release(0, [200, "done"]) },
+  { name: "release ok non-JSON json", argv: [...releaseArgs, "--json"], routes: release(0, [200, "done"]) },
+
+  { name: "repo notify", argv: ["repo", "notify", "LUDIARS/Sample", "--release", "[\"discord:dev\"]"],
+    routes: { "PATCH /v1/repositories/LUDIARS%2FSample/notify": ok({ repository: repositories[0] }) } },
+  { name: "repo notify merged json", argv: ["repo", "notify", "LUDIARS/Sample", "--release", "[]", "--merged", "[\"webhook.team\"]", "--json"],
+    routes: { "PATCH /v1/repositories/LUDIARS%2FSample/notify": ok({ repository: repositories[0] }) } },
+  { name: "repo notify empty merged", argv: ["repo", "notify", "LUDIARS/Sample", "--release", "[]", "--merged", ""],
+    routes: { "PATCH /v1/repositories/LUDIARS%2FSample/notify": ok({ repository: repositories[0] }) } },
+  { name: "repo notify missing", argv: ["repo", "notify", "LUDIARS/Sample"] },
+  { name: "repo notify no repository", argv: ["repo", "notify"] },
+  { name: "repo notify bad json", argv: ["repo", "notify", "LUDIARS/Sample", "--release", "[x"], known: "json-parse" },
+  { name: "repo notify 404", argv: ["repo", "notify", "Nobody/None", "--release", "[]"], routes: { "PATCH /v1/repositories/Nobody%2FNone/notify": [404, { error: "not registered" }] } },
+  { name: "repo notify no repository answer", argv: ["repo", "notify", "LUDIARS/Sample", "--release", "[]"], routes: { "PATCH /v1/repositories/LUDIARS%2FSample/notify": ok({}) } },
+  { name: "repo notify no repository answer json", argv: ["repo", "notify", "LUDIARS/Sample", "--release", "[]", "--json"], routes: { "PATCH /v1/repositories/LUDIARS%2FSample/notify": ok({}) } },
+
+  { name: "version show", argv: ["version", "show", "--repo", versions.ready] },
+  { name: "version show uninitialized", argv: ["version", "show", "--repo", versions.uninitialized] },
+  { name: "version show not skipped", argv: ["version", "show", "--repo", versions.notSkipped] },
+  { name: "version show untracked", argv: ["version", "show", "--repo", versions.untracked] },
+  { name: "version show invalid", argv: ["version", "show", "--repo", versions.invalid] },
+  { name: "version show huge", argv: ["version", "show", "--repo", versions.huge] },
+  { name: "version show edge", argv: ["version", "show", "--repo", versions.edge] },
+  { name: "version show deleted", argv: ["version", "show", "--repo", versions.deleted] },
+  { name: "version show cwd", argv: ["version", "show"] },
+  { name: "version show missing dir", argv: ["version", "show", "--repo", join(work, "repos", "nowhere")] },
+  { name: "version set", argv: ["version", "set", "v2.0.1", "--repo", versions.setTarget] },
+  { name: "version set bad", argv: ["version", "set", "2.0", "--repo", versions.setTarget] },
+  { name: "version set vv", argv: ["version", "set", "vv2.0.1", "--repo", versions.setTarget] },
+  { name: "version set missing", argv: ["version", "set", "--repo", versions.setTarget] },
+  { name: "version set untracked", argv: ["version", "set", "1.0.0", "--repo", versions.untracked] },
+  { name: "version set invalid file", argv: ["version", "set", "1.0.0", "--repo", versions.invalid] },
+);
+
+const serviceRepositories = [
+  { repository: "LUDIARS/Revisor", rootPath: versions.ready },
+  { repository: "LUDIARS/Sample", rootPath: versions.uninitialized },
+  { repository: "LUDIARS/SampleServer", rootPath: `${versions.uninitialized}/server` },
+  { repository: "LUDIARS/Invalid", rootPath: `${versions.invalid}/` },
+];
+const serviceRoutes = (repos = serviceRepositories) => ({
+  "GET /v1/repositories": ok({ repositories: repos }),
+  "GET /v1/repositories/LUDIARS%2FRevisor/release-state": ok({ releaseState: { version: { status: "ready", version: "1.2.3" }, latestReleaseTag: "v1.2.0", unreleasedCommitCount: 4 } }),
+  "GET /v1/repositories/LUDIARS%2FSampleServer/release-state": [500, { error: "history" }],
+  "GET /v1/repositories/LUDIARS%2FInvalid/release-state": ok({ releaseState: null }),
+  "GET /health/revisor": ok({ status: "ok", version: "1.2.3" }),
+  "GET /health/sample": [503, { status: "down" }],
+  "GET /health/private": ok({ version: " 0.9.1 " }),
+  "GET /health/weird": ok({ version: "x\u0001" }),
+});
+const allServices = ["revisor,sample", " Rv ", "LUDIARS/Sample", "private-svc", "down", "weird", "nohealth", "version-ready", "nobody", "revisor"];
+cases.push(
+  { name: "version services one", argv: ["version", "services", "revisor"], routes: serviceRoutes(), sortRequests: true },
+  { name: "version services all", argv: ["version", "services", ...allServices], routes: serviceRoutes(), sortRequests: true },
+  { name: "version services all json", argv: ["version", "services", ...allServices, "--json"], routes: serviceRoutes(), sortRequests: true },
+  { name: "version services none", argv: ["version", "services", "--json", " , "], routes: serviceRoutes() },
+  { name: "version services server down", argv: ["version", "services", "revisor", "sample"], env: { REVISOR_PORT: "1" }, routes: serviceRoutes(), sortRequests: true },
+  { name: "version services server down json", argv: ["version", "services", "revisor", "--json"], env: { REVISOR_PORT: "1" }, routes: serviceRoutes(), sortRequests: true },
+  { name: "version services other release state", argv: ["version", "services", "revisor", "--json"], sortRequests: true, routes: {
+    ...serviceRoutes(),
+    "GET /v1/repositories/LUDIARS%2FRevisor/release-state": ok({ releaseState: { version: { status: "ready" }, latestReleaseTag: "release-7", unreleasedCommitCount: 2.5 } }),
+  } },
+  { name: "version services tag only", argv: ["version", "services", "revisor"], sortRequests: true, routes: {
+    ...serviceRoutes(),
+    "GET /v1/repositories/LUDIARS%2FRevisor/release-state": ok({ releaseState: { version: { status: "uninitialized" }, latestReleaseTag: "v2.4.0", unreleasedCommitCount: 336 } }),
+  } },
+  { name: "version services list not array", argv: ["version", "services", "revisor"], routes: { ...serviceRoutes(), "GET /v1/repositories": ok({ repositories: {} }) }, sortRequests: true },
+  { name: "version services list fails", argv: ["version", "services", "revisor"], routes: { ...serviceRoutes(), "GET /v1/repositories": [500, { error: "db" }] } },
+);
+
 // ---- run ----------------------------------------------------------------------------------------
 const substitute = (argv) => argv.map((value) => value.replaceAll("{files}", files));
 const failures = [];
@@ -463,6 +638,8 @@ function differences(name, left, right) {
 let caseIndex = 0;
 for (const testCase of cases) {
   caseIndex += 1;
+  // PARITY_ONLY=<text> runs only the cases whose name contains it (for local iteration).
+  if (process.env.PARITY_ONLY && !testCase.name.includes(process.env.PARITY_ONLY)) continue;
   routes = testCase.routes ?? {};
   const argv = substitute(testCase.argv);
   if (!testCase.config) {
@@ -471,6 +648,10 @@ for (const testCase of cases) {
     const env = baseEnv(dir, testCase.env);
     if (testCase.token !== false) config.writeWorkflowToken("parity-token-value", env);
     const result = await both(argv, { env, input: testCase.input });
+    // Node probes the services concurrently, so the order its requests reach the API is not fixed.
+    if (testCase.sortRequests) {
+      for (const side of [result.node, result.native]) side.requests.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    }
     if (testCase.known === "json-parse") {
       for (const side of [result.node, result.native]) {
         if (side.code === 1 && side.stderr.startsWith("Error: ")) side.stderr = "Error: <JSON.parse failure>\n";

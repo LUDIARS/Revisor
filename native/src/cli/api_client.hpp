@@ -32,6 +32,12 @@ private:
     Json body_;
 };
 
+/** RevisorServerUnavailableError: the server could not be reached at all. */
+class ServerUnavailableError : public CliError {
+public:
+    using CliError::CliError;
+};
+
 struct ApiCallOptions {
     std::chrono::milliseconds timeout = kDefaultApiTimeout;
     std::vector<std::pair<std::string, std::string>> query;

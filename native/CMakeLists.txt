@@ -77,7 +77,9 @@ add_library(revisor_native_cli STATIC
   src/cli/api_client.cpp
   src/cli/git.cpp
   src/cli/local_pr_commands.cpp
-  src/cli/push_guard.cpp)
+  src/cli/push_guard.cpp
+  src/cli/simple_commands.cpp
+  src/cli/service_versions.cpp)
 target_link_libraries(revisor_native_cli PUBLIC revisor_native_logic Lapilli::net Lapilli::crypto OpenSSL::Crypto)
 revisor_configure_target(revisor_native_cli)
 
