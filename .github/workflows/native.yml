@@ -78,3 +78,5 @@ jobs:
         run: node native/tests/parity/services-parity.mjs --bin native/build/revisor-native
       - name: Stage 4 `revisor-native serve` next to src/server.mjs startRevisor on one seeded DB
         run: node native/tests/parity/serve-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 retention tool parity with scripts/state-retention.mjs
+        run: node native/tests/parity/retention-tool-parity.mjs --bin native/build/revisor-native

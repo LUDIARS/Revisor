@@ -6,9 +6,11 @@
 //   revisor-native serve-bridge     the HTTP server with services answered by http-parity.mjs
 //   revisor-native services         calls the store-backed server services (services-parity.mjs)
 //   revisor-native serve [--port N] the native server on the real state DB (stage 4)
+//   revisor-native state-retention  the operator's retention tool (scripts/state-retention.mjs)
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
+#include "tools/retention_tool.hpp"
 #include "tools/serve_runner.hpp"
 #include "tools/services_runner.hpp"
 #include "tools/store_runner.hpp"
@@ -33,7 +35,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | serve-bridge\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | serve [--port N] | state-retention ... | serve-bridge\n";
     return 2;
 }
 
@@ -80,6 +82,7 @@ int main(int argc, char** argv) {
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
     if (command == "services") return revisor::tools::run_services_protocol();
+    if (command == "state-retention") return revisor::tools::run_retention_tool(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "serve") return revisor::tools::run_serve(std::vector<std::string>(argv + 2, argv + argc));
 #endif
     return usage();
