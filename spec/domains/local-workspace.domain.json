@@ -61,7 +61,8 @@
     "local-workspace — SPEC-ADVANCE-AUTOFIX",
     "checkout-publication — 結果の記録",
     "local-workspace — 登録 checkout の base 乖離診断",
-    "local-workspace — 登録 checkout と merge repository の分離"
+    "local-workspace — 登録 checkout と merge repository の分離",
+    "local-workspace — SPEC-MERGE-REPOSITORIES-ROOT"
   ],
   "rationale": "永続 merge repository と使い捨て worktree の生成・破棄は、審査可否 (review-gate) や汎用 process 起動 (runtime-execution) とは別の repository resource lifecycle 責務。local transport が開く登録 source の選定はこの境界が所有し、その protected config 配送は managed-git-runtime へ委譲する。cleanup の失敗許容度をここに閉じ、OS 由来の一時的 I/O 失敗を判定 domain へ波及させない。"
 }

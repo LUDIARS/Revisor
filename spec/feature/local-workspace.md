@@ -201,6 +201,20 @@ Git プロセスの不在、排他 open、未更新時間（Structor 既定の 3
 拒否、CLI の起動失敗、応答異常、ロック残存時は理由を残してそのマージを止める。
 手動マージ、審査バイパス、審査済み SHA と異なる head、通常のレビュー準備ではこの復旧を呼ばない。
 
+### SPEC-MERGE-REPOSITORIES-ROOT: merge repository の置き場所
+
+merge repository の親ディレクトリは既定で状態 DB と同じ data directory の
+`merge-repositories/`。設定 `mergeRepositoriesRoot` (絶対パス、空欄なら既定) か環境変数
+`REVISOR_MERGE_REPOSITORIES_ROOT` で移せる。CLI は起動時に設定を環境変数へ写し、環境変数が
+既にあればそちらを優先する。サーバ・ワーカー・CLI は環境を継ぐので、どこで解決しても同じ
+場所になる。相対パスは `reviewScratchRoot` と同じ理由で受け付けない。
+
+初期化は登録 checkout からの local clone で、同じドライブならハードリンクで object を共有
+する。別ドライブでは全 object を複製し、`.git` が数十 GB の Unity プロジェクト
+(2026-12 の ICE、54 GB) は 5 分の制限内に終わらず、審査が始まらない。登録 checkout と同じ
+ドライブを指す。置き場所を変えたら、旧い場所の clone を新しい場所へ移す。移さなければ
+次の準備で作り直すが、保留中の公開は旧い場所の ref を見失う。
+
 ## 登録 checkout の base 乖離診断
 
 `revisor repo divergence` は各登録 checkout の `refs/heads/<baseRef>` と、最後に fetch された

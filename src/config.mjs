@@ -49,6 +49,9 @@ function defaults() {
     // 一時領域。システムドライブの空きが乏しい機械で、審査ごとに作られる
     // 登録リポジトリの worktree とそのビルド成果物を別ドライブへ逃がすための口。
     reviewScratchRoot: "",
+    // merge repository (登録リポごとの永続 clone) を置く親ディレクトリ。空なら状態 DB の隣。
+    // 登録 checkout と同じドライブにすると初期化の clone がハードリンクで済む。
+    mergeRepositoriesRoot: "",
     anatomiaReviewGateEnabled: true,
     // Anatomia's dual-layer domain gate (program / business). It started
     // advisory during the migration; since 2026-09-01 (neco: "define the domain
@@ -232,6 +235,10 @@ export function readSettings(env = process.env) {
       && isAbsolute(value.reviewScratchRoot.trim())
       ? value.reviewScratchRoot.trim()
       : base.reviewScratchRoot,
+    mergeRepositoriesRoot: typeof value.mergeRepositoriesRoot === "string"
+      && isAbsolute(value.mergeRepositoriesRoot.trim())
+      ? value.mergeRepositoriesRoot.trim()
+      : base.mergeRepositoriesRoot,
     anatomiaReviewGateEnabled: value.anatomiaReviewGateEnabled !== false,
     anatomiaDualLayerGateMode: DUAL_LAYER_GATE_MODES.has(value.anatomiaDualLayerGateMode)
       ? value.anatomiaDualLayerGateMode
@@ -435,6 +442,16 @@ export function writeSettings(settings, env = process.env) {
       "Review scratch root must be an absolute path, or empty to use the OS temporary directory.",
     );
   }
+  const mergeRootInput = settings.mergeRepositoriesRoot;
+  const mergeRepositoriesRoot = mergeRootInput === undefined
+    ? current.mergeRepositoriesRoot
+    : (typeof mergeRootInput === "string" ? mergeRootInput.trim() : mergeRootInput);
+  if (typeof mergeRepositoriesRoot !== "string"
+    || (mergeRepositoriesRoot !== "" && !isAbsolute(mergeRepositoriesRoot))) {
+    throw new RevisorError(
+      "Merge repositories root must be an absolute path, or empty to keep it beside the state database.",
+    );
+  }
   const anatomiaDualLayerGateMode = settings.anatomiaDualLayerGateMode === undefined
     ? current.anatomiaDualLayerGateMode
     : settings.anatomiaDualLayerGateMode;
@@ -447,6 +464,7 @@ export function writeSettings(settings, env = process.env) {
   config.settings = {
     anatomiaFolder,
     reviewScratchRoot,
+    mergeRepositoriesRoot,
     anatomiaReviewGateEnabled: settings.anatomiaReviewGateEnabled === undefined
       ? current.anatomiaReviewGateEnabled
       : settings.anatomiaReviewGateEnabled !== false,

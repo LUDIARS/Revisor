@@ -9,6 +9,8 @@ import augurContract_7759205e from '../contracts/catch-up-merge-base-from-source
 import augurContract_5714cc19 from '../contracts/recover-merge-index-lock.contract.mjs'; /* augur-inject:contract-predicate:35a38af2 */
 
 const MERGE_REPOSITORIES_DIRECTORY = "merge-repositories";
+/** merge repository の親ディレクトリを状態 DB の隣から移す環境変数 (設定 mergeRepositoriesRoot を CLI が写す)。 */
+export const MERGE_REPOSITORIES_ROOT_ENV = "REVISOR_MERGE_REPOSITORIES_ROOT";
 const SOURCE_REMOTE = "revisor-source";
 const STRUCTOR_LOCK_ENV = new Set(["localappdata", "path", "systemroot", "temp", "tmp", "windir"]);
 
@@ -106,15 +108,47 @@ function repositoryDirectoryName(repository) {
   return `${slug}-${digest}`;
 }
 
-export function resolveMergeRepositoryPath({ repository, statePath }) {
+/**
+ * merge repository を置く親ディレクトリ。既定は状態 DB と同じ data directory の
+ * merge-repositories/。 REVISOR_MERGE_REPOSITORIES_ROOT があればそこを使う。
+ * 登録 checkout と同じドライブに置くと、初期化の local clone が object をハードリンクで
+ * 済ませられる (別ドライブだと全 object を複製し、大きなリポは時間切れになる)。
+ *
+ * @implements SPEC-MERGE-REPOSITORIES-ROOT
+ */
+export function resolveMergeRepositoriesRoot(statePath, env = process.env) {
   if (typeof statePath !== "string" || !statePath.trim()) {
     throw new TypeError("The Revisor state path is required for merge preparation.");
   }
-  return join(
-    dirname(resolve(statePath)),
-    MERGE_REPOSITORIES_DIRECTORY,
-    repositoryDirectoryName(repository),
-  );
+  const configured = typeof env[MERGE_REPOSITORIES_ROOT_ENV] === "string"
+    ? env[MERGE_REPOSITORIES_ROOT_ENV].trim()
+    : "";
+  if (!configured) return join(dirname(resolve(statePath)), MERGE_REPOSITORIES_DIRECTORY);
+  if (!isAbsolute(configured)) {
+    throw new TypeError(`${MERGE_REPOSITORIES_ROOT_ENV} must be an absolute path.`);
+  }
+  return resolve(configured);
+}
+
+/**
+ * 設定 mergeRepositoriesRoot を環境変数へ写す。 CLI の起動時に 1 度呼ぶ。 環境変数が既に
+ * あればそちらを優先する (Excubitor の catalog などで明示されたもの)。 子のワーカーは環境を
+ * 継ぐので、サーバ・ワーカー・CLI のどこで解決しても同じ場所になる。
+ *
+ * @implements SPEC-MERGE-REPOSITORIES-ROOT
+ */
+export function applyMergeRepositoriesRootSetting(env, settings) {
+  const configured = typeof settings?.mergeRepositoriesRoot === "string"
+    ? settings.mergeRepositoriesRoot.trim()
+    : "";
+  const explicit = typeof env[MERGE_REPOSITORIES_ROOT_ENV] === "string"
+    && env[MERGE_REPOSITORIES_ROOT_ENV].trim();
+  if (!configured || explicit) return;
+  env[MERGE_REPOSITORIES_ROOT_ENV] = configured;
+}
+
+export function resolveMergeRepositoryPath({ repository, statePath, env = process.env }) {
+  return join(resolveMergeRepositoriesRoot(statePath, env), repositoryDirectoryName(repository));
 }
 
 async function pathExists(path) {
@@ -284,10 +318,7 @@ export async function prepareMergeRepository({
   assertSafeRef(pullRequest.headRef, "head_ref");
   assertSafeRef(pullRequest.baseRef, "base_ref");
 
-  const repositoriesRoot = join(
-    dirname(resolve(statePath)),
-    MERGE_REPOSITORIES_DIRECTORY,
-  );
+  const repositoriesRoot = resolveMergeRepositoriesRoot(statePath);
   const mergeRoot = resolveMergeRepositoryPath({ repository, statePath });
   await mkdir(repositoriesRoot, { recursive: true });
   // Review admission now prepares this repository too, so two independent
@@ -427,7 +458,7 @@ export async function advanceMergeBaseAfterBootstrap({
   // 登録 checkout から複製されるので、 初期化コミットも自然に含まれる。
   if (!await pathExists(mergeRoot)) return { status: "no-merge-repository" };
 
-  const repositoriesRoot = join(dirname(resolve(statePath)), MERGE_REPOSITORIES_DIRECTORY);
+  const repositoriesRoot = resolveMergeRepositoriesRoot(statePath);
   // prepareMergeRepository と同じロックで直列化する。 準備中の fetch と base の移動が
   // 交差しないように。
   const preparationLockPath = join(
