@@ -117,6 +117,14 @@ index は全体を持つので、`git status` / `diff` / `commit` は全体を c
 差分のあるファイルと直下のファイルだけを見る。全体を見る必要のある登録テストを持つ
 リポジトリには `sparse` を選ばない。
 
+取り込み (squash merge) と提出時の試し載せも、同じ登録では同じ書き出し方を使う
+(`relandHeadOnBase` の `checkout: "sparse"`)。統合 worktree を現在の base で作るときに、
+head が merge-base から変えたファイルと直下のファイルだけを書き出し、その上で
+`merge --squash --no-commit` する。base 側だけが変えたファイルは index の上で合わさるので
+書き出さなくてよく、両側が変えたファイルは書き出してあるので衝突は今までどおり報告される。
+staged になる tree は全体 checkout と同じになる。審査だけを sparse にすると、審査は通っても
+取り込みの全体 checkout が時間上限を超えて止まる。
+
 ### LFS フィルタの境界
 
 使い捨て review / integration worktree は実 LFS blob を必要とせず、pointer file の

@@ -1,8 +1,10 @@
 import { MergeConflictError } from "./errors.mjs";
+import { addSparseWorktree, sparseReviewPaths } from "./review-checkout.mjs";
 import {
   assertSafeSha,
   git,
   gitWithoutLfs,
+  NO_LFS_FILTER_ARGS,
 } from "./workspace.mjs";
 
 // 提出元へ返す一覧と各表示名の上限。 衝突が広範、または path が極端に長いときに、
@@ -72,14 +74,25 @@ export function conflictMessage(baseRef, paths) {
  *
  * 成功時、 `worktreePath` の index には base の上に載った結果が staged のまま残る
  * (`--no-commit`)。 コミットは呼び出し側 (マージ経路) が行う。
+ *
+ * `checkout: "sparse"` (登録の `review_checkout`) では、 head が merge-base から変えた
+ * ファイルとリポジトリ直下だけを書き出した worktree の上で載せ替える。 残りは skip-worktree
+ * のまま index にだけ載るので、 squash の結果は全体 checkout と同じになる
+ * (SPEC-REVIEW-SPARSE-CHECKOUT)。
  */
-export async function relandHeadOnBase({ repoPath, worktreePath, baseSha, headSha, baseRef }) {
+export async function relandHeadOnBase({ repoPath, worktreePath, baseSha, headSha, baseRef, checkout = "full" }) {
   // Both values are later interpreted as Git revisions. They normally come
   // from Git itself, but this public boundary also receives persisted state;
   // reject option-like or revision-expression input before constructing argv.
   assertSafeSha(baseSha, "base_sha");
   assertSafeSha(headSha, "head_sha");
-  await gitWithoutLfs(repoPath, ["worktree", "add", "--detach", worktreePath, baseSha]);
+  if (checkout === "sparse") {
+    const mergeBase = await git(repoPath, ["merge-base", baseSha, headSha]);
+    const keepPaths = await sparseReviewPaths(repoPath, mergeBase, headSha);
+    await addSparseWorktree({ repoPath, worktreePath, sha: baseSha, keepPaths, configArgs: NO_LFS_FILTER_ARGS });
+  } else {
+    await gitWithoutLfs(repoPath, ["worktree", "add", "--detach", worktreePath, baseSha]);
+  }
   try {
     // A squash merge always stages a single-parent result. Git rejects
     // `--no-ff` together with `--squash`, so do not add a fast-forward flag.

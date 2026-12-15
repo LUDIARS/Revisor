@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { MergeConflictError } from "./errors.mjs";
 import { relandHeadOnBase } from "./base-relanding.mjs";
+import { reviewCheckoutMode } from "./review-checkout.mjs";
 import { assertSafeRef, assertSafeSha, cleanupWorktrees, git } from "./workspace.mjs";
 
 /**
@@ -37,6 +38,7 @@ export async function probeBaseMergeability({ mergeRepository, baseRef, headSha 
       baseSha,
       headSha,
       baseRef,
+      checkout: reviewCheckoutMode(mergeRepository),
     });
     return { status: "clean", baseSha, conflictedPaths: [] };
   } catch (error) {
