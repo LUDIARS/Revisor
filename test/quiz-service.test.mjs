@@ -28,13 +28,14 @@ function reply(questions = validQuestions()) {
 
 function setup(t, overrides = {}) {
   const directory = mkdtempSync(join(tmpdir(), "revisor-quiz-"));
-  const store = new QuizStore({ path: join(directory, "quizzes.db") });
+  let now = new Date("2026-12-10T01:00:00.000Z");
+  // The store stamps updatedAt from the same fixed clock, so staleness does not depend on today's date.
+  const store = new QuizStore({ path: join(directory, "quizzes.db"), now: () => now.toISOString() });
   t.after(() => {
     store.close();
     rmSync(directory, { recursive: true, force: true });
   });
   const calls = [];
-  let now = new Date("2026-12-10T01:00:00.000Z");
   const service = new QuizService({
     store,
     listRepositories: () => REPOSITORIES,
