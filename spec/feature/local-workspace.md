@@ -84,6 +84,39 @@ cleanup してから例外を投げる。
 同じ親は squash merge の統合 worktree、base 突合の worktree、セキュリティ走査の出力先
 にも使う。作業領域を使う側は親をどこにするか知らず、置き場所の決定はこの境界が持つ。
 
+### SPEC-REVIEW-SPARSE-CHECKOUT: 差分のあるファイルだけを書き出す審査
+
+登録の `review_checkout` が審査用 worktree の展開のしかたを決める。
+
+| 値 | 展開 |
+|---|---|
+| 無し / `full` | 今までどおり、head と merge-base の全ファイルを checkout する |
+| `sparse` | merge-base から head までに差分のあるファイルと、head のリポジトリ直下のファイルだけを書き出す |
+
+`sparse` は、作業ツリーが数万ファイル・数十 GB あり、登録テストが作業ツリーのファイルを
+読まないリポジトリ (Unity プロジェクトなど) のためにある。全体を checkout すると、1 審査で
+head と base の 2 本を展開するだけで worktree 生成の時間上限 (120 秒) を超え、変更が
+2 ファイルでも審査に入れない。
+
+書き出し方:
+
+1. `worktree add --no-checkout --detach` で worktree だけを作る。
+2. `read-tree <sha>` で index に全体を載せる。
+3. 書き出さないパスに `update-index --skip-worktree` を付ける。
+4. 書き出すパスだけを `checkout-index` で書く。
+
+head と base は同じパスの組を使う (head で消えたファイルは base 側にだけ書かれる)。
+index は全体を持つので、`git status` / `diff` / `commit` は全体を checkout したときと同じに
+見え、skip-worktree のファイルが消えたとは報告されない。
+
+`git sparse-checkout` は使わない。worktree の中で使うと、登録元 checkout の共有 config に
+`extensions.worktreeConfig` を書き込み、利用者のリポジトリの設定を変えてしまう。
+
+作業ツリーの一覧を取って各ファイルを読む処理 (Praesidium の走査対象、C++ 依存の棚卸し) は、
+`ls-files -t` の `S` (skip-worktree) を一覧から外す。`sparse` の審査では、これらの走査は
+差分のあるファイルと直下のファイルだけを見る。全体を見る必要のある登録テストを持つ
+リポジトリには `sparse` を選ばない。
+
 ### LFS フィルタの境界
 
 使い捨て review / integration worktree は実 LFS blob を必要とせず、pointer file の

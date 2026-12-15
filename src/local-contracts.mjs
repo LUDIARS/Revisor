@@ -3,6 +3,7 @@ import { validateAugurBlockTimeout } from "./augur-block-timeout.mjs";
 import { CHANGE_KINDS } from "./change-classification.mjs";
 import { reviewLaneFromOptIn, REVIEW_LANES } from "./review-lane.mjs";
 import { assertRepositoryWorkflow } from "./repository-workflow.mjs";
+import { validateReviewCheckout } from "./review-checkout.mjs";
 import { contract } from './contract-runtime.mjs'; /* augur-inject:import:4b85a0b6 */
 import augurContract_8e921199 from '../contracts/augur-block-timeout-registration.contract.mjs'; /* augur-inject:contract-predicate:e25dec88 */
 
@@ -259,6 +260,7 @@ export function validateRepositoryRegistration(body) {
     ? null
     : assertRepositoryWorkflow(body.workflow, "workflow");
   const notify = repositoryNotify(body.notify);
+  const reviewCheckout = validateReviewCheckout(body.review_checkout);
   return {
     repository,
     rootPath,
@@ -267,6 +269,7 @@ export function validateRepositoryRegistration(body) {
     augurBlockTimeoutMs: validateAugurBlockTimeout(body.augur_block_timeout_ms),
     ...(workflow ? { workflow } : {}),
     ...(notify ? { notify } : {}),
+    ...(reviewCheckout ? { reviewCheckout } : {}),
   };
 }
 // @ts-expect-error augur-inject

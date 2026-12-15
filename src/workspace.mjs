@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { runProcess } from "./process.mjs";
+import { addSparseWorktree, sparseReviewPaths } from "./review-checkout.mjs";
 import { makeScratchDir } from "./scratch-space.mjs";
 
 const SAFE_REF = /^(?![-/])(?!.*(?:\.\.|@\{|\/\/))[A-Za-z0-9._/-]+(?<!\/)$/;
@@ -234,6 +235,18 @@ export async function prepareLocalWorktrees(request, settings = {}) {
     mergeBase: inspected.mergeBase,
   };
   try {
+    if (request.reviewCheckout === "sparse") {
+      // 登録で sparse を選んだリポジトリは、 差分のあるファイルとリポジトリ直下だけを書き出す
+      // (SPEC-REVIEW-SPARSE-CHECKOUT)。 head と base で同じパスの組を使う。
+      const keepPaths = await sparseReviewPaths(repoPath, inspected.mergeBase, inspected.headSha);
+      await addSparseWorktree({
+        repoPath, worktreePath: worktrees.head, sha: inspected.headSha, keepPaths, configArgs: NO_LFS_FILTER_ARGS,
+      });
+      await addSparseWorktree({
+        repoPath, worktreePath: worktrees.base, sha: inspected.mergeBase, keepPaths, configArgs: NO_LFS_FILTER_ARGS,
+      });
+      return { ...worktrees, checkout: "sparse" };
+    }
     await gitWithoutLfs(repoPath, ["worktree", "add", "--detach", worktrees.head, inspected.headSha]);
     await gitWithoutLfs(repoPath, ["worktree", "add", "--detach", worktrees.base, inspected.mergeBase]);
     return worktrees;
