@@ -622,6 +622,14 @@ export function sourceFindings(file, source, c = undefined) {
 // without any `'` is masked alike in both, and the C17 reading, which also runs the
 // trigraph rules, finds all the C23 one would: it is read once.
 function distinctReadings(readings, source) {
-  if (source.includes("'") || !readings.some(lexing => !lexing.rawStrings && !lexing.digitSeparators)) return readings;
-  return readings.filter(lexing => lexing.rawStrings || !lexing.digitSeparators);
+  if (source.includes("'")) return readings;
+  const c = readings.filter(lexing => !lexing.rawStrings);
+  const cxx = readings.find(lexing => lexing.rawStrings);
+  if (!c.length) return readings;
+  // C17/C23 agree on a source without apostrophes, and the C17 view also finds
+  // C23's findings. Reuse that view for headers read as both C and C++: even
+  // when a raw-string opener appears, its C++ view can only add masking, while
+  // the C view must remain available to catch code a raw string would hide.
+  if (cxx) return [c[0], cxx];
+  return [c[0]];
 }

@@ -204,7 +204,7 @@ export function trackedSources(root) {
 function gitPaths(root, args) {
   const listing = execFileSync("git", args, {
     cwd: root, encoding: "utf8", windowsHide: true, shell: false,
-    timeout: 10_000, maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000, maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
   });
   return listing.split("\0").filter(Boolean);
 }

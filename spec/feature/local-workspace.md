@@ -215,6 +215,10 @@ merge repository の親ディレクトリは既定で状態 DB と同じ data di
 ドライブを指す。置き場所を変えたら、旧い場所の clone を新しい場所へ移す。移さなければ
 次の準備で作り直すが、保留中の公開は旧い場所の ref を見失う。
 
+この環境変数は登録テストへ渡さない (`registeredTestEnvironment`)。審査対象のテストが読むと、
+fixture の merge repository を本番の置き場所に作り、前回の fixture や本番の clone と名前が
+ぶつかって落ちる。設定があれば CLI がこの変数へ写すため、設定済みのサーバの環境に載る。
+
 ## 登録 checkout の base 乖離診断
 
 `revisor repo divergence` は各登録 checkout の `refs/heads/<baseRef>` と、最後に fetch された
