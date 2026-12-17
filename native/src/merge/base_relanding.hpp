@@ -19,9 +19,11 @@ std::string conflict_message(const std::string& base_ref, const std::vector<std:
 /**
  * relandHeadOnBase: a detached worktree at `base_sha` with `head_sha` squash-merged and left staged.
  * Throws MergeConflictError when the head does not land. Returns { worktreePath, baseSha, headSha }.
+ * With checkout "sparse" (the registration's review_checkout) the worktree writes out only the files the head
+ * changed since the merge base and the repository root; the squash result is the same as a full checkout.
  */
 Json reland_head_on_base(const std::string& repo_path, const std::string& worktree_path, const Json& base_sha,
-                         const Json& head_sha, const std::string& base_ref);
+                         const Json& head_sha, const std::string& base_ref, const std::string& checkout = "full");
 
 /** probeBaseMergeability({ mergeRepository, baseRef, headSha }): { status: clean|conflict|unknown, ... }. */
 Json probe_base_mergeability(const Json& merge_repository, const std::string& base_ref, const Json& head_sha);

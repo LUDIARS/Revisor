@@ -34,6 +34,8 @@ private:
 std::string git(const std::string& cwd, const Args& args, int timeout_ms = 120'000);
 /** gitWithoutLfs: the same with the LFS filters switched off. */
 std::string git_without_lfs(const std::string& cwd, const Args& args, int timeout_ms = 120'000);
+/** NO_LFS_FILTER_ARGS: the `-c` pairs that switch the LFS filter off for one git call. */
+const Args& no_lfs_filter_args();
 
 void assert_safe_ref(const std::string& value, const std::string& label);
 void assert_safe_sha(const Json& value, const std::string& label);
@@ -57,6 +59,8 @@ struct Worktrees {
     std::string head;
     std::string base;
     std::string merge_base;
+    /** "sparse" when the registration chose review_checkout sparse; empty otherwise (no key in Node). */
+    std::string checkout;
 };
 
 /** prepareLocalWorktrees(request, settings): two detached worktrees under a new scratch directory. */

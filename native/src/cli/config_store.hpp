@@ -68,6 +68,11 @@ Json read_settings(const Env& env);
 /** writeSettings(settings, env): validates, stores and returns readSettings(env). Throws RevisorError (CliError). */
 Json write_settings(const Json* settings, const Env& env);
 
+/** MERGE_REPOSITORIES_ROOT_ENV of src/merge-repository.mjs: the merge repositories' parent directory. */
+inline constexpr const char* kMergeRepositoriesRootEnv = "REVISOR_MERGE_REPOSITORIES_ROOT";
+/** applyMergeRepositoriesRootSetting(process.env, settings): copies the setting unless the variable is set. */
+void apply_merge_repositories_root_setting(const Json& settings);
+
 /** normalizeForcedReviewModel(value): "", "opus", "sol" (legacy gpt-N-sol ids give "sol"), or nullopt. */
 std::optional<std::string> normalize_forced_review_model(const Json* value);
 /** isForcedReviewEffort(value). */

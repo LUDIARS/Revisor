@@ -187,6 +187,18 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 - **ネイティブ依存の脆弱性 (OSV の照会): Node のまま残す (推奨)**。 cloud-build と合わせて約 1.2k 行。
   Anatomia のために Node は実行時の依存として残るので、 C++ からは今の橋渡しで呼ぶ。
 
+## Node 版 main の変更の取り込み
+
+feat/cpp-rewrite に main を merge したら、 Node 側の変更を同じ枝で C++ にも入れる。
+
+- 12/15 の分: 設定 `mergeRepositoriesRoot` と環境変数 `REVISOR_MERGE_REPOSITORIES_ROOT` (merge repository の
+  置き場。 `revisor`・`revisor-native serve`・`run-worker` が起動時に設定を環境へ写し、 登録テストの環境からは外す。
+  影運転は作業ディレクトリの `merge-repositories` に固定する)、 登録の `review_checkout: sparse`
+  (`worker/review_checkout.cpp`。 審査用 worktree・ベースへの載せ替え・提出時の試し載せ替えが、 差分のある
+  ファイルとリポジトリ直下だけを書き出す)、 `isQuizDate` の無効な日付 (Node も 400 になり、 既知の差から外した)。
+  Praesidium と OSV 照会の sparse 対応は Node 側の変更がそのまま効く。 `workspace-parity`・`merge-parity`・
+  `contract-vectors`・`quiz-parity`・`checks-parity`・http の設定の要求に入力例を足した。
+
 ## 移さないもの・形が変わるもの
 
 - 二重書き (dual-write)、 状態コピー (state-copy)、 Postgres の口: Postgres 移行のための仮の仕組みなので移さない。 C++ は SQLite だけを開き、 `REVISOR_DB` が postgres / dual を指すと RevisorError で止まる。 旧 JSON (`revisor.state.json` / `revisor.jobs.json`) の取り込みはストアを開く道の一部なので移した。
@@ -270,7 +282,6 @@ C++ の CLI はまだ移していないコマンド (`run-worker`、 `serve`) �
 | `new URL` が受け付けない Host・URL の要求に、 C++ は 400 `{"error":"Invalid URL"}` を返す。 Node は handler の Promise が拒否されたまま応答を書かない | Node 側は応答のない接続が残るだけで、 利用者に意味のある挙動ではない |
 | 2 MiB を超える要求本文を、 C++ は受け口で 413 にして接続を閉じる。 Node は読みながら 64 KiB を超えた所で「Request body is too large.」の 400 にする | 64 KiB から 2 MiB までは両方とも同じ 400。 大きな本文を受けるルートはなく、 メモリを守る側に倒した |
 | C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS は後回し (「移さないもの」)。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
-| `isQuizDate` は、 Node では月が 1〜12 の外か日が 31 を超えると RangeError を投げ (無効な Date)、 C++ は暦にない日付をすべて「クイズの日付ではない」とする。 そのため `/v1/quizzes/daily` に `2026-13-01` を送ると、 Node は 500、 C++ は 400 (date must be YYYY-MM-DD) を返す | 2 月 30 日のような 31 日以下の日は両方とも false。 C++ は拒む側を正しい状態コードにした |
 | 同じミリ秒に作られたクイズ同士の一覧の順は、 Node も C++ も SQLite の実行計画で決まり、 決まった順はない。 CI の Node 24 の SQLite は kind 付きの一覧で C++ と逆の順を返した | `ORDER BY created_at DESC` だけで並べる点は同じ。 突き合わせはマージクイズの作成時刻をずらして比べる |
 | クイズの生成は、 Node では同じプロセスの非同期処理、 C++ では 1 件ずつの別スレッドで走る。 C++ は要求への応答が記録を読み終えてから生成を始めるので、 応答の status は Node と同じく generating になる。 1 回の掃引で始まる 2 件の生成が補助モデルを呼ぶ順は、 C++ では決まっていない | Node の await の位置と同じ見え方に合わせた。 突き合わせは同時に走る生成に同じ返答を渡し、 呼び出しとログを順不同で比べる |
 | サーバを止めるとき生成が走っていると、 C++ はストアを閉じずにプロセスを終える (SQLite の journal がコミット済みの書き込みを守る)。 その生成は次の起動の後始末で interrupted になる | Node でもプロセスの終わりで生成は消え、 同じ後始末になる |

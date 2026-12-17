@@ -853,7 +853,10 @@ Json call(const std::string& name, const Json& args) {
         const Json& options = at(args, 0);
         return merge::reland_head_on_base(field(options, "repoPath"), field(options, "worktreePath"),
                                           options.value("baseSha", Json(nullptr)), options.value("headSha", Json(nullptr)),
-                                          field(options, "baseRef"));
+                                          field(options, "baseRef"),
+                                          options.contains("checkout") && options["checkout"].is_string()
+                                              ? options["checkout"].get<std::string>()
+                                              : std::string("full"));
     }
     if (name == "probeBaseMergeability") {
         const Json& options = at(args, 0);

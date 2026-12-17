@@ -365,6 +365,7 @@ const steps = [
   ["augurOutcome", ["alpha", { ok: false, stdout: "boom", stderr: "bad", exitCode: 2 }, 9, 60_000]],
   ["augurOutcome", ["alpha", { ok: false, stdout: "", stderr: "", exitCode: null }, 9, 60_000]],
   ["registeredTestEnvironment", [productionEnv]],
+  ["registeredTestEnvironment", [{ Revisor_Merge_Repositories_Root: "/merge", REVISOR_MERGE_REPOSITORIES_ROOTS: "keep", PATH: "/bin" }]],
   ["registeredTestEnvironment", [{ node_env: "production", NPM_CONFIG_OMIT: "peer dev", npm_config_only: "prod", "revısor_db_role": "worker", Revisor_Kvs: "1", my_kvs_url: "redis://x", XDATABASE_URL: "keep", PGPASSFILE: "/p" }]],
   ["withoutDbAccess", [productionEnv]],
   ["withoutDbCredentials", [productionEnv]],

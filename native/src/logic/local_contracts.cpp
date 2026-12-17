@@ -523,6 +523,13 @@ Json validate_repository_registration(const Json* body) {
     const Json* workflow_value = js::get(&input, "workflow");
     const Json workflow = js::nullish(workflow_value) ? Json(nullptr) : Json(assert_repository_workflow(workflow_value, "workflow"));
     const Json notify = repository_notify(js::get(&input, "notify"));
+    // validateReviewCheckout (src/review-checkout.mjs): unset stays unset (= full).
+    std::string review_checkout;
+    if (const Json* mode = js::get(&input, "review_checkout"); !js::nullish(mode)) {
+        if (!mode->is_string() || (mode->get<std::string>() != "full" && mode->get<std::string>() != "sparse"))
+            fail("review_checkout must be one of full, sparse.");
+        review_checkout = mode->get<std::string>();
+    }
     Json out = Json::object();
     out["repository"] = repository;
     out["rootPath"] = root_path;
@@ -531,6 +538,7 @@ Json validate_repository_registration(const Json* body) {
     out["augurBlockTimeoutMs"] = validate_augur_block_timeout(js::get(&input, "augur_block_timeout_ms"));
     if (js::truthy(&workflow)) out["workflow"] = workflow;
     if (!notify.is_null()) out["notify"] = notify;
+    if (!review_checkout.empty()) out["reviewCheckout"] = review_checkout;
     return out;
 }
 

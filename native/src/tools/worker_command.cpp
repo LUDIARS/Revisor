@@ -60,7 +60,8 @@ int run_worker_command(const std::vector<std::string>& args) {
                          "審査を進めるには、サーバが動いている状態で revisor pr submit / revisor pr retry を使います。\n";
             return 1;
         }
-        return drain_review_queue(env, false);
+        cli::config::apply_merge_repositories_root_setting(cli::config::read_settings(env));
+        return drain_review_queue(cli::Env::current(), false);
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';
         return 1;

@@ -621,8 +621,11 @@ EnvList without_db_access(const EnvList& env) {
 
 EnvList registered_test_environment(const EnvList& env) {
     EnvList out;
-    for (const auto& entry : without_db_access(env))
+    for (const auto& entry : without_db_access(env)) {
+        // The review host's own placement (HOST_PLACEMENT_KEYS) is not the reviewed code's business.
+        if (js::to_lower_case(entry.first) == "revisor_merge_repositories_root") continue;
         if (!omits_dev(entry.first, entry.second)) out.push_back(entry);
+    }
     return out;
 }
 

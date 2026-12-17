@@ -182,6 +182,8 @@ std::optional<int> parse_port(const std::vector<std::string>& args) {
 int run_serve(const std::vector<std::string>& args) {
     try {
         store::declare_process_db_role(store::DbRole::server);
+        // applyMergeRepositoriesRootSetting at startup: the workers inherit the variable.
+        cli::config::apply_merge_repositories_root_setting(cli::config::read_settings(cli::Env::current()));
         const cli::Env env = cli::Env::current();
         const std::string cwd = std::filesystem::current_path().string();
         const std::optional<int> requested = parse_port(args);

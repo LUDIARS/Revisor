@@ -541,6 +541,7 @@ Json settings_defaults() {
     Json base = Json::object();
     base["anatomiaFolder"] = "";
     base["reviewScratchRoot"] = "";
+    base["mergeRepositoriesRoot"] = "";
     base["anatomiaReviewGateEnabled"] = true;
     base["anatomiaDualLayerGateMode"] = "enforced";
     base["fallbackReviewer"] = "codex-sol";
@@ -641,6 +642,10 @@ Json read_settings(const Env& env) {
     out["reviewScratchRoot"] = js::is_string(scratch) && node_path::is_absolute(js::trim(scratch->get_ref<const std::string&>()))
         ? Json(js::trim(scratch->get_ref<const std::string&>()))
         : base["reviewScratchRoot"];
+    const Json* merge_root = setting(value, "mergeRepositoriesRoot");
+    out["mergeRepositoriesRoot"] = js::is_string(merge_root) && node_path::is_absolute(js::trim(merge_root->get_ref<const std::string&>()))
+        ? Json(js::trim(merge_root->get_ref<const std::string&>()))
+        : base["mergeRepositoriesRoot"];
     out["anatomiaReviewGateEnabled"] = not_false(setting(value, "anatomiaReviewGateEnabled"));
     const Json* gate = setting(value, "anatomiaDualLayerGateMode");
     out["anatomiaDualLayerGateMode"] = is_one_of(gate, {"advisory", "enforced"}) ? *gate : base["anatomiaDualLayerGateMode"];
@@ -774,6 +779,14 @@ Json write_settings(const Json* settings, const Env& env) {
     if (!scratch.is_string() || (!scratch.get_ref<const std::string&>().empty() && !node_path::is_absolute(scratch.get_ref<const std::string&>()))) {
         throw CliError("Review scratch root must be an absolute path, or empty to use the OS temporary directory.");
     }
+    const Json* merge_root_input = js::get(settings, "mergeRepositoriesRoot");
+    Json merge_root = merge_root_input == nullptr ? current["mergeRepositoriesRoot"]
+                      : js::is_string(merge_root_input) ? Json(js::trim(merge_root_input->get_ref<const std::string&>()))
+                                                        : *merge_root_input;
+    if (!merge_root.is_string()
+        || (!merge_root.get_ref<const std::string&>().empty() && !node_path::is_absolute(merge_root.get_ref<const std::string&>()))) {
+        throw CliError("Merge repositories root must be an absolute path, or empty to keep it beside the state database.");
+    }
     const Json* gate_input = js::get(settings, "anatomiaDualLayerGateMode");
     const Json* gate = gate_input == nullptr ? &current["anatomiaDualLayerGateMode"] : gate_input;
     if (!is_one_of(gate, {"advisory", "enforced"})) throw CliError("Anatomia dual-layer gate mode must be one of: advisory, enforced.");
@@ -785,6 +798,7 @@ Json write_settings(const Json* settings, const Env& env) {
     Json stored = Json::object();
     stored["anatomiaFolder"] = anatomia_folder;
     stored["reviewScratchRoot"] = scratch;
+    stored["mergeRepositoriesRoot"] = merge_root;
     stored["anatomiaReviewGateEnabled"] = keep_or("anatomiaReviewGateEnabled", not_false(js::get(settings, "anatomiaReviewGateEnabled")));
     stored["anatomiaDualLayerGateMode"] = *gate;
     stored["fallbackReviewer"] = *reviewer;
@@ -879,6 +893,16 @@ std::vector<std::string> write_allowed_hosts(const Json* hosts, const Env& env) 
     }
     write_config(file);
     return read_allowed_hosts(env);
+}
+
+void apply_merge_repositories_root_setting(const Json& settings) {
+    const Json* value = settings.is_object() && settings.contains("mergeRepositoriesRoot")
+                            ? &settings["mergeRepositoriesRoot"]
+                            : nullptr;
+    const std::string configured = value && value->is_string() ? js::trim(value->get<std::string>()) : std::string();
+    const std::optional<std::string> explicit_value = Env::current().get(kMergeRepositoriesRootEnv);
+    if (configured.empty() || (explicit_value && !js::trim(*explicit_value).empty())) return;
+    set_process_env(kMergeRepositoriesRootEnv, configured);
 }
 
 } // namespace revisor::cli::config

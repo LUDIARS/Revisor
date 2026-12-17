@@ -205,6 +205,8 @@ int main_utf8(const Args& args) {
     try {
         check_db_role(args, Env::current());
         drop_db_credentials();
+        // The merge repositories' place (mergeRepositoriesRoot) is the same for the server, the workers and the CLI.
+        config::apply_merge_repositories_root_setting(config::read_settings(Env::current()));
         code = run(args, io);
     } catch (const js::ThrownError& error) {
         std::cout.flush();

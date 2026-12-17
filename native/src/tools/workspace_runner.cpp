@@ -133,6 +133,7 @@ Json call(const std::string& name, const Json& args) {
         out["head"] = worktrees.head;
         out["base"] = worktrees.base;
         out["mergeBase"] = worktrees.merge_base;
+        if (!worktrees.checkout.empty()) out["checkout"] = worktrees.checkout;
         return out;
     }
     if (name == "cleanupWorktrees") {

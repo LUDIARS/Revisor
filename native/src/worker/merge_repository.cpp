@@ -1,5 +1,7 @@
 #include "worker/merge_repository.hpp"
 
+#include "cli/config_store.hpp"
+#include "cli/context.hpp"
 #include "cli/file_lock.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
@@ -174,8 +176,7 @@ bool is_ancestor_or_false(const MergeGit& run_git, const std::string& root, cons
 }
 
 std::string preparation_lock_path(const Json& repository, const std::string& state_path) {
-    const std::string repositories_root =
-        node_path::join({node_path::dirname(node_path::resolve({state_path})), kMergeRepositoriesDirectory});
+    const std::string repositories_root = resolve_merge_repositories_root(state_path);
     return node_path::join({repositories_root, repository_directory_name(repository) + ".prepare"});
 }
 
@@ -199,11 +200,23 @@ MergeGit default_merge_git() {
     };
 }
 
+std::string resolve_merge_repositories_root(const std::string& state_path) {
+    if (js::trim(state_path).empty())
+        js::throw_type_error("The Revisor state path is required for merge preparation.");
+    const std::optional<std::string> value = cli::Env::current().get(cli::config::kMergeRepositoriesRootEnv);
+    const std::string configured = value ? js::trim(*value) : std::string();
+    if (configured.empty())
+        return node_path::join({node_path::dirname(node_path::resolve({state_path})), kMergeRepositoriesDirectory});
+    if (!node_path::is_absolute(configured))
+        js::throw_type_error(std::string(cli::config::kMergeRepositoriesRootEnv) + " must be an absolute path.");
+    return node_path::resolve({configured});
+}
+
 std::string resolve_merge_repository_path(const Json& repository, const Json* state_path) {
     if (state_path == nullptr || !state_path->is_string() || js::trim(state_path->get<std::string>()).empty())
         js::throw_type_error("The Revisor state path is required for merge preparation.");
-    return node_path::join({node_path::dirname(node_path::resolve({state_path->get<std::string>()})),
-                            kMergeRepositoriesDirectory, repository_directory_name(repository)});
+    return node_path::join(
+        {resolve_merge_repositories_root(state_path->get<std::string>()), repository_directory_name(repository)});
 }
 
 Json catch_up_merge_base_from_source(const std::string& merge_root, const std::string& source_root,
@@ -255,8 +268,7 @@ Json prepare_merge_repository(const Json& repository, const Json& pull_request, 
     assert_safe_ref(head_ref, "head_ref");
     assert_safe_ref(base_ref, "base_ref");
 
-    const std::string repositories_root =
-        node_path::join({node_path::dirname(node_path::resolve({state_path})), kMergeRepositoriesDirectory});
+    const std::string repositories_root = resolve_merge_repositories_root(state_path);
     const Json state_json(state_path);
     const std::string merge_root = resolve_merge_repository_path(repository, &state_json);
     stdfs::create_directories(lapilli::fs::from_utf8(repositories_root));

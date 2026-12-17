@@ -13,6 +13,7 @@
 #include "merge/publication_records.hpp"
 #include "worker/process.hpp"
 #include "worker/review_tools.hpp"
+#include "worker/review_checkout.hpp"
 #include "worker/workspace.hpp"
 
 #include <algorithm>
@@ -331,7 +332,8 @@ Json attempt_squash_merge(const Resolved& resolved) {
     worktrees.base = node_path::join({worktrees.root, "unused"});
     try {
         try {
-            reland_head_on_base(root, worktrees.head, base_sha, head_sha, base_ref);
+            reland_head_on_base(root, worktrees.head, base_sha, head_sha, base_ref,
+                                worker::review_checkout_mode(repository));
         } catch (const MergeConflictError& error) {
             const Json divergence = worker::read_base_divergence(repository, base_ref, worker::default_merge_git());
             Json detail = with({{"baseSha", base_sha}, {"headSha", head_sha}, {"conflictFiles", error.conflicted_paths()},

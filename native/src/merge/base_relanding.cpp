@@ -4,6 +4,7 @@
 #include "common/js_regex.hpp"
 #include "common/node_path.hpp"
 #include "merge/merge_errors.hpp"
+#include "worker/review_checkout.hpp"
 #include "worker/workspace.hpp"
 
 #include "lapilli/crypto.hpp"
@@ -76,13 +77,19 @@ std::string conflict_message(const std::string& base_ref, const std::vector<std:
 }
 
 Json reland_head_on_base(const std::string& repo_path, const std::string& worktree_path, const Json& base_sha,
-                         const Json& head_sha, const std::string& base_ref) {
+                         const Json& head_sha, const std::string& base_ref, const std::string& checkout) {
     // Both values become Git revisions; persisted state reaches this boundary too.
     worker::assert_safe_sha(base_sha, "base_sha");
     worker::assert_safe_sha(head_sha, "head_sha");
     const std::string base = base_sha.get<std::string>();
     const std::string head = head_sha.get<std::string>();
-    worker::git_without_lfs(repo_path, {"worktree", "add", "--detach", worktree_path, base});
+    if (checkout == "sparse") {
+        const std::string merge_base = worker::git(repo_path, {"merge-base", base, head});
+        const std::vector<std::string> keep_paths = worker::sparse_review_paths(repo_path, merge_base, head);
+        worker::add_sparse_worktree(repo_path, worktree_path, base, keep_paths, worker::no_lfs_filter_args());
+    } else {
+        worker::git_without_lfs(repo_path, {"worktree", "add", "--detach", worktree_path, base});
+    }
     try {
         // A squash merge stages a single-parent result; Git asks for an identity even with --no-commit.
         worker::git_without_lfs(worktree_path, {"-c", "user.name=LUDIARS Revisor", "-c", "user.email=revisor@localhost",
@@ -112,7 +119,8 @@ Json probe_base_mergeability(const Json& merge_repository, const std::string& ba
     Json out = Json::object();
     try {
         const std::string base_sha = worker::git(root_path, {"rev-parse", "--verify", "refs/heads/" + base_ref});
-        reland_head_on_base(root_path, worktree_path, Json(base_sha), head_sha, base_ref);
+        reland_head_on_base(root_path, worktree_path, Json(base_sha), head_sha, base_ref,
+                            worker::review_checkout_mode(merge_repository));
         out["status"] = "clean";
         out["baseSha"] = base_sha;
         out["conflictedPaths"] = Json::array();

@@ -14,6 +14,7 @@
 #include "merge/checkout_sync.hpp"
 #include "merge/merge_errors.hpp"
 #include "merge/release_publisher.hpp"
+#include "worker/review_checkout.hpp"
 #include "worker/review_flow.hpp"
 #include "worker/workspace.hpp"
 
@@ -107,6 +108,7 @@ Json review_request(const Json& repository, const Json& review_repository, const
     put(request, "reviewRootPath", get(review_repository, "rootPath"));
     put(request, "testCases", get(repository, "testCases"));
     put(request, "augurBlockTimeoutMs", get(repository, "augurBlockTimeoutMs"));
+    request["reviewCheckout"] = worker::review_checkout_mode(repository);
     const bool reassessment = js::strict_equals(get(options, "riskReassessment"), &json_true());
     request["riskReassessment"] = reassessment;
     if (reassessment) {

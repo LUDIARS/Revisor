@@ -1,6 +1,7 @@
 // Revisor's persistent merge repository (stage 5e): src/merge-repository.mjs.
 //
-// Each registered repository gets an independent clone under `<state dir>/merge-repositories`.
+// Each registered repository gets an independent clone under `<state dir>/merge-repositories`
+// (or REVISOR_MERGE_REPOSITORIES_ROOT, which the CLI copies from the mergeRepositoriesRoot setting).
 // Only Git metadata and objects are read from the registered checkout; its worktree, refs, index
 // and hooks are never changed. The clone's base fast-forwards when the checkout's base moved ahead.
 #pragma once
@@ -20,6 +21,9 @@ using lapilli::Json;
 using MergeGit = std::function<std::string(const std::string& cwd, const std::vector<std::string>& args, int timeout_ms)>;
 /** The workspace git (two-minute default, longer where Node passes one). */
 MergeGit default_merge_git();
+
+/** resolveMergeRepositoriesRoot(statePath, process.env). */
+std::string resolve_merge_repositories_root(const std::string& state_path);
 
 /** resolveMergeRepositoryPath({ repository, statePath }). */
 std::string resolve_merge_repository_path(const Json& repository, const Json* state_path);

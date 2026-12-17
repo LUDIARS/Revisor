@@ -100,6 +100,7 @@ revisor_configure_target(revisor)
 add_library(revisor_native_worker STATIC
   src/worker/process.cpp
   src/worker/workspace.cpp
+  src/worker/review_checkout.cpp
   src/worker/registered_checks.cpp
   src/worker/review_tools.cpp
   src/worker/notices.cpp

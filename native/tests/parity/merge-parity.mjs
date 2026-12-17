@@ -422,14 +422,24 @@ const steps = [
   { git: (root) => [`${root}/wt/clean`, "status", "--porcelain=v1"] },
   { call: (root) => ["relandHeadOnBase", [{ repoPath: `${root}/repo`, worktreePath: `${root}/wt/conflict`, baseSha: sh(`${root}/repo`, "rev-parse", "main"), headSha: sh(`${root}/repo`, "rev-parse", "feature/conflict"), baseRef: "main" }]] },
   { call: (root) => ["conflictedPaths", [`${root}/wt/conflict`]] },
+  // review_checkout sparse: the squash lands on a worktree with only the changed files and the root written.
+  { call: (root) => ["relandHeadOnBase", [{ repoPath: `${root}/repo`, worktreePath: `${root}/wt/sparse`, baseSha: sh(`${root}/repo`, "rev-parse", "main"), headSha: sh(`${root}/repo`, "rev-parse", "feature/two"), baseRef: "main", checkout: "sparse" }]] },
+  { git: (root) => [`${root}/wt/sparse`, "status", "--porcelain=v1"] },
+  { git: (root) => [`${root}/wt/sparse`, "ls-files", "-t"] },
+  { git: (root) => [`${root}/wt/sparse`, "write-tree"] },
+  { git: (root) => [`${root}/wt/clean`, "write-tree"] },
+  { call: (root) => ["relandHeadOnBase", [{ repoPath: `${root}/repo`, worktreePath: `${root}/wt/sparse-conflict`, baseSha: sh(`${root}/repo`, "rev-parse", "main"), headSha: sh(`${root}/repo`, "rev-parse", "feature/conflict"), baseRef: "main", checkout: "sparse" }]] },
   ["conflictedPaths", [`${ROOT}/no-such-dir`]],
   ["relandHeadOnBase", [{ repoPath: `${ROOT}/repo`, worktreePath: `${ROOT}/wt/x`, baseSha: "main", headSha: "f".repeat(40), baseRef: "main" }]],
   { shell: (root) => {
     sh(`${root}/repo`, "worktree", "remove", "--force", `${root}/wt/clean`);
     sh(`${root}/repo`, "worktree", "remove", "--force", `${root}/wt/conflict`);
+    sh(`${root}/repo`, "worktree", "remove", "--force", `${root}/wt/sparse`);
   } },
   { call: (root) => ["probeBaseMergeability", [{ mergeRepository: { rootPath: `${root}/repo` }, baseRef: "main", headSha: sh(`${root}/repo`, "rev-parse", "feature/two") }]] },
   { call: (root) => ["probeBaseMergeability", [{ mergeRepository: { rootPath: `${root}/repo` }, baseRef: "main", headSha: sh(`${root}/repo`, "rev-parse", "feature/conflict") }]] },
+  { call: (root) => ["probeBaseMergeability", [{ mergeRepository: { rootPath: `${root}/repo`, reviewCheckout: "sparse" }, baseRef: "main", headSha: sh(`${root}/repo`, "rev-parse", "feature/two") }]] },
+  { call: (root) => ["probeBaseMergeability", [{ mergeRepository: { rootPath: `${root}/repo`, reviewCheckout: "sparse" }, baseRef: "main", headSha: sh(`${root}/repo`, "rev-parse", "feature/conflict") }]] },
   { call: (root) => ["probeBaseMergeability", [{ mergeRepository: { rootPath: `${root}/repo` }, baseRef: "gone", headSha: sh(`${root}/repo`, "rev-parse", "feature/two") }]] },
   ["probeBaseMergeability", [{ mergeRepository: { rootPath: `${ROOT}/repo` }, baseRef: "main", headSha: "main" }]],
   { git: (root) => [`${root}/repo`, "worktree", "list", "--porcelain"] },

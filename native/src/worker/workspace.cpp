@@ -1,5 +1,7 @@
 #include "worker/workspace.hpp"
 
+#include "worker/review_checkout.hpp"
+
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/node_path.hpp"
@@ -199,6 +201,8 @@ std::string git_without_lfs(const std::string& cwd, const Args& args, int timeou
     return run_git(cwd, args, timeout_ms, kNoLfsFilterArgs);
 }
 
+const Args& no_lfs_filter_args() { return kNoLfsFilterArgs; }
+
 void assert_safe_ref(const std::string& value, const std::string& label) {
     static const js::JsRegex pattern(R"(^(?![-/])(?!.*(?:\.\.|@\{|\/\/))[A-Za-z0-9._/-]+(?<!\/)$)");
     if (!pattern.test(value)) throw WorkspaceError(label + " is not a safe Git ref");
@@ -312,6 +316,16 @@ Worktrees prepare_local_worktrees(const Json& request, const Json& settings) {
     worktrees.base = node_path::join({worktrees.root, "base"});
     worktrees.merge_base = inspected["mergeBase"].get<std::string>();
     try {
+        const auto mode = request.find("reviewCheckout");
+        if (mode != request.end() && mode->is_string() && mode->get<std::string>() == "sparse") {
+            // Only the changed files and the repository root, the same set for head and base
+            // (SPEC-REVIEW-SPARSE-CHECKOUT).
+            const std::vector<std::string> keep_paths = sparse_review_paths(*repo_path, worktrees.merge_base, head_sha);
+            add_sparse_worktree(*repo_path, worktrees.head, head_sha, keep_paths, kNoLfsFilterArgs);
+            add_sparse_worktree(*repo_path, worktrees.base, worktrees.merge_base, keep_paths, kNoLfsFilterArgs);
+            worktrees.checkout = "sparse";
+            return worktrees;
+        }
         git_without_lfs(*repo_path, {"worktree", "add", "--detach", worktrees.head, head_sha});
         git_without_lfs(*repo_path, {"worktree", "add", "--detach", worktrees.base, worktrees.merge_base});
         return worktrees;

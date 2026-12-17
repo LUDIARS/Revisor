@@ -75,6 +75,9 @@ cli::Env enter_shadow_env(const Paths& paths, const std::optional<std::string>& 
     cli::set_process_env("REVISOR_STATE_PATH", paths.state);
     cli::set_process_env("REVISOR_DB_BACKEND", std::string("sqlite"));
     cli::set_process_env("REVISOR_LOG_DIR", paths.logs);
+    // The merge repositories stay in the work directory too: a mergeRepositoriesRoot setting (or the
+    // variable itself) would otherwise put the copy's clones beside production's.
+    cli::set_process_env("REVISOR_MERGE_REPOSITORIES_ROOT", join_path(paths.work, "merge-repositories"));
     for (const char* name : {"REVISOR_DATABASE_URL", "REVISOR_DB_DUAL_WRITE", "REVISOR_KVS", "REVISOR_KVS_URL",
                              "REVISOR_PUBLISHING", "REVISOR_BRANCH_PUBLISHING", "REVISOR_WORKER_READY_FILE"}) {
         cli::set_process_env(name, std::nullopt);

@@ -221,9 +221,9 @@ for (const answers of [[0, 1, 2, 3, 0, 1, 2, 3, 0, 1], [3, 3, 3, 3, 3, 3, 3, 3, 
 for (const ms of [Date.parse("2026-12-09T14:59:59.999Z"), Date.parse("2026-12-09T15:00:00.000Z"), 0, 1e12]) {
   same(`jstDate ${ms}`, selection.jstDate(new Date(ms)), await nativeValue("jstDate", ms));
 }
-// A month outside 1-12 or a day over 31 throws in Node (an invalid Date) and is not a quiz date here.
+// A month outside 1-12 or a day over 31 is not a quiz date on either side (Node checks the invalid Date).
 for (const value of ["2026-12-10", "2024-02-29", "2026-02-29", "2026-02-30", "2026-04-31", "2026-12-1", "2026-12-10 ",
-  "x", 20261210, null, "0001-01-01"]) {
+  "x", 20261210, null, "0001-01-01", "2026-13-01", "2026-00-10", "2026-12-32"]) {
   same(`isQuizDate ${JSON.stringify(value)}`, selection.isQuizDate(value), await nativeValue("isQuizDate", value));
 }
 for (const value of ["2026-12-10", "1970-01-01", "1969-12-31", "2026-02-30"]) {
@@ -457,6 +457,7 @@ for (const [date, repository, reply] of failing) {
   await settle(`settled ${date}`);
 }
 await both("requestDaily bad date", () => node.service.requestDaily({ date: "2026-02-30" }), "quizService.requestDaily", { date: "2026-02-30" });
+await both("requestDaily month 13", () => node.service.requestDaily({ date: "2026-13-01" }), "quizService.requestDaily", { date: "2026-13-01" });
 await both("requestDaily unregistered", () => node.service.requestDaily({ date: "2026-12-19", repository: "LUDIARS/Nope" }),
   "quizService.requestDaily", { date: "2026-12-19", repository: "LUDIARS/Nope" });
 

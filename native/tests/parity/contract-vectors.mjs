@@ -214,6 +214,12 @@ export function contractCalls({ seed = 20261216, count = 1500 } = {}) {
     repository: "LUDIARS/Sample", root_path: "/srv/repos/sample",
     test_cases: [{ name: "a", command: "node" }, { name: " a ", command: "npm" }],
   }]);
+  for (const reviewCheckout of ["full", "sparse", null, undefined, "Sparse", "", 1, ["sparse"]]) {
+    push("local-contracts.validateRepositoryRegistration", [{
+      repository: "LUDIARS/Sample", root_path: "/srv/repos/sample", test_cases: [{ name: "a", command: "node" }],
+      notify: { merged: ["concordia"] }, review_checkout: reviewCheckout,
+    }]);
+  }
   push("local-contracts.repositoryNotify", [{ merged: ["concordia"], 2: ["x"], 1: ["y"] }]);
   push("local-contracts.repositoryNotify", [{ merged: ["concordia", "concordia"], release: [] }]);
   return calls;

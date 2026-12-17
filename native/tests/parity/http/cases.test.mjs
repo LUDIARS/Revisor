@@ -157,6 +157,9 @@ test("UI routes answer like the Node handler", async () => {
     await send(handle, { method: "PUT", url: "/api/settings", headers: json, body: '{"allowedHosts":["a.example"]}' });
     await send(handle, { method: "PUT", url: "/api/settings", headers: json, body: '{"anatomiaFolder":"/nonexistent/anatomia"}' });
     await send(handle, { method: "PUT", url: "/api/settings", headers: json, body: "{" });
+    await send(handle, { method: "PUT", url: "/api/settings", headers: json, body: '{"mergeRepositoriesRoot":"relative/merge"}' });
+    await send(handle, { method: "PUT", url: "/api/settings", headers: json, body: '{"mergeRepositoriesRoot":"  /srv/merge-repositories  "}' });
+    await send(handle, { method: "PUT", url: "/api/settings", headers: json, body: '{"mergeRepositoriesRoot":""}' });
     await send(handle, { method: "PUT", url: "/api/settings/allowed-hosts", headers: json, body: '{"allowedHosts":["tool.example"]}' });
     await send(handle, { url: "/api/settings", headers: { ...session, host: "tool.example" } });
     await send(handle, { method: "PUT", url: "/api/settings/allowed-hosts", headers: json, body: '{"allowedHosts":"x"}' });
