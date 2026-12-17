@@ -312,6 +312,14 @@ existing registrations. Set it on the review host with `revisor repo register
 `augurBlockTimeoutMs`. Files in the checkout under review have no effect on this
 limit.
 
+`review_checkout` is an optional per-repository setting for the disposable review
+worktrees: `full` (the default, also for existing registrations) checks out every
+file; `sparse` writes only the files changed between the merge base and the head
+plus the files at the repository root, and marks the rest skip-worktree so Git
+still sees the whole tree. Use `sparse` for very large working trees (for example
+Unity projects) whose test cases do not read the checked-out files. See
+`spec/feature/local-workspace.md` (SPEC-REVIEW-SPARSE-CHECKOUT).
+
 A local PR contains the same author-facing metadata as a hosted PR, while SHAs
 are resolved by Revisor from local refs:
 

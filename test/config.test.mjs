@@ -184,6 +184,28 @@ test("readSettings falls back to the OS temporary directory for an invalid store
   }
 });
 
+// merge repository の置き場所も同じ規則: 絶対パスだけを保存し、壊れた保存値は既定 (状態 DB の隣) へ落とす。
+test("writeSettings keeps an absolute mergeRepositoriesRoot and refuses a relative one", () => {
+  const state = fixture();
+  try {
+    const base = { anatomiaFolder: "/abs/Anatomia", fallbackReviewer: "codex-sol", workerCount: 1 };
+    writeSettings(base, state.env);
+    assert.equal(readSettings(state.env).mergeRepositoriesRoot, "");
+    writeSettings({ ...base, mergeRepositoriesRoot: " /data/merge-repositories " }, state.env);
+    assert.equal(readSettings(state.env).mergeRepositoriesRoot, "/data/merge-repositories");
+    // 省略した保存は既存の値を保つ (設定画面がこのキーを送らなくても消えない)。
+    writeSettings(base, state.env);
+    assert.equal(readSettings(state.env).mergeRepositoriesRoot, "/data/merge-repositories");
+    assert.throws(() => writeSettings({ ...base, mergeRepositoriesRoot: "merge" }, state.env), /absolute path/);
+    const stored = JSON.parse(readFileSync(state.path, "utf8"));
+    stored.settings.mergeRepositoriesRoot = "relative/path";
+    writeFileSync(state.path, JSON.stringify(stored));
+    assert.equal(readSettings(state.env).mergeRepositoriesRoot, "");
+  } finally {
+    removeFixture(state.directory);
+  }
+});
+
 test("writeSettings persists an absolute augurFolder even when given a relative one", () => {
   const state = fixture();
   try {
@@ -228,6 +250,8 @@ test("stores settings and encrypts local workflow secrets", () => {
       anatomiaFolder: "",
       // 空欄は「OS の一時領域を使う」。作業領域の置き場所は設定しない限り既定のまま。
       reviewScratchRoot: "",
+      // 空欄は「状態 DB の隣の merge-repositories/」。
+      mergeRepositoriesRoot: "",
       anatomiaReviewGateEnabled: true,
       // 2026-09-01 からドメイン未定義は既定で止める (advisory は台帳整備中のリポ向け)。
       anatomiaDualLayerGateMode: "enforced",

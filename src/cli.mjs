@@ -5,6 +5,7 @@ import {
   hasDiscordWebhookUrl,
   removeDiscordWebhookUrl,
   removeGitHubAppCredentials,
+  readSettings,
   resolveConfigPath,
   writeGitHubAppCredentials,
   writeDiscordWebhookUrl,
@@ -28,6 +29,7 @@ import { runRepositoryNotifyCommand } from "./repository-notify-command.mjs";
 import { runCloudBuildCommand } from "./cloud-build/command.mjs";
 import { dbRoleForCommand, declareProcessDbRole } from "./db-access-boundary.mjs";
 import { adoptDbCredentials } from "./db-credentials.mjs";
+import { applyMergeRepositoriesRootSetting } from "./merge-repository.mjs";
 
 function printHelp(stdout) {
   stdout.write([
@@ -307,6 +309,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // (git・審査の AI・登録テスト) へは既定で渡らず、ワーカーと DB が要る登録テストにだけ
     // 付け直す (src/db-credentials.mjs)。
     adoptDbCredentials(process.env);
+    // merge repository の置き場所 (設定 mergeRepositoriesRoot) をサーバ・ワーカー・CLI で揃える。
+    applyMergeRepositoriesRootSetting(process.env, readSettings(process.env));
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);

@@ -28,6 +28,7 @@ import {
   git,
   gitWithoutLfs,
 } from "./workspace.mjs";
+import { reviewCheckoutMode } from "./review-checkout.mjs";
 import { contract } from './contract-runtime.mjs'; /* augur-inject:import:6df9e9bd */
 import augurContract_f810fada from '../contracts/allows-merge-index-lock-recovery.contract.mjs'; /* augur-inject:contract-predicate:70f535fb */
 
@@ -414,6 +415,7 @@ async function attemptSquashMerge({
         baseSha,
         headSha,
         baseRef: pullRequest.baseRef,
+        checkout: reviewCheckoutMode(repository),
       });
     } catch (error) {
       if (error instanceof MergeConflictError) {

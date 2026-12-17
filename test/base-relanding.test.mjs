@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -174,6 +174,100 @@ test("does not report a missing head object as a merge conflict", async () => {
 
     assert.ok(error instanceof Error);
     assert.equal(error instanceof MergeConflictError, false);
+  } finally {
+    await cleanupWorktrees(fixture.repoPath, worktrees);
+    removeFixture(fixture.directory);
+  }
+});
+
+/**
+ * sparse (SPEC-REVIEW-SPARSE-CHECKOUT): 深いところに、 変わらないファイル・この PR が変える
+ * ファイル・他 PR が base で変えたファイルを置く。 載せ替えの結果は全体 checkout と同じ
+ * tree になり、 変わらないファイルは書き出されない。
+ */
+function sparseRelandingFixture({ conflicting }) {
+  const directory = mkdtempSync(join(tmpdir(), "revisor-relanding-sparse-"));
+  const repoPath = join(directory, "Product");
+  const init = spawnSync("git", ["init", repoPath], { encoding: "utf8", windowsHide: true });
+  if (init.status !== 0) throw new Error(init.stderr || init.stdout);
+  git(repoPath, "checkout", "-b", "main");
+  git(repoPath, "config", "user.name", "Test");
+  git(repoPath, "config", "user.email", "test@example.invalid");
+  git(repoPath, "config", "core.autocrlf", "false");
+  mkdirSync(join(repoPath, "Assets", "Deep"), { recursive: true });
+  writeFileSync(join(repoPath, "Assets", "Deep", "untouched.txt"), "large\n", "utf8");
+  writeFileSync(join(repoPath, "Assets", "Deep", "shared.txt"), "one\ntwo\nthree\n", "utf8");
+  git(repoPath, "add", "--all");
+  git(repoPath, "commit", "-m", "base");
+
+  git(repoPath, "checkout", "-b", "feat/local");
+  if (conflicting) writeFileSync(join(repoPath, "Assets", "Deep", "shared.txt"), "one\nmine\nthree\n", "utf8");
+  else writeFileSync(join(repoPath, "Assets", "Deep", "mine.txt"), "mine\n", "utf8");
+  git(repoPath, "add", "--all");
+  git(repoPath, "commit", "-m", "this pull request");
+  const headSha = git(repoPath, "rev-parse", "HEAD");
+
+  git(repoPath, "checkout", "main");
+  if (conflicting) writeFileSync(join(repoPath, "Assets", "Deep", "shared.txt"), "one\ntheirs\nthree\n", "utf8");
+  else writeFileSync(join(repoPath, "Assets", "Deep", "theirs.txt"), "theirs\n", "utf8");
+  git(repoPath, "add", "--all");
+  git(repoPath, "commit", "-m", "another pull request");
+  return { directory, repoPath, headSha, baseSha: git(repoPath, "rev-parse", "refs/heads/main") };
+}
+
+function relandWorktrees(fixture) {
+  return {
+    root: join(fixture.directory, "reland"),
+    head: join(fixture.directory, "reland", "integration"),
+    base: join(fixture.directory, "reland", "unused"),
+  };
+}
+
+test("a sparse re-landing stages the same result while writing only the changed files", async () => {
+  const fixture = sparseRelandingFixture({ conflicting: false });
+  const sparse = relandWorktrees(fixture);
+  const full = {
+    root: join(fixture.directory, "full"),
+    head: join(fixture.directory, "full", "integration"),
+    base: join(fixture.directory, "full", "unused"),
+  };
+  try {
+    const input = { repoPath: fixture.repoPath, baseSha: fixture.baseSha, headSha: fixture.headSha, baseRef: "main" };
+    await relandHeadOnBase({ ...input, worktreePath: sparse.head, checkout: "sparse" });
+    await relandHeadOnBase({ ...input, worktreePath: full.head });
+
+    assert.deepEqual(
+      git(sparse.head, "diff", "--cached", "--name-only").split(/\r?\n/).filter(Boolean),
+      ["Assets/Deep/mine.txt"],
+    );
+    // The staged tree is the same one a full checkout stages.
+    assert.equal(git(sparse.head, "write-tree"), git(full.head, "write-tree"));
+    assert.equal(existsSync(join(sparse.head, "Assets", "Deep", "mine.txt")), true);
+    assert.equal(existsSync(join(sparse.head, "Assets", "Deep", "untouched.txt")), false);
+    assert.equal(existsSync(join(sparse.head, "Assets", "Deep", "theirs.txt")), false);
+    // Nothing outside the change is reported as deleted.
+    assert.equal(git(sparse.head, "status", "--porcelain", "--untracked-files=no"), "A  Assets/Deep/mine.txt");
+  } finally {
+    await cleanupWorktrees(fixture.repoPath, sparse);
+    await cleanupWorktrees(fixture.repoPath, full);
+    removeFixture(fixture.directory);
+  }
+});
+
+test("a sparse re-landing still reports a conflict on a deep file", async () => {
+  const fixture = sparseRelandingFixture({ conflicting: true });
+  const worktrees = relandWorktrees(fixture);
+  try {
+    const error = await relandHeadOnBase({
+      repoPath: fixture.repoPath,
+      worktreePath: worktrees.head,
+      baseSha: fixture.baseSha,
+      headSha: fixture.headSha,
+      baseRef: "main",
+      checkout: "sparse",
+    }).then(() => null, (thrown) => thrown);
+    assert.ok(error instanceof MergeConflictError, `unexpected result: ${error}`);
+    assert.deepEqual(error.conflictedPaths, ["Assets/Deep/shared.txt"]);
   } finally {
     await cleanupWorktrees(fixture.repoPath, worktrees);
     removeFixture(fixture.directory);

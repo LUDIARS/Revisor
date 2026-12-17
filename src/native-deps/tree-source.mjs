@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runProcess } from "../process.mjs";
+import { materializedTrackedPaths } from "../review-checkout.mjs";
 
 const MAX_LISTING = 30_000;
 
@@ -30,7 +31,13 @@ function lines(text, separator = "\0") {
 export function worktreeSource(root, { run = runProcess } = {}) {
   return {
     async files() {
-      return lines(await git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], run));
+      // A sparse review worktree (SPEC-REVIEW-SPARSE-CHECKOUT) holds skip-worktree files it never
+      // wrote; only the files on disk are listed, so read() finds every one of them.
+      const tracked = materializedTrackedPaths(await git(root, ["ls-files", "-t", "--cached", "-z"], run));
+      const others = lines(await git(root, ["ls-files", "--others", "--exclude-standard", "-z"], run));
+      const files = [...new Set([...tracked, ...others])];
+      if (files.length > MAX_LISTING) throw new Error("file count limit");
+      return files;
     },
     async read(path) {
       return readFile(join(root, path), "utf8");

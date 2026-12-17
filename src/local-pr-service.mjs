@@ -59,6 +59,7 @@ import { normalizeReviewLane, REVIEW_LANES } from "./review-lane.mjs";
 import { decisionSettingsKey, PrListCache } from "./pr-list-cache.mjs";
 import { REVIEW_RESTART_REASONS } from "./review-restart-notice.mjs";
 import { RefactoringProposalCache } from "./refactoring-proposal-cache.mjs";
+import { reviewCheckoutMode } from "./review-checkout.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("./cli.mjs", import.meta.url));
 
@@ -88,6 +89,7 @@ function reviewRequest(repository, reviewRepository, pullRequest, options = {}) 
     reviewRootPath: reviewRepository.rootPath,
     testCases: repository.testCases,
     augurBlockTimeoutMs: repository.augurBlockTimeoutMs,
+    reviewCheckout: reviewCheckoutMode(repository),
     riskReassessment: options.riskReassessment === true,
     ...(options.riskReassessment === true ? { riskReassessmentContext: {
       score: pullRequest.riskReassessment?.initialScore,

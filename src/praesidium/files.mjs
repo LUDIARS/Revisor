@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "nod
 import { dirname, join, parse, resolve, relative, isAbsolute, sep } from "node:path";
 import { isPolicySource } from "./languages.mjs";
 import { collectionError } from "./collection-errors.mjs";
+import { materializedTrackedPaths } from "../review-checkout.mjs";
 import { contract } from '../contract-runtime.mjs'; /* augur-inject:import:57936444 */
 import augurContract_76cae6ab from '../../contracts/changed-source-paths.contract.mjs'; /* augur-inject:contract-predicate:d1406037 */
 
@@ -161,7 +162,10 @@ const listings = new WeakMap();
  */
 export function repositoryFiles(root, sources = undefined) {
   if (listings.has(sources)) return listings.get(sources);
-  return [...new Set(gitPaths(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))];
+  // A sparse review worktree (SPEC-REVIEW-SPARSE-CHECKOUT) lists skip-worktree files it never
+  // wrote; they are left out, so the scan reads only the files that are on disk.
+  const tracked = materializedTrackedPaths(gitListing(root, ["ls-files", "-t", "--cached", "-z"]));
+  return [...new Set([...tracked, ...gitPaths(root, ["ls-files", "--others", "--exclude-standard", "-z"])])];
 }
 
 export function trackedSources(root) {
@@ -201,12 +205,15 @@ export function trackedSources(root) {
   return sources;
 }
 
-function gitPaths(root, args) {
-  const listing = execFileSync("git", args, {
+function gitListing(root, args) {
+  return execFileSync("git", args, {
     cwd: root, encoding: "utf8", windowsHide: true, shell: false,
-    timeout: 10_000, maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000, maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
   });
-  return listing.split("\0").filter(Boolean);
+}
+
+function gitPaths(root, args) {
+  return gitListing(root, args).split("\0").filter(Boolean);
 }
 
 /**

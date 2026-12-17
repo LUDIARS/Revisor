@@ -188,7 +188,9 @@ test("worktree and commit sources read files, text and gitlinks through git", as
     if (args[0] === "ls-files" && args.includes("--stage")) {
       return { ok: true, stdout: `100644 ${"d".repeat(40)} 0\tsrc/a.cpp\x00160000 ${sha} 0\tthird_party/gtest\0` };
     }
-    if (args[0] === "ls-files") return { ok: true, stdout: "src/a.cpp\0new.hpp\0" };
+    // A skip-worktree file (sparse review, "S") is never listed: it is not on disk.
+    if (args[0] === "ls-files" && args.includes("-t")) return { ok: true, stdout: "H src/a.cpp\0S big/asset.bin\0" };
+    if (args[0] === "ls-files" && args.includes("--others")) return { ok: true, stdout: "new.hpp\0" };
     if (args[0] === "ls-tree" && args.includes("--name-only")) return { ok: true, stdout: "src/a.cpp\0" };
     if (args[0] === "ls-tree") return { ok: true, stdout: `100644 blob ${"d".repeat(40)}\tsrc/a.cpp\x00160000 commit ${sha}\tthird_party/gtest\0` };
     if (args[0] === "show") return { ok: true, stdout: "base text" };

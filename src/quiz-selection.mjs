@@ -20,7 +20,8 @@ export function jstDate(now = new Date()) {
 /** @implements SPEC-SERVICE-QUIZ-DAILY */
 export function isQuizDate(value) {
   if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
-  return new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 /** Days since 1970-01-01 for a JST calendar date: the rotation index. */

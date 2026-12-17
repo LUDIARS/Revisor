@@ -84,6 +84,47 @@ cleanup してから例外を投げる。
 同じ親は squash merge の統合 worktree、base 突合の worktree、セキュリティ走査の出力先
 にも使う。作業領域を使う側は親をどこにするか知らず、置き場所の決定はこの境界が持つ。
 
+### SPEC-REVIEW-SPARSE-CHECKOUT: 差分のあるファイルだけを書き出す審査
+
+登録の `review_checkout` が審査用 worktree の展開のしかたを決める。
+
+| 値 | 展開 |
+|---|---|
+| 無し / `full` | 今までどおり、head と merge-base の全ファイルを checkout する |
+| `sparse` | merge-base から head までに差分のあるファイルと、head のリポジトリ直下のファイルだけを書き出す |
+
+`sparse` は、作業ツリーが数万ファイル・数十 GB あり、登録テストが作業ツリーのファイルを
+読まないリポジトリ (Unity プロジェクトなど) のためにある。全体を checkout すると、1 審査で
+head と base の 2 本を展開するだけで worktree 生成の時間上限 (120 秒) を超え、変更が
+2 ファイルでも審査に入れない。
+
+書き出し方:
+
+1. `worktree add --no-checkout --detach` で worktree だけを作る。
+2. `read-tree <sha>` で index に全体を載せる。
+3. 書き出さないパスに `update-index --skip-worktree` を付ける。
+4. 書き出すパスだけを `checkout-index` で書く。
+
+head と base は同じパスの組を使う (head で消えたファイルは base 側にだけ書かれる)。
+index は全体を持つので、`git status` / `diff` / `commit` は全体を checkout したときと同じに
+見え、skip-worktree のファイルが消えたとは報告されない。
+
+`git sparse-checkout` は使わない。worktree の中で使うと、登録元 checkout の共有 config に
+`extensions.worktreeConfig` を書き込み、利用者のリポジトリの設定を変えてしまう。
+
+作業ツリーの一覧を取って各ファイルを読む処理 (Praesidium の走査対象、C++ 依存の棚卸し) は、
+`ls-files -t` の `S` (skip-worktree) を一覧から外す。`sparse` の審査では、これらの走査は
+差分のあるファイルと直下のファイルだけを見る。全体を見る必要のある登録テストを持つ
+リポジトリには `sparse` を選ばない。
+
+取り込み (squash merge) と提出時の試し載せも、同じ登録では同じ書き出し方を使う
+(`relandHeadOnBase` の `checkout: "sparse"`)。統合 worktree を現在の base で作るときに、
+head が merge-base から変えたファイルと直下のファイルだけを書き出し、その上で
+`merge --squash --no-commit` する。base 側だけが変えたファイルは index の上で合わさるので
+書き出さなくてよく、両側が変えたファイルは書き出してあるので衝突は今までどおり報告される。
+staged になる tree は全体 checkout と同じになる。審査だけを sparse にすると、審査は通っても
+取り込みの全体 checkout が時間上限を超えて止まる。
+
 ### LFS フィルタの境界
 
 使い捨て review / integration worktree は実 LFS blob を必要とせず、pointer file の
@@ -200,6 +241,24 @@ Windows の通常の自動マージでは、PR が Open / Test OK で現在の h
 Git プロセスの不在、排他 open、未更新時間（Structor 既定の 300 秒）と監査ログは Structor が管理する。
 拒否、CLI の起動失敗、応答異常、ロック残存時は理由を残してそのマージを止める。
 手動マージ、審査バイパス、審査済み SHA と異なる head、通常のレビュー準備ではこの復旧を呼ばない。
+
+### SPEC-MERGE-REPOSITORIES-ROOT: merge repository の置き場所
+
+merge repository の親ディレクトリは既定で状態 DB と同じ data directory の
+`merge-repositories/`。設定 `mergeRepositoriesRoot` (絶対パス、空欄なら既定) か環境変数
+`REVISOR_MERGE_REPOSITORIES_ROOT` で移せる。CLI は起動時に設定を環境変数へ写し、環境変数が
+既にあればそちらを優先する。サーバ・ワーカー・CLI は環境を継ぐので、どこで解決しても同じ
+場所になる。相対パスは `reviewScratchRoot` と同じ理由で受け付けない。
+
+初期化は登録 checkout からの local clone で、同じドライブならハードリンクで object を共有
+する。別ドライブでは全 object を複製し、`.git` が数十 GB の Unity プロジェクト
+(2026-12 の ICE、54 GB) は 5 分の制限内に終わらず、審査が始まらない。登録 checkout と同じ
+ドライブを指す。置き場所を変えたら、旧い場所の clone を新しい場所へ移す。移さなければ
+次の準備で作り直すが、保留中の公開は旧い場所の ref を見失う。
+
+この環境変数は登録テストへ渡さない (`registeredTestEnvironment`)。審査対象のテストが読むと、
+fixture の merge repository を本番の置き場所に作り、前回の fixture や本番の clone と名前が
+ぶつかって落ちる。設定があれば CLI がこの変数へ写すため、設定済みのサーバの環境に載る。
 
 ## 登録 checkout の base 乖離診断
 
