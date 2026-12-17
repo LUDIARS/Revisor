@@ -14,3 +14,6 @@ coverage/
 
 # push-guard のテストが一時的に置く global hook (finally で消す)
 test/.scratch-global-hooks-*/
+
+# C++ port build tree (native/README.md)
+/native/build/

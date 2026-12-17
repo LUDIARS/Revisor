@@ -1,0 +1,317 @@
+#include "tools/serve_runner.hpp"
+
+#include "cli/catalog.hpp"
+#include "cli/config_store.hpp"
+#include "cli/context.hpp"
+#include "cli/file_lock.hpp"
+#include "cli/push_guard.hpp"
+#include "server/http_server.hpp"
+#include "server/request_handler.hpp"
+#include "server/store_services.hpp"
+#include "server/ui_pages.hpp"
+#include "quiz/quiz_service.hpp"
+#include "quiz/quiz_store.hpp"
+#include "service/review_context.hpp"
+#include "store/job_store.hpp"
+#include "store/retention.hpp"
+#include "store/revisor_db.hpp"
+#include "store/state_store.hpp"
+#include "worker/workspace.hpp"
+#include "worker/worker_spawn.hpp"
+
+#include "lapilli/crypto.hpp"
+#include "lapilli/json.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <csignal>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+#ifndef REVISOR_PACKAGE_VERSION
+#define REVISOR_PACKAGE_VERSION ""
+#endif
+
+namespace revisor::tools {
+namespace {
+
+using lapilli::Json;
+using namespace std::chrono_literals;
+
+std::atomic<bool> g_stop_requested{false};
+extern "C" void on_stop_signal(int) { g_stop_requested.store(true); }
+
+double wall_millis() {
+    return static_cast<double>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count());
+}
+
+void log_line(const std::string& line) {
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
+    std::cout << line << '\n' << std::flush;
+}
+
+/**
+ * startRetentionSchedule: a sweep a minute after start and then every 6 hours, at most 20
+ * batches of old blobs moved per sweep, no VACUUM, and a failed sweep is retried next time.
+ */
+class RetentionSchedule {
+public:
+    static constexpr std::chrono::milliseconds kInterval = std::chrono::hours(6);
+    static constexpr std::chrono::milliseconds kInitialDelay = std::chrono::minutes(1);
+    static constexpr long long kMaxConvertBatches = 20;
+
+    RetentionSchedule(cli::Env env, std::string path, std::string jobs_path, store::DbTarget target)
+        : env_(std::move(env)), path_(std::move(path)), jobs_path_(std::move(jobs_path)), target_(std::move(target)),
+          thread_([this] { run(); }) {}
+
+    ~RetentionSchedule() { stop(); }
+
+    void stop() {
+        {
+            std::lock_guard lock(mutex_);
+            stopped_ = true;
+        }
+        wake_.notify_all();
+        if (thread_.joinable()) thread_.join();
+        db_.reset();
+    }
+
+private:
+    void run() {
+        auto next = std::chrono::steady_clock::now() + kInitialDelay;
+        std::unique_lock lock(mutex_);
+        while (!stopped_) {
+            if (wake_.wait_until(lock, next, [this] { return stopped_; })) break;
+            lock.unlock();
+            sweep();
+            lock.lock();
+            next = std::chrono::steady_clock::now() + kInterval;
+        }
+    }
+
+    void sweep() {
+        try {
+            if (!prepared_) {
+                store::prepare_state_for_retention(env_, path_, target_);
+                prepared_ = true;
+            }
+            if (!db_) db_ = store::open_revisor_db(path_, target_);
+            const double now_ms = wall_millis();
+            const Json result = store::apply_retention(*db_, now_ms, cli::now_iso, kMaxConvertBatches);
+            // rotateIdleWorkerLog: only while no worker holds the presence lock.
+            bool rotated = false;
+            if (!cli::is_lock_held(jobs_path_ + ".worker")) {
+                rotated = store::rotate_worker_log(jobs_path_ + ".worker.log", now_ms).rotated;
+            }
+            log_line("Revisor retention: " + store::describe_retention_result(result)
+                     + " workerLogRotated=" + (rotated ? "true" : "false"));
+        } catch (const std::exception& error) {
+            log_line(std::string("Revisor retention failed: ") + error.what());
+        }
+    }
+
+    cli::Env env_;
+    std::string path_;
+    std::string jobs_path_;
+    store::DbTarget target_;
+    std::unique_ptr<store::Db> db_;
+    bool prepared_ = false;
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    bool stopped_ = false;
+    std::thread thread_;
+};
+
+/** The PR event fan-out (PrEventStream): store events go to every open /v1/pr-events socket. */
+class EventFanOut {
+public:
+    void attach(server::HttpServer* http) {
+        std::lock_guard lock(mutex_);
+        http_ = http;
+    }
+    void publish(const Json& event) {
+        std::lock_guard lock(mutex_);
+        // A disconnected UI must never make a successful state write fail.
+        try {
+            if (http_ != nullptr) http_->broadcast(lapilli::json::stringify(event));
+        } catch (...) {
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    server::HttpServer* http_ = nullptr;
+};
+
+std::optional<int> parse_port(const std::vector<std::string>& args) {
+    for (std::size_t index = 0; index < args.size(); ++index) {
+        if (args[index] == "--port" && index + 1 < args.size()) {
+            const std::string& text = args[index + 1];
+            std::size_t used = 0;
+            int port = 0;
+            try {
+                port = std::stoi(text, &used);
+            } catch (...) {
+                used = 0;
+            }
+            if (used != text.size() || port < 1 || port > 65535) {
+                throw std::runtime_error("Revisor port must be an integer from 1 to 65535.");
+            }
+            return port;
+        }
+        throw std::runtime_error("Unknown serve option '" + args[index] + "'.");
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+int run_serve(const std::vector<std::string>& args) {
+    try {
+        store::declare_process_db_role(store::DbRole::server);
+        // applyMergeRepositoriesRootSetting at startup: the workers inherit the variable.
+        cli::config::apply_merge_repositories_root_setting(cli::config::read_settings(cli::Env::current()));
+        const cli::Env env = cli::Env::current();
+        const std::string cwd = std::filesystem::current_path().string();
+        const std::optional<int> requested = parse_port(args);
+        const int port = requested ? *requested : cli::catalog::resolve_managed_service_port(cwd, env);
+
+        EventFanOut events;
+        store::LocalPrStoreOptions state_options;
+        state_options.on_event = [&events](const Json& event) { events.publish(event); };
+        store::LocalPrStore state(env, std::move(state_options));
+        store::JobStore jobs(env);
+        state.ready();
+        // The write calls go through the review context on its own connections, as createReviewContext
+        // gives startRevisor its LocalPrService; the server never runs a review itself.
+        service::ReviewContextOptions context_options;
+        context_options.env = env;
+        context_options.cwd = cwd;
+        context_options.on_event = [&events](const Json& event) { events.publish(event); };
+        context_options.on_worker_error = [](const std::exception& error) {
+            std::cerr << "Revisor could not start a review worker: " << error.what() << "\n" << std::flush;
+        };
+        service::ReviewContext context(std::move(context_options));
+        // Quizzes live in their own DB; generation runs on the auxiliary model inside this process.
+        server::StoreServices* services_ref = nullptr;
+        quiz::QuizStore quiz_store(quiz::QuizStoreOptions{quiz::resolve_quiz_db_path(env), {}, {}});
+        quiz::QuizServiceOptions quiz_options;
+        quiz_options.store = &quiz_store;
+        quiz_options.list_repositories = [&services_ref] {
+            return services_ref->call("localPrService.store.listRepositories", Json::array());
+        };
+        quiz_options.get_repository = [&services_ref](const std::string& repository) {
+            Json args = Json::array();
+            args.push_back(repository);
+            return services_ref->call("localPrService.getRepository", args);
+        };
+        quiz_options.list_pull_requests = [&services_ref] {
+            return services_ref->call("localPrService.store.listPullRequests", Json::array());
+        };
+        quiz_options.log = [](const std::string& event, const Json& fields) {
+            std::cerr << "Revisor quiz " << event << ": " << lapilli::json::stringify(fields) << '\n' << std::flush;
+        };
+        auto quiz_service = std::make_unique<quiz::QuizService>(std::move(quiz_options));
+        server::StoreServicesOptions services_options{env, {}, {}, {}, {"quizService"}};
+        services_options.write_calls = [&context, &quiz_service](std::string_view name,
+                                                                 const Json& args) -> std::optional<Json> {
+            if (name.rfind("quizService.", 0) == 0) {
+                try {
+                    return quiz_service->call(name, args);
+                } catch (const quiz::QuizRequestError& error) {
+                    server::ServiceError failure("QuizRequestError", error.what());
+                    failure.status = error.status();
+                    throw failure;
+                }
+            }
+            return context.call(name, args);
+        };
+        server::StoreServices services(state, jobs, std::move(services_options));
+        services_ref = &services;
+
+        server::RequestHandlerOptions options;
+        options.env = env;
+        options.cwd = cwd;
+        options.session_token = lapilli::crypto::base64url_encode(lapilli::crypto::random_bytes(24));
+        options.manifest_version = REVISOR_PACKAGE_VERSION;
+        options.render_page = [](std::string_view pathname, const std::string& token) {
+            return server::render_embedded_page(pathname, token);
+        };
+        server::RequestRouter router(services, std::move(options));
+
+        server::HttpServerOptions server_options;
+        server_options.port = static_cast<std::uint16_t>(port);
+        server::HttpServer http(
+            server_options, [&router](server::HttpRequest& request) { return router.handle(request); },
+            [&router](const server::HttpRequest& request) { return router.upgrade(request); });
+        const std::uint16_t bound = http.listen();
+        events.attach(&http);
+        http.start();
+        RetentionSchedule retention(env, state.path(), jobs.path(), store::resolve_db_target(env));
+
+        std::signal(SIGINT, on_stop_signal);
+        std::signal(SIGTERM, on_stop_signal);
+        std::cout << "Revisor: http://127.0.0.1:" << bound << "/\n" << std::flush;
+        // Picking up interrupted reviews and merge-ready Test OK PRs happens when the worker
+        // starts and ends; the server only wakes it when work may be left over.
+        try {
+            worker::EnsureWorkerOptions wake;
+            wake.jobs_path = jobs.path();
+            wake.cwd = cwd;
+            wake.env = env.list();
+            const worker::EnsureWorkerResult woke = worker::ensure_review_worker(wake);
+            if (!woke.started && !woke.reason.empty())
+                std::cout << "Revisor did not start a review worker: " << woke.reason << '\n' << std::flush;
+        } catch (const std::exception& error) {
+            std::cout << "Revisor did not start a review worker: " << error.what() << '\n' << std::flush;
+        }
+        // An unreadable registered checkout used to surface only when a merge of that repository was
+        // tried. Name every one at start; a failure of the check itself never stops the server.
+        try {
+            const Json access = worker::inspect_registered_repositories(
+                state.list_repositories(),
+                [](const std::string& root, const std::vector<std::string>& git_args) { return worker::git(root, git_args); });
+            for (const Json& failure : worker::unreachable_repositories(access))
+                std::cerr << "Revisor cannot read a registered checkout: "
+                          << worker::format_repository_access_failure(failure) << '\n';
+        } catch (const std::exception& error) {
+            std::cerr << "Revisor could not check registered checkouts: " << error.what() << '\n';
+        }
+        while (!g_stop_requested.load()) std::this_thread::sleep_for(200ms);
+
+        retention.stop();
+        events.attach(nullptr);
+        http.stop();
+        http.wait();
+        // A generation still running ends with the process, as Node's does; its quiz is settled as
+        // interrupted by the next start's recovery. Its thread still uses the stores, so the process
+        // leaves without unwinding them (SQLite's journal keeps every committed write).
+        if (quiz_service->running()) {
+            std::cout << std::flush;
+            std::cerr << std::flush;
+            std::_Exit(0);
+        }
+        quiz_service.reset();
+        jobs.close();
+        state.close();
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "Error: " << error.what() << '\n';
+        return 1;
+    }
+}
+
+} // namespace revisor::tools

@@ -1,0 +1,106 @@
+# Revisor native (C++, native/): build and unit tests on Windows (MSVC) and Linux, plus the
+# stage-1 parity check of the ported logic, the stage-2 CLI parity, the stage-3 state DB parity and the stage-4 HTTP and service parity
+# against the Node version on Linux.
+# The Node CI (ci.yml) is unchanged; the Node version stays the production one until stage 7.
+name: native
+
+on:
+  push:
+    branches: [main, feat/cpp-rewrite]
+    paths: ['native/**', 'src/**', 'lib/lapilli', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', 'src/**', 'lib/lapilli', '.github/workflows/native.yml']
+
+permissions:
+  contents: read
+
+env:
+  # Boost's archive holds non-ASCII path names; CMake cannot extract it under a non-UTF-8 locale.
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: OpenSSL (developer build)
+        shell: pwsh
+        run: |
+          choco install openssl --no-progress -y
+          # The package has installed to both of these over its versions.
+          $root = @("C:\Program Files\OpenSSL", "C:\Program Files\OpenSSL-Win64") |
+            Where-Object { Test-Path (Join-Path $_ "include\openssl\crypto.h") } | Select-Object -First 1
+          if (-not $root) { throw "OpenSSL headers not found after choco install" }
+          Write-Output "OpenSSL at $root"
+          "OPENSSL_ROOT_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Configure
+        run: cmake -S native -B native/build -A x64
+      - name: Build
+        run: cmake --build native/build --config Release --parallel 3
+      - name: Test
+        run: ctest --test-dir native/build -C Release --output-on-failure
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          # The parity check feeds the patches of recent commits to both versions.
+          fetch-depth: 50
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev ninja-build
+      - name: Configure
+        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build native/build --parallel 3
+      - name: Test
+        run: ctest --test-dir native/build --output-on-failure
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Node dependencies
+        run: npm ci
+      - name: Embedded UI pages match src/ui-*-page.mjs
+        run: node native/scripts/gen-ui-pages.mjs --check
+      - name: Stage 1 logic parity with the Node modules
+        run: node native/tests/parity/logic-parity.mjs --bin native/build/revisor-native
+      - name: Stage 2 CLI parity with src/cli.mjs (fake Revisor API)
+        run: node native/tests/parity/cli-parity.mjs --bin native/build/revisor
+      - name: Stage 3 state DB parity with the Node stores (Node, C++ and both on one file)
+        run: node native/tests/parity/store-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 HTTP and WebSocket parity with src/server.mjs / src/ui-server.mjs
+        run: node native/tests/parity/http-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 server services on the real stores, parity with LocalPrService and the stores
+        run: node native/tests/parity/services-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 `revisor-native serve` next to src/server.mjs startRevisor on one seeded DB
+        run: node native/tests/parity/serve-parity.mjs --bin native/build/revisor-native
+      - name: Stage 4 retention tool parity with scripts/state-retention.mjs
+        run: node native/tests/parity/retention-tool-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5a worker process and Git workspace parity with src/process.mjs / src/workspace.mjs
+        run: node native/tests/parity/workspace-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5b registered tests, Praesidium preflight, C++ code checks and dependency row parity
+        run: node native/tests/parity/checks-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5b Anatomia, codex-security, reviewer launch, prompt and report parity
+        run: node native/tests/parity/review-tools-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5c review runner, review flow helpers and partial verification parity with src/runner.mjs
+        run: node native/tests/parity/review-flow-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5d local PR reporter, lifecycle notice, retry scope and risk reassessment parity
+        run: node native/tests/parity/local-reporter-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5e merge repository and merge path parity with src/merge-repository.mjs
+        run: node native/tests/parity/merge-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5e release preparation, GitHub publication and local squash merge parity
+        run: node native/tests/parity/publish-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5e local PR service parity
+        run: node native/tests/parity/local-pr-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5e webhook, Concordia, repository and completion notice parity
+        run: node native/tests/parity/notice-parity.mjs --bin native/build/revisor-native
+      - name: Stage 5f shadow-run tool (prepare and compare on a copy of a seeded state DB)
+        run: node native/tests/shadow/shadow-tool.mjs --bin native/build/revisor-native
+      - name: Stage 6 service quiz parity with src/quiz-*.mjs (pure functions, git material, store and service)
+        run: node native/tests/parity/quiz-parity.mjs --bin native/build/revisor-native
+      - name: Stage 6 cloud-build CLI parity with src/cloud-build/*.mjs (request, ingest, status and the exchange files)
+        run: node native/tests/parity/cloud-build-parity.mjs --bin native/build/revisor

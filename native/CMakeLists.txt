@@ -1,0 +1,235 @@
+# Revisor native (C++): the C++ port of Revisor, built beside the Node version.
+# Migration plan: spec/plan/native-migration.md. Stage 0 is this base and the parity harness;
+# stage 1 ports the pure decision logic (leakage, change classification, host policy, ...).
+#
+# Targets:
+#   revisor_native_common   JS-compatible RegExp and value helpers (static)
+#   revisor_native_logic    the ported pure functions (static)
+#   revisor_native_cli      the CLI commands (stage 2): config store, loopback API client, local PRs
+#   revisor                 the native CLI (src/cli.mjs)
+#   revisor-native          `version`, `eval` (parity scripts feed it JSON vectors), `store` (store-parity.mjs)
+#   revisor_native_test_*   unit tests (ctest)
+cmake_minimum_required(VERSION 3.24)
+project(RevisorNative VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(REVISOR_NATIVE_TESTS "Build the Revisor native tests" ON)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RevisorNativeDependencies.cmake")
+
+function(revisor_configure_target target)
+  target_compile_features(${target} PUBLIC cxx_std_20)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /utf-8 /W4 /permissive- /bigobj)
+    target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  lorica_harden_target(${target})
+endfunction()
+
+add_library(revisor_native_common STATIC
+  src/common/js_regex.cpp
+  src/common/js_string.cpp
+  src/common/js_ops.cpp
+  src/common/js_json.cpp
+  src/common/node_path.cpp)
+target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
+revisor_configure_target(revisor_native_common)
+
+# Stage 1: pure decision logic (no I/O). Each file names the Node module it ports.
+add_library(revisor_native_logic STATIC
+  src/logic/leakage.cpp
+  src/logic/leak_exclusions.cpp
+  src/logic/native_languages.cpp
+  src/logic/change_classification.cpp
+  src/logic/host_policy.cpp
+  src/logic/host_identifiers.cpp
+  src/logic/unified_diff.cpp
+  src/logic/confidential_terms.cpp
+  src/logic/external_verification.cpp
+  src/logic/human_decision.cpp
+  src/logic/review_plan.cpp
+  src/logic/review_gate.cpp
+  src/logic/merge_risk.cpp
+  src/logic/pr_disposition.cpp
+  src/logic/complexity_comparison.cpp
+  src/logic/risk_reassessment.cpp
+  src/logic/local_contracts.cpp
+  src/tools/eval.cpp)
+target_include_directories(revisor_native_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(revisor_native_logic PUBLIC revisor_native_common Lapilli::core)
+revisor_configure_target(revisor_native_logic)
+
+# The CLI (stage 2): config store, loopback API client, local PR commands.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+add_library(revisor_native_cli STATIC
+  src/cli/context.cpp
+  src/cli/config_store.cpp
+  src/cli/catalog.cpp
+  src/cli/api_client.cpp
+  src/cli/git.cpp
+  src/cli/local_pr_commands.cpp
+  src/cli/push_guard.cpp
+  src/cli/push_guard_install.cpp
+  src/cli/simple_commands.cpp
+  src/cli/service_log.cpp
+  src/cli/github_access.cpp
+  src/cli/file_lock.cpp
+  src/cli/push_command.cpp
+  src/cli/service_versions.cpp
+  src/cli/cloud_build.cpp)
+target_link_libraries(revisor_native_cli PUBLIC revisor_native_logic Lapilli::net Lapilli::crypto OpenSSL::Crypto)
+revisor_configure_target(revisor_native_cli)
+
+add_executable(revisor src/cli/main.cpp)
+target_link_libraries(revisor PRIVATE revisor_native_cli revisor_boost_regex)
+revisor_configure_target(revisor)
+
+# Stage 5a: the review worker's process boundary and Git workspace (process.mjs, workspace.mjs,
+# review-diff.mjs, scratch-space.mjs, git-trust.mjs, worktree-mutation-lock.mjs); stage 5b: the
+# registered-check sequence (ci.mjs, praesidium-ci.mjs, cpp-code-check-ci.mjs and what they call).
+add_library(revisor_native_worker STATIC
+  src/worker/process.cpp
+  src/worker/workspace.cpp
+  src/worker/review_checkout.cpp
+  src/worker/registered_checks.cpp
+  src/worker/review_tools.cpp
+  src/worker/notices.cpp
+  src/worker/review_flow.cpp
+  src/worker/review_runner.cpp
+  src/worker/local_reporter.cpp
+  src/worker/review_scheduler.cpp
+  src/worker/stage_child.cpp
+  src/worker/review_worker.cpp
+  src/worker/merge_repository.cpp)
+target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
+revisor_configure_target(revisor_native_worker)
+
+# Stage 5e: the merge path (merge-repository.mjs is in the worker library; base-relanding.mjs,
+# base-reconcile.mjs, checkout-sync.mjs, the publication records and what local-merge.mjs calls).
+add_library(revisor_native_merge STATIC
+  src/merge/publication_records.cpp
+  src/merge/checkout_sync.cpp
+  src/merge/base_relanding.cpp
+  src/merge/github_port.cpp
+  src/merge/base_reconcile.cpp
+  src/merge/release_version.cpp
+  src/merge/git_publication.cpp
+  src/merge/release_publisher.cpp
+  src/merge/local_merge.cpp
+  src/merge/publish_pending.cpp
+  src/merge/manual_release.cpp
+  src/merge/release_service.cpp)
+target_link_libraries(revisor_native_merge PUBLIC revisor_native_worker PRIVATE revisor_boost_regex)
+revisor_configure_target(revisor_native_merge)
+
+# Stage 4: the HTTP server (Boost.Beast, since Lapilli's server has no Upgrade), the routing of
+# server.mjs / ui-server.mjs / server-cli-api.mjs / quiz-http.mjs and the /v1/pr-events WebSocket.
+add_library(revisor_native_server STATIC
+  src/server/http_server.cpp
+  src/server/contracts.cpp
+  src/server/request_handler.cpp
+  src/server/ui_pages.cpp)
+target_link_libraries(revisor_native_server PUBLIC revisor_native_cli PRIVATE lapilli_boost revisor_boost_regex OpenSSL::Crypto)
+if(WIN32)
+  target_link_libraries(revisor_native_server PRIVATE ws2_32 mswsock)
+endif()
+revisor_configure_target(revisor_native_server)
+
+# /health answers the package.json version when no service version is injected (own-version.mjs).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../package.json")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../package.json" REVISOR_PACKAGE_JSON)
+string(JSON REVISOR_PACKAGE_VERSION GET "${REVISOR_PACKAGE_JSON}" version)
+
+# Stage 3: the state DB (SQLite) and the stores on it.
+if(REVISOR_NATIVE_SQLITE)
+  add_library(revisor_native_store STATIC
+    src/store/db_port.cpp
+    src/store/revisor_db.cpp
+    src/store/blobs.cpp
+    src/store/state_store.cpp
+    src/store/job_store.cpp
+    src/store/handoff_store.cpp
+    src/store/retention.cpp)
+  target_link_libraries(revisor_native_store PUBLIC revisor_native_cli revisor_sqlite PRIVATE revisor_zlib)
+  revisor_configure_target(revisor_native_store)
+
+  # Stage 4d: the server's services answered from the state DB.
+  add_library(revisor_native_server_store STATIC src/server/store_services.cpp)
+  target_link_libraries(revisor_native_server_store PUBLIC revisor_native_server revisor_native_store)
+  revisor_configure_target(revisor_native_server_store)
+
+  # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
+  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp)
+  target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
+  revisor_configure_target(revisor_native_worker_store)
+
+  # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
+  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp)
+  target_link_libraries(revisor_native_service PUBLIC revisor_native_merge revisor_native_worker_store revisor_native_store)
+  revisor_configure_target(revisor_native_service)
+  # The service quiz (stage 6): its own SQLite file beside the state anchor.
+  add_library(revisor_native_quiz STATIC src/quiz/quiz.cpp src/quiz/quiz_store.cpp src/quiz/quiz_service.cpp)
+  target_link_libraries(revisor_native_quiz PUBLIC revisor_native_merge revisor_native_store)
+  revisor_configure_target(revisor_native_quiz)
+endif()
+
+add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_bridge.cpp src/tools/workspace_runner.cpp src/tools/merge_runner.cpp
+  src/tools/checks_runner.cpp
+  src/tools/review_tools_runner.cpp
+  src/tools/review_flow_calls.cpp
+  src/tools/reporter_calls.cpp
+  src/tools/notice_calls.cpp)
+target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge revisor_boost_regex)
+if(REVISOR_NATIVE_SQLITE)
+  target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
+    src/tools/worker_command.cpp
+    src/tools/shadow_command.cpp src/tools/quiz_runner.cpp)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service revisor_native_quiz)
+  target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
+endif()
+target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"
+  REVISOR_PACKAGE_VERSION="${REVISOR_PACKAGE_VERSION}")
+revisor_configure_target(revisor-native)
+
+if(REVISOR_NATIVE_TESTS)
+  enable_testing()
+  function(revisor_add_test name)
+    add_executable(revisor_native_test_${name} tests/${name}_test.cpp)
+    target_link_libraries(revisor_native_test_${name} PRIVATE Lapilli::test_main revisor_native_logic ${ARGN})
+    revisor_configure_target(revisor_native_test_${name})
+    add_test(NAME revisor.native.${name} COMMAND revisor_native_test_${name})
+    set_tests_properties(revisor.native.${name} PROPERTIES TIMEOUT 120)
+  endfunction()
+  revisor_add_test(js_regex)
+  revisor_add_test(leakage)
+  revisor_add_test(change_classification)
+  revisor_add_test(host_policy)
+  revisor_add_test(js_string)
+  revisor_add_test(confidential_terms)
+  revisor_add_test(decision)
+  revisor_add_test(ui_pages revisor_native_server)
+  revisor_add_test(review_scheduler revisor_native_worker)
+  set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
+  add_test(NAME revisor.native.version COMMAND revisor-native version)
+  if(REVISOR_NATIVE_SQLITE)
+    revisor_add_test(worker_spawn revisor_native_worker_store)
+    set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
+  endif()
+  if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
+    set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.")
+  elseif(REVISOR_NATIVE_SQLITE)
+    set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"sqlite\":\"3\\.47\\.2\"")
+  else()
+    set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"boost\":\"1\\.87\\.0\"")
+  endif()
+endif()
