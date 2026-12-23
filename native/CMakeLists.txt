@@ -97,6 +97,8 @@ revisor_configure_target(revisor)
 # Stage 5a: the review worker's process boundary and Git workspace (process.mjs, workspace.mjs,
 # review-diff.mjs, scratch-space.mjs, git-trust.mjs, worktree-mutation-lock.mjs); stage 5b: the
 # registered-check sequence (ci.mjs, praesidium-ci.mjs, cpp-code-check-ci.mjs and what they call).
+# plan_scheduler / plan_executor run an Augur execution plan (spec/feature/plan-execution.md); they have
+# no Node counterpart and the review flow does not call them yet.
 add_library(revisor_native_worker STATIC
   src/worker/process.cpp
   src/worker/workspace.cpp
@@ -110,7 +112,9 @@ add_library(revisor_native_worker STATIC
   src/worker/review_scheduler.cpp
   src/worker/stage_child.cpp
   src/worker/review_worker.cpp
-  src/worker/merge_repository.cpp)
+  src/worker/merge_repository.cpp
+  src/worker/plan_scheduler.cpp
+  src/worker/plan_executor.cpp)
 target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_worker)
 
@@ -188,7 +192,8 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/review_tools_runner.cpp
   src/tools/review_flow_calls.cpp
   src/tools/reporter_calls.cpp
-  src/tools/notice_calls.cpp)
+  src/tools/notice_calls.cpp
+  src/tools/plan_runner.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge revisor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
@@ -220,6 +225,8 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(ui_pages revisor_native_server)
   revisor_add_test(review_scheduler revisor_native_worker)
   set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
+  revisor_add_test(plan_scheduler revisor_native_worker)
+  revisor_add_test(plan_executor revisor_native_worker)
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE)
     revisor_add_test(worker_spawn revisor_native_worker_store)
