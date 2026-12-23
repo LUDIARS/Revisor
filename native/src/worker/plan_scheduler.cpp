@@ -472,13 +472,16 @@ std::vector<std::string> PlanScheduler::start_candidates() {
         cpu += plan_.nodes[index].cpu;
         ram_mb += plan_.nodes[index].ram_mb;
     }
+    bool earlier_unfinished = false;
     for (std::size_t index = 0; index < slots_.size(); index += 1) {
+        const bool first_unfinished = !earlier_unfinished;
+        if (slots_[index].state != PlanNodeState::terminal) earlier_unfinished = true;
         if (!ready(index)) continue;
         Slot& slot = slots_[index];
         const PlanNode& node = plan_.nodes[index];
         if (!node.isolation_declared) {
             // While it waits for a lease it holds nobody back (the holder may be a group whose members
-            // are behind it). Once its leases are free it runs alone, and nothing behind it starts first.
+            // are behind it).
             if (!acquire(index)) {
                 slot.state = PlanNodeState::waiting_resource;
                 continue;
@@ -486,11 +489,15 @@ std::vector<std::string> PlanScheduler::start_candidates() {
             if (running == 0) {
                 slot.state = PlanNodeState::running;
                 out.push_back(node.id);
-            } else {
-                release_node(index);
-                slot.state = PlanNodeState::queued;
+                break; // it runs alone
             }
-            break;
+            release_node(index);
+            slot.state = PlanNodeState::queued;
+            // Nodes ahead of it still have to finish, so it could not run yet anyway: the ones behind
+            // may use that time. Once it is the first unfinished node, nothing new starts until it ran,
+            // so it waits for the running nodes to end and no longer.
+            if (first_unfinished) break;
+            continue;
         }
         if (running >= capacity_.max_parallel) break;
         if (!fits(index, running, cpu, ram_mb)) {

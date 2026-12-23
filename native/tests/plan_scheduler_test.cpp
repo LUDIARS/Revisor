@@ -214,22 +214,40 @@ LAPILLI_TEST("a setup without a cleanup releases when its dependents are done") 
     LAPILLI_CHECK(run.start() == Names{"outsider"});
 }
 
-LAPILLI_TEST("an isolation-unknown node runs alone and is not passed once it could run") {
+LAPILLI_TEST("an isolation-unknown node runs alone and is not passed once it is next") {
+    Harness run({{.id = "alone", .order = 0, .isolation = "unknown"},
+                 {.id = "b", .order = 1},
+                 {.id = "odd", .order = 2, .isolation = "something-new"}, // an unrecognized isolation is unknown too
+                 {.id = "c", .order = 3},
+                 {.id = "d", .order = 4}},
+                parallel(2));
+    LAPILLI_CHECK(run.start() == Names{"alone"}); // b does not pass the first unfinished node
+    LAPILLI_CHECK(run.start().empty());           // and nothing runs beside it
+    run.exit("alone");
+    LAPILLI_CHECK((run.start() == Names{"b", "c"}));
+    run.exit("b");
+    LAPILLI_CHECK(run.start().empty()); // `odd` is next: d stays behind it while c ends
+    run.exit("c");
+    LAPILLI_CHECK(run.start() == Names{"odd"});
+    LAPILLI_CHECK(run.start().empty());
+    run.exit("odd");
+    LAPILLI_CHECK(run.start() == Names{"d"});
+}
+
+LAPILLI_TEST("nodes behind an isolation-unknown node use the time it could not run in anyway") {
     Harness run({{.id = "a", .order = 0},
                  {.id = "alone", .order = 1, .isolation = "unknown"},
                  {.id = "b", .order = 2},
-                 {.id = "odd", .order = 3, .isolation = "something-new"}},
-                parallel(8));
-    LAPILLI_CHECK(run.start() == Names{"a"}); // b stays behind `alone`
-    LAPILLI_CHECK(run.start().empty());
+                 {.id = "c", .order = 3}},
+                parallel(2));
+    LAPILLI_CHECK((run.start() == Names{"a", "b"})); // `alone` has to wait for a, so b runs meanwhile
     run.exit("a");
-    LAPILLI_CHECK(run.start() == Names{"alone"});
-    LAPILLI_CHECK(run.start().empty()); // nothing beside it
-    run.exit("alone");
-    LAPILLI_CHECK(run.start() == Names{"b"});
-    LAPILLI_CHECK(run.start().empty()); // an unrecognized isolation is unknown too
+    LAPILLI_CHECK(run.start().empty()); // `alone` is next now: c does not start, b is left to finish
     run.exit("b");
-    LAPILLI_CHECK(run.start() == Names{"odd"});
+    LAPILLI_CHECK(run.start() == Names{"alone"});
+    LAPILLI_CHECK(run.start().empty());
+    run.exit("alone");
+    LAPILLI_CHECK(run.start() == Names{"c"});
 }
 
 LAPILLI_TEST("an isolation-unknown node that waits for a lease lets the holders' group finish") {
