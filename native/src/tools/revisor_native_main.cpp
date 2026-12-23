@@ -15,6 +15,7 @@
 //   revisor-native run-worker       the review worker that drains the queue (started by the server)
 //   revisor-native shadow ...       the shadow run of stage 5f (prepare | run | compare)
 //   revisor-native review-stage     one review stage, run by the worker's stage pools
+//   revisor-native plan-run ...     runs an Augur execution plan (worker/plan_executor.hpp); not used by the review flow yet
 #include "tools/eval.hpp"
 #include "tools/serve_bridge.hpp"
 #include "tools/checks_runner.hpp"
@@ -22,6 +23,7 @@
 #include "tools/workspace_runner.hpp"
 #include "tools/local_pr_runner.hpp"
 #include "tools/merge_runner.hpp"
+#include "tools/plan_runner.hpp"
 #include "worker/stage_child.hpp"
 #if REVISOR_NATIVE_HAS_SQLITE
 #include "tools/retention_tool.hpp"
@@ -52,7 +54,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | shadow | review-stage\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | shadow | review-stage | plan-run ...\n";
     return 2;
 }
 
@@ -100,6 +102,7 @@ int main(int argc, char** argv) {
     if (command == "merge") return revisor::tools::run_merge_protocol();
     if (command == "checks") return revisor::tools::run_checks_protocol();
     if (command == "review-tools") return revisor::tools::run_review_tools_protocol();
+    if (command == "plan-run") return revisor::tools::run_plan_command(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "review-stage" && argc == 2) return revisor::worker::run_review_stage_entry(std::cin, std::cout);
 #if REVISOR_NATIVE_HAS_SQLITE
     if (command == "store") return revisor::tools::run_store_protocol();
