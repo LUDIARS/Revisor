@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 #include "server/contracts.hpp"
 
 #include "cli/context.hpp"

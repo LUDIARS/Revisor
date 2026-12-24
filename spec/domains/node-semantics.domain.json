@@ -1,0 +1,16 @@
+{
+  "name": "node-semantics",
+  "description": "C++ 版が Node 版と同じ結果を出すための、JavaScript と Node の振る舞いの再現。JSON.parse と項目の並び、optional chaining と等値の規則、UTF-16 単位で働く RegExp、String.prototype の文字列操作、node:path の結合と正規化だけを持つ。Revisor の判定・保存・通信は持たず、どの業務ドメインにも依存しない。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    { "pathPattern": "^native/src/common/(?:js_json|js_ops|js_regex|js_string|js_value|node_path)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/common/unicode_data\\.inc$" },
+    { "pathPattern": "^native/scripts/gen-unicode-tables\\.mjs$" },
+    { "pathPattern": "^native/tests/js_(?:regex|string)_test\\.cpp$" }
+  ],
+  "cardTemplate": "Summarise the node-semantics domain: the JavaScript and Node behaviour (JSON objects, operators, RegExp, strings, node:path) reproduced in C++ so that ported logic gives the Node version's answers, free of any Revisor policy.",
+  "mechanics": ["utf16-regexp-translation", "insertion-ordered-json", "platform-path-normalization"],
+  "specRefs": ["native-migration — Revisor C++ 化の移行計画"],
+  "rationale": "移植した判定が Node 版と食い違う原因は、多くが言語の振る舞いの差にある。その差を 1 か所に閉じ、判定の側のドメインが JavaScript の規則を各自で書き直さないようにする。"
+}

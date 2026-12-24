@@ -1,3 +1,4 @@
+// Domain: service-quiz
 // The service-quiz domain (stage 6): src/quiz-model.mjs, src/quiz-selection.mjs,
 // src/quiz-material.mjs and src/quiz-prompt.mjs. Pure functions and the git reads of the material;
 // the store and the service are in quiz_store.hpp and quiz_service.hpp.

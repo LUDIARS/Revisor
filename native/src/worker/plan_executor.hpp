@@ -1,3 +1,4 @@
+// Domain: runtime-execution
 // Runs an Augur execution plan (spec/feature/plan-execution.md): starts the plan's nodes as this
 // process's own children in the order and under the limits plan_scheduler.hpp decides, stops them,
 // and writes one NodeOutcome per node for `augur tests ingest` / `seal`. Each child runs in its own

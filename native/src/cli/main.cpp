@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // revisor: the native Revisor CLI (src/cli.mjs). Stage 2 of spec/plan/native-migration.md moves the
 // client commands here; the commands not ported yet answer that they are not available, so that
 // nothing silently falls through to another command.

@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // `revisor-native serve [--port N]`: the native Revisor server on the real state DB
 // (src/server.mjs startRevisor, as far as stage 4 goes). It serves the API, the CLI / hook API,
 // the UI pages and /v1/pr-events on 127.0.0.1, fans the store's PR events out to the WebSockets,

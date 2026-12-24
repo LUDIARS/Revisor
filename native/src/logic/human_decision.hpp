@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // src/human-decision.mjs: which holds a person may lift and which are concrete failures.
 #pragma once
 

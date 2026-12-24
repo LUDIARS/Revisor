@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // `revisor guard-push` (the managed pre-push hook): src/push-guard.mjs guardMainPush,
 // src/push-destination.mjs, src/outgoing-history.mjs and the repository lookup of
 // src/revisor-api-repositories.mjs / src/repository-path.mjs. Installing the hook stays with the

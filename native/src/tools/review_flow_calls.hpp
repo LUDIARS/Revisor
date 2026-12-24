@@ -1,3 +1,4 @@
+// Domain: native-parity
 // The stage 5c calls of `revisor-native review-tools`: the review pipeline helpers
 // (worker/review_flow.hpp) and the PR review runner (worker/review_runner.hpp), for
 // native/tests/parity/review-flow-parity.mjs.

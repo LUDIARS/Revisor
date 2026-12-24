@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Port of the path rules of src/leak-exclusions.mjs (generated reports and tests are not counted
 // for the kinded host findings) and isExcludedHostFinding.
 #pragma once

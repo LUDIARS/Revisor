@@ -1,3 +1,4 @@
+// Domain: review-plan
 // Stage 5b, second half: the review worker's tools that are not registered tests.
 //   src/anatomia.mjs, src/project-orphans.mjs, src/anatomia-review-gate.mjs  (Anatomia as a Node child)
 //   src/security-scan.mjs                                                   (codex-security)

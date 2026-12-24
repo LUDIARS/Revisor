@@ -1,3 +1,4 @@
+// Domain: managed-git-runtime
 // git(cwd, args) of src/workspace.mjs for the CLI: the managed Git invocation of
 // src/git-runtime.mjs (`-c safe.directory=<cwd>`; on Windows the Revisor-managed Git for Windows),
 // stdout trimmed, and a failure as `git <subcommand> failed: <stderr or stdout>` with its exit code.

@@ -1,3 +1,4 @@
+// Domain: review-gate
 // The registered-check sequence of a review: the Praesidium preflight (src/praesidium-ci.mjs), the C++
 // code checks (src/cpp-code-check-ci.mjs, src/cpp-code-checks/*), the C++ dependency row
 // (src/native-deps-ci.mjs) and the repository's registered tests and Augur blocks (src/ci.mjs with

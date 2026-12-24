@@ -1,3 +1,4 @@
+// Domain: runtime-diagnostics
 #include "cli/service_log.hpp"
 
 #include "cli/push_guard.hpp"

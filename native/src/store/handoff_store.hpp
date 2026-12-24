@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The approved-push handoff ledger in the state DB (src/push-handoff-store.mjs).
 #pragma once
 

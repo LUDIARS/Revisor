@@ -1,3 +1,4 @@
+// Domain: review-queue-scheduling
 // Waking the short-lived review worker: src/worker-spawn.mjs (ensureReviewWorker),
 // src/db-access-boundary.mjs (workerSpawnEnvironment) and src/persistent-queue.mjs.
 //

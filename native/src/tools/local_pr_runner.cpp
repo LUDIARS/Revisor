@@ -1,3 +1,4 @@
+// Domain: native-parity
 // `revisor-native local-pr`: drives service::LocalPrService for native/tests/parity/local-pr-parity.mjs,
 // which builds the Node LocalPrService over a copy of the same repositories with the same fakes:
 // the merge, the merge-repository preparation, the base refresh and probe, the checkout sync and

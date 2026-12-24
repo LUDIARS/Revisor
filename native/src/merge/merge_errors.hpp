@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // The error classes of src/errors.mjs that the merge path throws and catches by kind. Each is a
 // worker::WorkspaceError whose name() is the JS class name, so the existing catch sites and the
 // parity protocols report them unchanged.

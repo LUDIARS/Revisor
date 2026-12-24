@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // The Revisor service port from Excubitor (src/catalog.mjs): the injected <CODE>_PORT, or the
 // service block in Excubitor/catalog/services.yaml or a repository's excubitor.catalog.yaml.
 #pragma once

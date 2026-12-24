@@ -1,3 +1,4 @@
+// Domain: local-workspace
 // The registered checkout after a merge (stage 5e):
 //   src/source-checkout-sync.mjs  fast-forward the checkout's base to the merge result when it is safe
 //   src/checkout-sync.mjs         judge (and only judge) whether the merge reached the checkout's base

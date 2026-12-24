@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // Installing the managed pre-push hook: pushGuardNeedsInstall and installPushGuard of
 // src/push-guard.mjs. The hook runs `<runtime> <cli> guard-push --repo <repo> --state <state>`; the
 // native CLI is its own runtime, so `node_path` is empty there and the hook starts the CLI directly.

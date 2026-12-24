@@ -1,3 +1,4 @@
+// Domain: native-parity
 // `revisor-native local-pr`: the LocalPrService protocol of native/tests/parity/local-pr-parity.mjs.
 #pragma once
 

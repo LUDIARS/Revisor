@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // Release versions and their notes (stage 5e):
 //   src/release-version.mjs  canonical vMAJOR.MINOR.PATCH tags and the human-selected next release
 //   src/release-notes.mjs    the GitHub Release body for an automatic or a manual release

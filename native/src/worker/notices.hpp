@@ -1,3 +1,4 @@
+// Domain: pr-notification
 // The best-effort notices a review and a merge send out (stage 5e): the Discord and Slack
 // webhooks (src/discord-webhook.mjs, src/slack-webhook.mjs), the Concordia session inject and
 // shared chat (notifyConcordia / notifyConcordiaChat of src/concordia-context.mjs), the repository's

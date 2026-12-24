@@ -1,3 +1,4 @@
+// Domain: runtime-execution
 // The scheduler of an Augur execution plan (spec/feature/plan-execution.md): which nodes of the
 // plan may start now, in which order, under a capacity and resource leases, and the advisory pass
 // prediction of the run. Pure and deterministic: no I/O, no threads, no clock. The executor

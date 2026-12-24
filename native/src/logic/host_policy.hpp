@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 // Port of src/host-policy.mjs: which Host headers the server answers (loopback plus a configured list).
 #pragma once
 

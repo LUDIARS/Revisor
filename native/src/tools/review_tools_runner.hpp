@@ -1,3 +1,4 @@
+// Domain: native-parity
 // `revisor-native review-tools`: calls the review worker's tool launchers and the reviewer's prompt
 // and report helpers (worker/review_tools.hpp) line by line for
 // native/tests/parity/review-tools-parity.mjs, which makes the same calls on src/anatomia.mjs,

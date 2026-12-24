@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // node:path ported from Node's lib/path.js (normalizeString and the posix / win32 functions the
 // CLI uses). win32 keeps Node's drive and UNC root rules; reserved device names are not special.
 #include "common/node_path.hpp"

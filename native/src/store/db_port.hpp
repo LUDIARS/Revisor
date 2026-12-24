@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 // The Revisor state DB port (src/db-port.mjs, src/db-transaction-handle.mjs, src/sqlite-revisor-db.mjs).
 //
 // Callers pass SQL and values and get rows back:

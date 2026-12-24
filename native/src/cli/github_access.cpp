@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "cli/github_access.hpp"
 
 #include "cli/config_store.hpp"

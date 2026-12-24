@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The GitHub side of the CLI's pushes: src/authenticated-git.mjs (the canonical HTTPS remote and git
 // with the installation token as an extra header), src/github-app.mjs (the App JWT and the
 // installation token), src/github-reachability.mjs and assertGitHubPublishRemoteUrl of

@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Port of src/host-identifiers.mjs: the built-in detectors for LAN / Tailscale addresses and
 // full PC paths, and the validation of the dictionary's categories and workspace roots.
 // The detectors answer only whether a line matched; they never hand the value back.

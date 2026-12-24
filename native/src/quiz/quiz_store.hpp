@@ -1,3 +1,4 @@
+// Domain: service-quiz
 // The quiz and attempt records (src/quiz-store.mjs): their own SQLite file, quizzes.db beside the
 // state anchor, so that a broken quiz store never reaches review or merge. The schema and the
 // stored JSON are the Node store's, so either implementation reads the other's file.

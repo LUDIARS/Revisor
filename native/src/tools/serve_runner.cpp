@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 #include "tools/serve_runner.hpp"
 
 #include "cli/catalog.hpp"

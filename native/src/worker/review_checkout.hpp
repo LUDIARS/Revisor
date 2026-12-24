@@ -1,3 +1,4 @@
+// Domain: local-workspace
 // How a review worktree is written out (the registration's `review_checkout`): src/review-checkout.mjs.
 //
 // - `full` (the default): every file is checked out, as before.

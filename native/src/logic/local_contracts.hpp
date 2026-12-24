@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // src/local-contracts.mjs: the request bodies the local API accepts (repository registration,
 // PR submission, fast-lane promotion, review retry and an external verification), validated and
 // normalized the same way. Also augur-block-timeout.mjs and review-lane.mjs, which they use.

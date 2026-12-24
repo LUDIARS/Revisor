@@ -48,7 +48,11 @@
     },
     {
       "pathPattern": "(^|/)test/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/cli/(?:cloud_build|local_pr_commands)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/logic/(?:external_verification|human_decision|local_contracts|pr_disposition)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/server/store_services\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/service/local_pr_service\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the \"local-pr-lifecycle\" domain: ローカル PR の status 遷移 (open → merged / closed)、終局の拒否規則、取り下げの波及先、読み取り時の判定導出。",
   "mechanics": [

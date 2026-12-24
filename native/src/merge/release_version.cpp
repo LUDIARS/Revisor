@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "merge/release_version.hpp"
 
 #include "common/js_regex.hpp"

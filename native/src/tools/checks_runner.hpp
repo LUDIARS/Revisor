@@ -1,3 +1,4 @@
+// Domain: native-parity
 // `revisor-native checks`: calls the review's external tool launchers (worker/registered_checks.hpp)
 // line by line for native/tests/parity/checks-parity.mjs, which makes the same calls on src/ci.mjs,
 // src/praesidium-ci.mjs, src/cpp-code-check-ci.mjs and the modules behind them over a copy of the same

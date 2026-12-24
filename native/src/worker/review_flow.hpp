@@ -1,3 +1,4 @@
+// Domain: review-plan
 // The pieces of the review flow around src/runner.mjs: the review strategy, the stage progress
 // record, the test autofix loop, the control planner (plan advisor), the PR narrative, the
 // Elegantia anti-pattern catalog, the Concordia author context and the one-stage review work.

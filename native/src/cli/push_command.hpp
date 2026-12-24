@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // `revisor push`: the branch push of src/branch-push.mjs (a work branch to GitHub, never the reviewed
 // base) and `push --handoff` of src/push-handoff-command.mjs / src/push-handoff.mjs (one remote
 // publication that Cc approved, recorded in the server's ledger and run under the publication lock).

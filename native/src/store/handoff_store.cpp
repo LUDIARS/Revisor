@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "store/handoff_store.hpp"
 
 #include "common/js_json.hpp"

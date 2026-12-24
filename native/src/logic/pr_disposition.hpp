@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // src/pr-disposition.mjs and src/auto-merge.mjs: the board's decision for each PR.
 #pragma once
 

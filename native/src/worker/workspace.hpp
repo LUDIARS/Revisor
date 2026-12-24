@@ -1,3 +1,4 @@
+// Domain: local-workspace
 // src/workspace.mjs, src/scratch-space.mjs, src/review-diff.mjs, src/worktree-mutation-lock.mjs and
 // commitAndAdvanceAutofix of src/runner.mjs: the disposable review worktrees and the local branch moves.
 // Failures throw WorkspaceError with the Node message (and the git exit status where Node keeps it).

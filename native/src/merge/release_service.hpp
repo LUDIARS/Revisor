@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // src/release-service.mjs: the release API behind /v1/repositories/:name/release* and the UI's
 // release page (list, initialize .revisor-version, publish, read the release state).
 #pragma once

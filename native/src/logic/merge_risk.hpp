@@ -1,3 +1,4 @@
+// Domain: review-gate
 // src/merge-risk.mjs: whether a person must run the change, and how risky merging it is.
 #pragma once
 

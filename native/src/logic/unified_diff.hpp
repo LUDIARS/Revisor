@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Unified-diff pieces the diff scanners share (leakage.mjs and confidential-terms.mjs carry
 // identical copies of these helpers).
 #pragma once

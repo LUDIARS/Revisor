@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // JS operators over parsed JSON, for the decision logic that reads stored PR records.
 //
 // A `const Json*` stands for a JS value: nullptr is undefined, a JSON null is null. Property

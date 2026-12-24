@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // JSON.parse and the object operations the state store performs on parsed records.
 //
 // Objects are lapilli::Json (nlohmann::ordered_json), so property order is insertion order the way

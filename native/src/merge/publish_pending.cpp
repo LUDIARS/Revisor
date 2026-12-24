@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "merge/publish_pending.hpp"
 
 #include "common/js_ops.hpp"

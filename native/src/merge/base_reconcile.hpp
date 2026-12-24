@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The base branch against GitHub (stage 5e):
 //   src/base-reconcile.mjs       take GitHub's commits into the local base (ff, or a clean merge commit)
 //   src/review-base-refresh.mjs  the review's diff origin catches up with GitHub by fast-forward only

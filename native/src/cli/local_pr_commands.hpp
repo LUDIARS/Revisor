@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // The local PR commands of src/local-pr-commands.mjs (pr submit / list / show / retry / fast-lane /
 // close / merge / bypassed / unsynced / bypass-reviewed, repo register / list / divergence /
 // set-workflow, queue status, sweep, publish-pending). They validate with the same checks as the

@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // The encrypted local config (src/config.mjs, src/crypto.mjs) for the CLI commands: where it is,
 // the master key, AES-256-GCM blobs keyed by scrypt (Node's defaults: N 16384, r 8, p 1, 32 bytes),
 // and the secrets the CLI reads or writes. A blob written here decrypts in Node and the other way.

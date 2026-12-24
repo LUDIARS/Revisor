@@ -1,3 +1,4 @@
+// Domain: review-queue-scheduling
 // The short-lived review worker: src/worker-command.mjs (runReviewWorker, runOne) and
 // src/worker-state.mjs. It drains the persistent queue and ends; while it runs it holds the presence
 // lock `<jobs>.worker`, and it publishes its stage pools in `<jobs>.workers.json`.

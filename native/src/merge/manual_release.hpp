@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The manual release (stage 5e):
 //   src/manual-release-channel.mjs  where a manual release goes and whether it makes a GitHub Release
 //   src/package-version.mjs         package.json follows the released version

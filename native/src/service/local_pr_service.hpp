@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // The write paths of LocalPrService (src/local-pr-service.mjs): registering a repository, submitting,
 // re-reviewing, promoting, closing and recovering local PRs, the squash merge with its board
 // projection, and the auto-merge sweep. The read paths stay in server::StoreServices.

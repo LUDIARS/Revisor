@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 // The state DB entry points: src/revisor-db.mjs, src/db-target.mjs, src/db-access-boundary.mjs and
 // src/pr-list-revision.mjs.
 //

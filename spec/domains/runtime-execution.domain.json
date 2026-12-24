@@ -21,7 +21,10 @@
     },
     {
       "namePattern": "runCodexAwareCli|buildWslCodexArgs|codexRuntimeConfig|codexSandboxMode|codexSandboxArgs|windowsPathToWslPath|posixShellQuote|quoteWslBinary|wslLauncherEnv"
-    }
+    },
+    { "pathPattern": "^native/src/worker/(?:plan_executor|plan_scheduler|process)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/tools/plan_runner\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/tests/(?:plan_executor|plan_scheduler)_test\\.cpp$" }
   ],
   "cardTemplate": "Summarise the runtime-execution domain: policy-neutral child-process invocation, safe stdin delivery, timeout ownership, captured output, and environment forwarding.",
   "mechanics": [

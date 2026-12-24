@@ -9,7 +9,8 @@
     },
     {
       "pathPattern": "(^|/)test/(?:service-version|service-version-command|catalog-services|server-service-versions|ui-server-health)\\.test\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/cli/service_versions\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the service-version domain: resolve named services from the Excubitor catalog, gather the Revisor-owned version file, the published release tag, the version the running process reports over health, and the package.json on disk, then pick one representative version and name the drift between them without changing any state.",
   "mechanics": [

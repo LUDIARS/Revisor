@@ -1,3 +1,4 @@
+// Domain: review-gate
 #include "logic/confidential_terms.hpp"
 
 #include "common/js_regex.hpp"

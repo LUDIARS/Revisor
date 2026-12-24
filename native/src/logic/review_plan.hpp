@@ -1,3 +1,4 @@
+// Domain: review-plan
 // src/review-plan.mjs: which review stages a change gets, and what an advisor may change.
 //
 // Plans are JSON records (stored on every PR), so the functions take and return JSON with

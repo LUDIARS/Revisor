@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 #include "tools/retention_tool.hpp"
 
 #include "cli/context.hpp"

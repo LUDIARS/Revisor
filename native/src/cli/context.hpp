@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // What every native CLI command shares: the error type main() prints as "Error: <message>", the
 // environment snapshot (process.env), the option reader of src/local-pr-commands.mjs, stdin, and
 // JSON.parse with JavaScript's property order.
