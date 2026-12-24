@@ -34,7 +34,4 @@ int run_guard_push(const Args& args, const Env& env, const Io& io);
 /** `url.host` and `url.pathname` of new URL(scheme + opaque) for a non-special scheme (nullopt: unparsable). */
 std::optional<std::pair<std::string, std::string>> non_special_location(std::string_view opaque);
 
-/** new Date().toISOString(). */
-std::string now_iso();
-
 } // namespace revisor::cli

@@ -5,6 +5,7 @@
 #include "cli/git.hpp"
 #include "cli/push_guard.hpp"
 #include "common/bytes.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
@@ -19,8 +20,6 @@
 
 #include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <ctime>
 #include <memory>
 
 namespace revisor::cli {
@@ -171,7 +170,7 @@ IssuedToken issue_installation_token(const config::GitHubAppCredentials& credent
                              + " (reading 'toLowerCase')");
     }
     const std::string name = repository->get<std::string>();
-    const std::string jwt = create_app_jwt(credentials.app_id, credentials.private_key, now_millis());
+    const std::string jwt = create_app_jwt(credentials.app_id, credentials.private_key, js::now_millis());
     const GitHubResponse installation = github_request("GET", "/repos/" + repository_path(name) + "/installation", jwt, nullptr, {200});
     const Json* id = js::get_strict(&installation.body, "id", "installation");
     if (id == nullptr || !id->is_number() || std::floor(id->get<double>()) != id->get<double>()
@@ -208,26 +207,6 @@ bool is_installation_not_found(const std::exception& error) {
     }
     static const js::JsRegex message("\\/installation returned 404\\b");
     return message.test(error.what());
-}
-
-long long now_millis() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-std::string iso_time(long long ms) {
-    long long seconds_part = ms >= 0 ? ms / 1000 : -((-ms + 999) / 1000);
-    const int millis = static_cast<int>(ms - seconds_part * 1000);
-    const std::time_t seconds = static_cast<std::time_t>(seconds_part);
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &seconds);
-#else
-    gmtime_r(&seconds, &utc);
-#endif
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", utc.tm_year + 1900, utc.tm_mon + 1,
-                  utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec, millis);
-    return buffer;
 }
 
 std::string github_remote_url(const Json* repository) {
@@ -281,7 +260,7 @@ std::string GitHubAppClient::installation_token(const std::string& repository) {
     {
         std::lock_guard<std::mutex> guard(mutex_);
         const auto cached = tokens_.find(key);
-        if (cached != tokens_.end() && cached->second.second - kRefreshMarginMs > static_cast<double>(now_millis()))
+        if (cached != tokens_.end() && cached->second.second - kRefreshMarginMs > static_cast<double>(js::now_millis()))
             return cached->second.first;
     }
     const Json name(repository);

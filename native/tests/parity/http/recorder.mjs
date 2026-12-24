@@ -226,6 +226,14 @@ class Bridge {
     return new Promise((resolveMessage) => this.waiters.push(resolveMessage));
   }
 
+  /** Resolves once the bridge has taken the address, so the next request is handled with it. */
+  async setRemote(address) {
+    await this.ready;
+    this.send({ remote: address });
+    const message = await this.next();
+    if (message.remoteSet !== true) throw new Error(`serve-bridge did not take the address: ${JSON.stringify(message)}`);
+  }
+
   idle() {
     this.child.unref();
     this.child.stdout.unref?.();
@@ -375,7 +383,6 @@ export function recordingHandler(create, options, mode) {
       restore(before);
       bridge ??= new Bridge({ env, cwd: options.cwd ?? process.cwd(), sessionToken: options.sessionToken, mode });
       bridge.busy();
-      bridge.send({ remote: copy.socket.remoteAddress ?? "" });
       const differences = [];
       const pending = [...record.calls];
       const answer = async (message) => {
@@ -395,6 +402,7 @@ export function recordingHandler(create, options, mode) {
       };
       let native;
       try {
+        await bridge.setRemote(copy.socket.remoteAddress ?? "");
         native = parseResponse(await exchange(bridge, rawRequest({ ...copy, body }), answer));
       } catch (error) {
         differences.push({ exchange: error.message });

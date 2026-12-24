@@ -51,14 +51,25 @@ async function nativeSide(bin, env) {
   send({ env, cwd: process.cwd(), sessionToken: SESSION });
   const ready = await first;
   if (ready.startError !== undefined) throw new Error(`serve-bridge did not start: ${ready.startError}`);
+  let remoteTaken = null;
   lines.on("line", (line) => {
     // The upgrade path asks nothing; any question is a bug in the bridge or this script.
     const message = JSON.parse(line);
+    if (message.remoteSet === true) {
+      remoteTaken?.();
+      return;
+    }
     send({ reply: { error: { name: "Error", message: `unexpected question ${JSON.stringify(message)}`, isError: true } } });
   });
   return {
     port: ready.port,
-    setRemote(address) { send({ remote: address }); },
+    /** Resolves once the bridge has taken the address, so the next request is handled with it. */
+    setRemote(address) {
+      return new Promise((resolve) => {
+        remoteTaken = resolve;
+        send({ remote: address });
+      });
+    },
     publish(event) { send({ publish: event }); },
     async close() {
       send({ stop: true });
@@ -154,12 +165,12 @@ export async function runWebSocketParity(bin) {
   try {
     for (const [name, raw, remote] of rejects) {
       results.push(await compare(name, async (side) => {
-        side.setRemote(remote ?? null);
+        await side.setRemote(remote ?? null);
         const socket = client(side.port);
         await socket.write(raw);
         const answer = await socket.take(headersDone);
         socket.end();
-        side.setRemote(null);
+        await side.setRemote(null);
         return answer.bytes;
       }, sides));
     }

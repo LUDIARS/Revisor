@@ -4,6 +4,7 @@
 #include "cli/api_client.hpp"
 #include "cli/git.hpp"
 #include "cli/local_pr_commands.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
@@ -15,9 +16,6 @@
 #include "logic/leakage.hpp"
 
 #include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <ctime>
 #include <set>
 
 namespace revisor::cli {
@@ -323,22 +321,6 @@ std::optional<std::pair<std::string, std::string>> non_special_location(std::str
     return non_special_host_path(opaque);
 }
 
-std::string now_iso() {
-    const auto now = std::chrono::system_clock::now();
-    const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-    const std::time_t seconds = static_cast<std::time_t>(millis / 1000);
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &seconds);
-#else
-    gmtime_r(&seconds, &utc);
-#endif
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
-                  utc.tm_hour, utc.tm_min, utc.tm_sec, static_cast<int>(millis % 1000));
-    return buffer;
-}
-
 std::optional<std::string> normalize_remote_url(std::string_view value) {
     const std::string text = js::trim(std::string(value));
     if (text.empty()) return std::nullopt;
@@ -455,7 +437,7 @@ Json guard_main_push(const std::string& repo_path, const std::string& input, con
             }
         }
     }
-    const std::string checked_at = now_iso();
+    const std::string checked_at = js::iso_now();
     const auto outcome = [&](bool allowed, bool amend_required) {
         Json out = Json::object();
         out["allowed"] = allowed;

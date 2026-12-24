@@ -2,10 +2,11 @@
 #include "worker/worker_spawn.hpp"
 
 #include "cli/file_lock.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
-#include "common/numbers.hpp"
+#include "common/node_process.hpp"
 #include "store/retention.hpp"
 #include "worker/registered_checks.hpp"
 #include "worker/review_worker.hpp"
@@ -17,24 +18,10 @@
 #include <cctype>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <mutex>
 #include <regex>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <cerrno>
-#include <csignal>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 
 namespace revisor::worker {
 
@@ -48,16 +35,10 @@ constexpr const char* kReadyFileEnv = "REVISOR_WORKER_READY_FILE";
 constexpr double kWorkerLogMaxBytes = 8.0 * 1024 * 1024;
 
 bool same_env_name(const std::string& left, const std::string& right) {
-#ifdef _WIN32
-    if (left.size() != right.size()) return false;
-    for (std::size_t i = 0; i < left.size(); ++i) {
-        if (std::toupper(static_cast<unsigned char>(left[i])) != std::toupper(static_cast<unsigned char>(right[i])))
-            return false;
-    }
-    return true;
-#else
-    return left == right;
-#endif
+    if (!node_process::is_windows()) return left == right;
+    return std::ranges::equal(left, right, [](char a, char b) {
+        return std::toupper(static_cast<unsigned char>(a)) == std::toupper(static_cast<unsigned char>(b));
+    });
 }
 
 /** Object spread: a later value replaces an earlier one of the same name. */
@@ -71,290 +52,10 @@ void put(EnvList& env, const std::string& name, const std::string& value) {
     env.emplace_back(name, value);
 }
 
-double wall_millis() {
-    return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                   std::chrono::system_clock::now().time_since_epoch())
-                                   .count());
-}
-
 std::string path_text(const stdfs::path& path) {
     const std::u8string text = path.u8string();
     return std::string(text.begin(), text.end());
 }
-
-#ifndef _WIN32
-std::string signal_name(int signal) {
-    switch (signal) {
-    case SIGHUP: return "SIGHUP";
-    case SIGINT: return "SIGINT";
-    case SIGQUIT: return "SIGQUIT";
-    case SIGILL: return "SIGILL";
-    case SIGABRT: return "SIGABRT";
-    case SIGBUS: return "SIGBUS";
-    case SIGFPE: return "SIGFPE";
-    case SIGKILL: return "SIGKILL";
-    case SIGSEGV: return "SIGSEGV";
-    case SIGPIPE: return "SIGPIPE";
-    case SIGTERM: return "SIGTERM";
-    default: return std::to_string(signal);
-    }
-}
-
-/** A POSIX child: watched with waitpid until it is let go, then reaped by a detached thread. */
-struct PosixChild {
-    pid_t pid = -1;
-    std::mutex mutex;
-    bool reaped = false;
-
-    bool poll(std::string& how) {
-        std::lock_guard<std::mutex> guard(mutex);
-        if (reaped) return true;
-        int status = 0;
-        const pid_t done = ::waitpid(pid, &status, WNOHANG);
-        if (done != pid) return false;
-        reaped = true;
-        if (WIFSIGNALED(status)) how = signal_name(WTERMSIG(status));
-        else if (WIFEXITED(status)) how = std::to_string(WEXITSTATUS(status));
-        else how = "unknown";
-        return true;
-    }
-};
-
-SpawnedWorker spawn_posix(const WorkerSpawnRequest& request) {
-    std::vector<std::string> arguments;
-    arguments.push_back(request.executable);
-    for (const std::string& arg : request.args) arguments.push_back(arg);
-    std::vector<char*> argv;
-    for (std::string& arg : arguments) argv.push_back(arg.data());
-    argv.push_back(nullptr);
-    std::vector<std::string> pairs;
-    for (const auto& entry : request.env) pairs.push_back(entry.first + "=" + entry.second);
-    std::vector<char*> envp;
-    for (std::string& pair : pairs) envp.push_back(pair.data());
-    envp.push_back(nullptr);
-
-    int log_fd = -1;
-    if (!request.log_path.empty()) {
-        log_fd = ::open(request.log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-        if (log_fd >= 0) ::fchmod(log_fd, 0600);
-    }
-    int status_pipe[2];
-    if (::pipe(status_pipe) != 0) {
-        if (log_fd >= 0) ::close(log_fd);
-        throw std::system_error(errno, std::generic_category(), "spawn " + request.executable);
-    }
-    ::fcntl(status_pipe[0], F_SETFD, FD_CLOEXEC);
-    ::fcntl(status_pipe[1], F_SETFD, FD_CLOEXEC);
-    const char* cwd = request.cwd.empty() ? nullptr : request.cwd.c_str();
-
-    const pid_t pid = ::fork();
-    if (pid == 0) {
-        // Only async-signal-safe calls between fork and exec.
-        ::setsid();
-        sigset_t empty;
-        sigemptyset(&empty);
-        ::sigprocmask(SIG_SETMASK, &empty, nullptr);
-        for (int signal : {SIGPIPE, SIGINT, SIGTERM, SIGHUP}) ::signal(signal, SIG_DFL);
-        const int null_in = ::open("/dev/null", O_RDONLY);
-        if (null_in >= 0) ::dup2(null_in, 0);
-        const int out = log_fd >= 0 ? log_fd : ::open("/dev/null", O_WRONLY);
-        if (out >= 0) {
-            ::dup2(out, 1);
-            ::dup2(out, 2);
-        }
-        if (cwd != nullptr && ::chdir(cwd) != 0) {
-            const int code = errno;
-            [[maybe_unused]] const auto written = ::write(status_pipe[1], &code, sizeof code);
-            ::_exit(127);
-        }
-        ::execve(argv[0], argv.data(), envp.data());
-        const int code = errno;
-        [[maybe_unused]] const auto written = ::write(status_pipe[1], &code, sizeof code);
-        ::_exit(127);
-    }
-    const int fork_error = errno;
-    ::close(status_pipe[1]);
-    if (log_fd >= 0) ::close(log_fd);
-    if (pid < 0) {
-        ::close(status_pipe[0]);
-        throw std::system_error(fork_error, std::generic_category(), "spawn " + request.executable);
-    }
-    int exec_error = 0;
-    ssize_t got = -1;
-    do {
-        got = ::read(status_pipe[0], &exec_error, sizeof exec_error);
-    } while (got < 0 && errno == EINTR);
-    ::close(status_pipe[0]);
-    if (got == static_cast<ssize_t>(sizeof exec_error)) {
-        int ignored = 0;
-        ::waitpid(pid, &ignored, 0);
-        throw std::system_error(exec_error, std::generic_category(), "spawn " + request.executable);
-    }
-
-    auto child = std::make_shared<PosixChild>();
-    child->pid = pid;
-    SpawnedWorker spawned;
-    spawned.pid = pid;
-    spawned.exited = [child](std::string& how) { return child->poll(how); };
-    spawned.kill = [child] {
-        std::lock_guard<std::mutex> guard(child->mutex);
-        if (!child->reaped) ::kill(child->pid, SIGTERM);
-    };
-    spawned.release = [child] {
-        // Node's libuv reaps every child; without this the ended worker stays a zombie.
-        std::thread([child] {
-            std::lock_guard<std::mutex> guard(child->mutex);
-            if (child->reaped) return;
-            int status = 0;
-            while (::waitpid(child->pid, &status, 0) < 0 && errno == EINTR) {
-            }
-            child->reaped = true;
-        }).detach();
-    };
-    return spawned;
-}
-#else
-std::wstring widen(const std::string& text) {
-    if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), out.data(), size);
-    return out;
-}
-
-/** One argument quoted the way CommandLineToArgvW reads it back. */
-void append_quoted(std::wstring& line, const std::wstring& arg) {
-    if (!line.empty()) line += L' ';
-    if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
-        line += arg;
-        return;
-    }
-    line += L'"';
-    std::size_t backslashes = 0;
-    for (const wchar_t c : arg) {
-        if (c == L'\\') {
-            ++backslashes;
-            continue;
-        }
-        if (c == L'"') line.append(backslashes * 2 + 1, L'\\');
-        else line.append(backslashes, L'\\');
-        backslashes = 0;
-        line += c;
-    }
-    line.append(backslashes * 2, L'\\');
-    line += L'"';
-}
-
-struct WindowsChild {
-    HANDLE process = nullptr;
-    std::mutex mutex;
-    ~WindowsChild() {
-        if (process != nullptr) CloseHandle(process);
-    }
-};
-
-SpawnedWorker spawn_windows(const WorkerSpawnRequest& request) {
-    std::wstring command;
-    append_quoted(command, widen(request.executable));
-    for (const std::string& arg : request.args) append_quoted(command, widen(arg));
-
-    std::vector<std::pair<std::wstring, std::wstring>> entries;
-    for (const auto& entry : request.env) entries.emplace_back(widen(entry.first), widen(entry.second));
-    std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-        return _wcsicmp(left.first.c_str(), right.first.c_str()) < 0;
-    });
-    std::wstring block;
-    for (const auto& entry : entries) {
-        block += entry.first + L"=" + entry.second;
-        block += L'\0';
-    }
-    block += L'\0';
-    if (entries.empty()) block += L'\0';
-
-    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    HANDLE null_in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING,
-                                 FILE_ATTRIBUTE_NORMAL, nullptr);
-    HANDLE out = INVALID_HANDLE_VALUE;
-    if (!request.log_path.empty()) {
-        out = CreateFileW(widen(request.log_path).c_str(), FILE_APPEND_DATA | SYNCHRONIZE,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit, OPEN_ALWAYS,
-                          FILE_ATTRIBUTE_NORMAL, nullptr);
-    }
-    if (out == INVALID_HANDLE_VALUE) {
-        out = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING,
-                          FILE_ATTRIBUTE_NORMAL, nullptr);
-    }
-    struct Handles {
-        HANDLE in;
-        HANDLE out;
-        ~Handles() {
-            if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
-            if (out != INVALID_HANDLE_VALUE) CloseHandle(out);
-        }
-    } handles{null_in, out};
-
-    // Pass on only the two standard handles, not every inheritable handle of the server.
-    std::vector<HANDLE> inherited;
-    if (null_in != INVALID_HANDLE_VALUE) inherited.push_back(null_in);
-    if (out != INVALID_HANDLE_VALUE) inherited.push_back(out);
-    SIZE_T attribute_size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_size);
-    std::vector<unsigned char> attribute_buffer(attribute_size);
-    auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_buffer.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): 大きさを Win32 に聞いて確保した領域を渡す (§C2.5)
-    if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attribute_size))
-        throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "spawn " + request.executable);
-    struct AttributeList {
-        LPPROC_THREAD_ATTRIBUTE_LIST list;
-        ~AttributeList() { DeleteProcThreadAttributeList(list); }
-    } attribute_guard{attributes};
-    if (!inherited.empty()
-        && !UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data(),
-                                      inherited.size() * sizeof(HANDLE), nullptr, nullptr)) {
-        throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "spawn " + request.executable);
-    }
-
-    STARTUPINFOEXW startup{};
-    startup.StartupInfo.cb = sizeof startup;
-    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    startup.StartupInfo.wShowWindow = SW_HIDE;
-    startup.StartupInfo.hStdInput = null_in;
-    startup.StartupInfo.hStdOutput = out;
-    startup.StartupInfo.hStdError = out;
-    startup.lpAttributeList = attributes;
-
-    PROCESS_INFORMATION info{};
-    const std::wstring cwd = widen(request.cwd);
-    const DWORD flags =
-        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, flags, block.data(),
-                        cwd.empty() ? nullptr : cwd.c_str(), &startup.StartupInfo, &info)) {
-        throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "spawn " + request.executable);
-    }
-    CloseHandle(info.hThread);
-    auto child = std::make_shared<WindowsChild>();
-    child->process = info.hProcess;
-    SpawnedWorker spawned;
-    spawned.pid = static_cast<long long>(info.dwProcessId);
-    spawned.exited = [child](std::string& how) {
-        std::lock_guard<std::mutex> guard(child->mutex);
-        if (child->process == nullptr || WaitForSingleObject(child->process, 0) != WAIT_OBJECT_0) return false;
-        DWORD code = 0;
-        GetExitCodeProcess(child->process, &code);
-        how = std::to_string(code);
-        return true;
-    };
-    spawned.kill = [child] {
-        std::lock_guard<std::mutex> guard(child->mutex);
-        if (child->process != nullptr) TerminateProcess(child->process, 1);
-    };
-    spawned.release = [child] {
-        std::lock_guard<std::mutex> guard(child->mutex);
-        if (child->process != nullptr) CloseHandle(child->process);
-        child->process = nullptr;
-    };
-    return spawned;
-}
-#endif
 
 stdfs::path new_ready_path(const std::string& directory) {
     const stdfs::path base = directory.empty() ? stdfs::temp_directory_path() : lapilli::fs::from_utf8(directory);
@@ -370,29 +71,11 @@ EnvList worker_spawn_environment(const EnvList& env) {
     return out;
 }
 
-SpawnedWorker spawn_detached(const WorkerSpawnRequest& request) {
-#ifdef _WIN32
-    return spawn_windows(request);
-#else
-    return spawn_posix(request);
-#endif
-}
-
 std::optional<std::string> prepare_worker_log(const std::string& jobs_path, double now_ms) {
     const std::string path = worker_log_path(jobs_path);
     try {
         store::rotate_worker_log(path, now_ms, 14, kWorkerLogMaxBytes);
-#ifdef _WIN32
-        std::ofstream probe(lapilli::fs::from_utf8(path), std::ios::binary | std::ios::app);
-        if (!probe) return std::nullopt;
-#else
-        const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-        if (fd < 0) return std::nullopt;
-        // Worker output can carry checkout paths and tool diagnostics: keep the log private.
-        const bool private_mode = ::fchmod(fd, 0600) == 0;
-        ::close(fd);
-        if (!private_mode) return std::nullopt;
-#endif
+        if (!open_private_log(path)) return std::nullopt;
         return path;
     } catch (...) {
         return std::nullopt;
@@ -407,7 +90,7 @@ EnsureWorkerResult ensure_review_worker(const EnsureWorkerOptions& options) {
         result.reason = "a review worker is already running";
         return result;
     }
-    const double now_ms = options.now ? options.now() : wall_millis();
+    const double now_ms = options.now ? options.now() : static_cast<double>(js::now_millis());
     const std::optional<std::string> log_path = prepare_worker_log(options.jobs_path, now_ms);
     const stdfs::path ready_path = new_ready_path(options.ready_dir);
     struct ReadyCleanup {

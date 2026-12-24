@@ -10,6 +10,7 @@
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/fs.hpp"
 #include "lapilli/one_shot.hpp"
 #include "logic/leakage.hpp"
@@ -25,11 +26,6 @@
 #include <set>
 #include <stdexcept>
 
-#ifndef _WIN32
-#include <pwd.h>
-#include <unistd.h>
-#endif
-
 namespace revisor::worker {
 namespace {
 
@@ -38,16 +34,6 @@ namespace one_shot = lapilli::one_shot;
 
 [[noreturn]] void revisor_error(const std::string& message) { throw js::ThrownError("RevisorError", message); }
 [[noreturn]] void type_error(const std::string& message) { js::throw_type_error(message); }
-
-std::string this_platform() {
-#ifdef _WIN32
-    return "win32";
-#elif defined(__APPLE__)
-    return "darwin";
-#else
-    return "linux";
-#endif
-}
 
 EnvList process_env() { return lapilli::process::current_environment(); }
 
@@ -841,7 +827,7 @@ std::string codex_sandbox_mode(const EnvList& env) {
 
 std::vector<std::string> codex_sandbox_args(bool read_only, const EnvList& env, const std::string& platform) {
     if (codex_sandbox_mode(env) == "danger-full-access") {
-        if ((platform.empty() ? this_platform() : platform) != "win32")
+        if ((platform.empty() ? node_process::platform() : platform) != "win32")
             revisor_error(kSandboxEnv +
                           "=danger-full-access is only supported on Windows hosts affected by the native sandbox leak.");
         if (codex_runtime_config(env)["runtime"] != "native")
@@ -946,7 +932,7 @@ Json run_codex_aware_cli(const std::string& name, const std::vector<std::string>
     const Json config = codex_runtime_config(env);
     if (name != "codex" || config["runtime"] != "wsl")
         return process_result_json(run_named_cli(name, args, cwd, stdin_data, std::chrono::milliseconds(timeout_ms), env));
-    const std::string platform = platform_option.empty() ? this_platform() : platform_option;
+    const std::string platform = platform_option.empty() ? node_process::platform() : platform_option;
     if (platform != "win32")
         revisor_error(kRuntimeEnv + "=wsl requires a Windows host (wsl.exe), but the platform is '" + platform + "'.");
     std::vector<std::string> resolved;
@@ -1068,13 +1054,8 @@ std::string configured_forced_review_effort(const EnvList& env) {
 
 std::string home_directory() {
     const EnvList env = process_env();
-#ifdef _WIN32
-    if (auto profile = env_value(env, "USERPROFILE"); profile && !profile->empty()) return *profile;
-#else
-    if (auto home = env_value(env, "HOME"); home && !home->empty()) return *home;
-    if (const passwd* entry = getpwuid(getuid()); entry != nullptr && entry->pw_dir != nullptr) return entry->pw_dir;
-#endif
-    return "";
+    if (auto home = env_value(env, node_process::is_windows() ? "USERPROFILE" : "HOME"); home && !home->empty()) return *home;
+    return node_process::account_home_directory();
 }
 
 std::string claude_session_log_path(const std::string& cwd, const std::string& session_id, const std::string& home) {

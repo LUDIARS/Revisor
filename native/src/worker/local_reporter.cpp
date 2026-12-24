@@ -2,7 +2,7 @@
 #include "worker/local_reporter.hpp"
 
 #include "cli/file_lock.hpp"
-#include "cli/push_guard.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
@@ -387,8 +387,6 @@ std::string notify_risk_system(const Json* base_url, const Json* event, const Js
 
 // ---- risk-reassessment ----
 
-std::string iso_now() { return cli::now_iso(); }
-
 void notify_risk_once(const ReporterStore& store, const Json& id, const std::string& event, const RiskNotify& notify,
                       const Clock& now) {
     bool claimed = false;
@@ -680,7 +678,7 @@ LocalPrReporter::LocalPrReporter(ReporterStore store, ReporterOptions options)
     : store_(std::move(store)), options_(std::move(options)) {
     if (!store_.update_pull_request || !store_.get_pull_request)
         js::throw_type_error("Local PR reporter requires a readable and writable state store.");
-    if (!options_.now) options_.now = iso_now;
+    if (!options_.now) options_.now = js::iso_now;
 }
 
 std::string LocalPrReporter::now() const { return options_.now(); }

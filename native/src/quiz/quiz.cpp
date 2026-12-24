@@ -1,6 +1,7 @@
 // Domain: service-quiz
 #include "quiz/quiz.hpp"
 
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
@@ -421,7 +422,7 @@ std::optional<double> parse_time(std::string_view text) {
 }
 
 std::string jst_date(double now_ms) {
-    return worker::iso_from_ms(static_cast<long long>(now_ms + kJstOffsetMs)).substr(0, 10);
+    return js::iso_time(static_cast<long long>(now_ms + kJstOffsetMs)).substr(0, 10);
 }
 
 bool is_quiz_date(const Json* value) {

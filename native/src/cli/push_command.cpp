@@ -9,6 +9,7 @@
 #include "cli/github_access.hpp"
 #include "cli/local_pr_commands.hpp"
 #include "cli/service_log.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
@@ -560,7 +561,7 @@ Json publish_push_handoff(const Json& input, const std::string& session_id, ApiC
     const Handoff handoff = parse_push_handoff(input);
     const std::string endpoint = approval_endpoint(handoff.cwd, session_id);
     const std::string digest = handoff_digest(handoff, session_id);
-    const auto iso = [] { return iso_time(now_millis()); };
+    const auto iso = [] { return js::iso_now(); };
     const std::optional<Json> existing = ledger_find(api, handoff.id);
     if (existing && !js::equals(js::get(&*existing, "digest"), digest)) {
         throw CliError("Handoff ID already belongs to different content or session");
@@ -626,7 +627,7 @@ Json publish_push_handoff(const Json& input, const std::string& session_id, ApiC
     std::string state = "awaiting_approval";
     try {
         const Json approval = request_handoff_approval(endpoint, handoff, remote_url);
-        const long long approved_at = now_millis();
+        const long long approved_at = js::now_millis();
         const auto approved_detail = [&] {
             Json detail = Json::object();
             detail["approval"] = approval;
@@ -650,7 +651,7 @@ Json publish_push_handoff(const Json& input, const std::string& session_id, ApiC
             if (!compare_remote_refs(observe(access), handoff, false)) {
                 throw CliError("Remote refs differ from the approved expected SHAs; obtain fresh approval");
             }
-            if (now_millis() - approved_at > 120000) throw CliError("Handoff approval expired before publication");
+            if (js::now_millis() - approved_at > 120000) throw CliError("Handoff approval expired before publication");
             ledger_transition(api, handoff.id, state, "attempting", approved_detail(), iso());
             state = "attempting";
             remote(access, handoff_push_args(handoff, remote_url));

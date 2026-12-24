@@ -7,19 +7,12 @@
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <set>
-
-#ifdef _WIN32
-#include <process.h>
-#include <windows.h>
-#else
-#include <signal.h>
-#include <unistd.h>
-#endif
 
 namespace revisor::store {
 
@@ -112,33 +105,11 @@ bool is_inline_previous_review(const Json* value) {
     return value != nullptr && (value->is_object() || value->is_array());
 }
 
-long long own_pid() {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return static_cast<long long>(::getpid());
-#endif
-}
-
 bool default_process_is_gone(const Json* pid_value) {
     if (!js::is_number(pid_value)) return true;
     const double raw = js::to_number(pid_value);
     if (!std::isfinite(raw) || std::floor(raw) != raw) return true;
-    const auto pid = static_cast<long long>(raw);
-    if (pid == own_pid()) return false;
-#ifdef _WIN32
-    if (pid <= 0) return false;
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
-    if (process == nullptr) return GetLastError() == ERROR_INVALID_PARAMETER;
-    DWORD code = 0;
-    const bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
-    CloseHandle(process);
-    return !running;
-#else
-    if (pid > 0x7fffffff || pid < -0x7fffffff) return true;
-    if (::kill(static_cast<pid_t>(pid), 0) == 0) return false;
-    return errno == ESRCH;
-#endif
+    return node_process::is_gone(static_cast<long long>(raw));
 }
 
 std::string column_list() {
@@ -484,7 +455,7 @@ JobStore::JobStore(const cli::Env& env, JobStoreOptions options)
                        : node_path::join({node_path::dirname(resolve_state_path(env)), std::string(kLegacyJobsFile)})),
       now_(options.now ? std::move(options.now) : NowFn([] { return wallclock_iso(); })),
       create_id_(options.create_id ? std::move(options.create_id) : IdFn([] { return cli::new_random_uuid(); })),
-      pid_(options.pid ? std::move(options.pid) : std::function<long long()>(own_pid)),
+      pid_(options.pid ? std::move(options.pid) : std::function<long long()>(node_process::pid)),
       process_is_gone_(options.process_is_gone ? std::move(options.process_is_gone)
                                                : std::function<bool(const Json*)>(default_process_is_gone)) {}
 

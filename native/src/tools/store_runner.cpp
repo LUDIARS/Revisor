@@ -2,7 +2,7 @@
 #include "tools/store_runner.hpp"
 
 #include "cli/context.hpp"
-#include "cli/github_access.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
 #include "store/blobs.hpp"
@@ -281,7 +281,7 @@ private:
         if (method == "convertLegacyBlobs") {
             const Json* fixed = opt(args, 0, "nowFixed");
             NowFn now = fixed ? NowFn([value = fixed->get<std::string>()] { return value; })
-                              : NowFn([] { return cli::iso_time(cli::now_millis()); });
+                              : NowFn([] { return js::iso_now(); });
             const LegacyConversion result = convert_legacy_blobs(db, -1, now);
             Json out = Json::object();
             out["converted"] = result.converted;
@@ -291,7 +291,7 @@ private:
         if (method == "planRetention") return plan_retention(db, opt(args, 0, "nowMs")->get<double>());
         if (method == "applyRetention") {
             return apply_retention(db, opt(args, 0, "nowMs")->get<double>(),
-                                   [] { return cli::iso_time(cli::now_millis()); });
+                                   [] { return js::iso_now(); });
         }
         throw std::runtime_error("unknown db method " + method);
     }

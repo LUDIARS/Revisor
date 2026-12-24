@@ -2,6 +2,7 @@
 #include "server/http_server.hpp"
 
 #include "common/bytes.hpp"
+#include "common/js_date.hpp"
 
 #include "lapilli/crypto.hpp"
 
@@ -14,7 +15,6 @@
 #include <array>
 #include <atomic>
 #include <cctype>
-#include <ctime>
 #include <deque>
 #include <future>
 #include <mutex>
@@ -137,23 +137,6 @@ std::string websocket_accept(std::string_view key) {
         throw std::runtime_error("SHA-1 failed");
     }
     return lapilli::crypto::base64_encode(std::string_view(js::as_chars(digest.data()), length));
-}
-
-std::string http_date(std::chrono::system_clock::time_point when) {
-    const std::time_t seconds = std::chrono::system_clock::to_time_t(when);
-    std::tm parts{};
-#ifdef _WIN32
-    gmtime_s(&parts, &seconds);
-#else
-    gmtime_r(&seconds, &parts);
-#endif
-    static const char* const days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    static const char* const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    char text[40];
-    std::snprintf(text, sizeof text, "%s, %02d %s %04d %02d:%02d:%02d GMT", days[parts.tm_wday], parts.tm_mday,
-                  months[parts.tm_mon], parts.tm_year + 1900, parts.tm_hour, parts.tm_min, parts.tm_sec);
-    return text;
 }
 
 namespace http_server_detail {
@@ -308,7 +291,7 @@ private:
         out += std::string(bhttp::obsolete_reason(static_cast<bhttp::status>(response.status)));
         out += "\r\n";
         for (const auto& [name, value] : response.headers) out += name + ": " + value + "\r\n";
-        out += "Date: " + http_date(std::chrono::system_clock::now()) + "\r\n";
+        out += "Date: " + js::utc_time(js::now_millis()) + "\r\n";
         out += keep_alive_ ? "Connection: keep-alive\r\nKeep-Alive: timeout=5\r\n" : "Connection: close\r\n";
         out += "Content-Length: " + std::to_string(response.body.size()) + "\r\n\r\n";
         if (!head_) out += response.body;

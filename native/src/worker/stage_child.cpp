@@ -3,9 +3,11 @@
 
 #include "cli/context.hpp"
 #include "cli/file_lock.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/fs.hpp"
 #include "lapilli/process.hpp"
 #include "worker/review_tools.hpp"
@@ -17,32 +19,11 @@
 #include <sstream>
 #include <thread>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 namespace revisor::worker {
 
 namespace stdfs = std::filesystem;
 
 namespace {
-
-std::string iso_now() {
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::system_clock::now().time_since_epoch())
-                        .count();
-    const std::time_t seconds = static_cast<std::time_t>(ms / 1000);
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &seconds);
-#else
-    gmtime_r(&seconds, &utc);
-#endif
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", utc.tm_year + 1900, utc.tm_mon + 1,
-                  utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec, static_cast<int>(ms % 1000));
-    return buffer;
-}
 
 std::string path_text(const stdfs::path& path) {
     const std::u8string text = path.u8string();
@@ -109,17 +90,8 @@ std::optional<Json> parse_answer(const std::string& out) {
 } // namespace
 
 std::string current_executable_path() {
-#ifdef _WIN32
-    std::wstring buffer(32768, L'\0');
-    const DWORD size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    buffer.resize(size);
-    return path_text(stdfs::path(buffer));
-#else
-    std::error_code code;
-    const stdfs::path path = stdfs::read_symlink("/proc/self/exe", code);
-    if (!code) return path_text(path);
-    return path_text(stdfs::path(cli::executable_directory()) / "revisor-native");
-#endif
+    const std::string path = node_process::exec_path();
+    return path.empty() ? "revisor-native" : path;
 }
 
 StageLauncher child_stage_launcher(ChildStageOptions options) {
@@ -208,7 +180,7 @@ int run_review_stage_entry(std::istream& in, std::ostream& out) {
         const ProgressCall on_progress = [&](const Json& event) {
             if (!progress.is_open()) return;
             Json record = js::spread_copy(event);
-            record["at"] = iso_now();
+            record["at"] = js::iso_now();
             progress << lapilli::json::stringify(record) << "\n" << std::flush;
         };
         const EnvList env = lapilli::process::current_environment();

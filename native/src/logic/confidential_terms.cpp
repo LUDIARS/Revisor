@@ -4,6 +4,7 @@
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/node_path.hpp"
 #include "logic/host_identifiers.hpp"
 #include "logic/leak_exclusions.hpp"
 #include "logic/unified_diff.hpp"
@@ -88,18 +89,8 @@ std::string lower_trimmed(const Json& value) {
     return value.is_string() ? js::to_lower_case(js::trim(value.get<std::string>())) : std::string();
 }
 
-bool is_absolute_local(std::string_view path) {
-#ifdef _WIN32
-    if (!path.empty() && (path[0] == '/' || path[0] == '\\')) return true;
-    return path.size() >= 3 && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
-           path[1] == ':' && (path[2] == '/' || path[2] == '\\');
-#else
-    return !path.empty() && path[0] == '/';
-#endif
-}
-
 Json read_terms_file(const std::string& path) {
-    if (!is_absolute_local(path) || lapilli::text::starts_with(path, "\\\\") || lapilli::text::starts_with(path, "//"))
+    if (!node_path::is_absolute(path) || lapilli::text::starts_with(path, "\\\\") || lapilli::text::starts_with(path, "//"))
         fail("The confidential terms file must use an absolute local path.");
     std::string contents;
     try {

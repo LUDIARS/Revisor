@@ -1,13 +1,13 @@
 // Domain: service-bootstrap
 #include "tools/serve_runner.hpp"
 
+#include "common/js_date.hpp"
 #include "common/numbers.hpp"
 
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
 #include "cli/file_lock.hpp"
-#include "cli/push_guard.hpp"
 #include "server/http_server.hpp"
 #include "server/request_handler.hpp"
 #include "server/store_services.hpp"
@@ -53,12 +53,6 @@ using namespace std::chrono_literals;
 
 std::atomic<bool> g_stop_requested{false};
 extern "C" void on_stop_signal(int) { g_stop_requested.store(true); }
-
-double wall_millis() {
-    return static_cast<double>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-            .count());
-}
 
 void log_line(const std::string& line) {
     static std::mutex mutex;
@@ -112,8 +106,8 @@ private:
                 prepared_ = true;
             }
             if (!db_) db_ = store::open_revisor_db(path_, target_);
-            const double now_ms = wall_millis();
-            const Json result = store::apply_retention(*db_, now_ms, cli::now_iso, kMaxConvertBatches);
+            const double now_ms = static_cast<double>(js::now_millis());
+            const Json result = store::apply_retention(*db_, now_ms, js::iso_now, kMaxConvertBatches);
             // rotateIdleWorkerLog: only while no worker holds the presence lock.
             bool rotated = false;
             if (!cli::is_lock_held(jobs_path_ + ".worker")) {

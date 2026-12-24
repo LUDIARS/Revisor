@@ -9,6 +9,7 @@
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "common/numbers.hpp"
 #include "lapilli/http/client.hpp"
 #include "lapilli/json.hpp"
@@ -81,11 +82,7 @@ std::optional<std::string> lower(const std::optional<std::string>& value) {
 
 /** path.basename on the platform's separators. */
 std::string basename_of(const std::string& path) {
-#ifdef _WIN32
-    const auto slash = path.find_last_of("/\\");
-#else
-    const auto slash = path.find_last_of('/');
-#endif
+    const auto slash = path.find_last_of(node_process::is_windows() ? "/\\" : "/");
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 

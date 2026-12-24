@@ -1,6 +1,7 @@
 // Domain: service-quiz
 #include "quiz/quiz_service.hpp"
 
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
@@ -96,7 +97,7 @@ bool QuizService::running() {
 }
 
 std::string QuizService::now_iso() const {
-    return worker::iso_from_ms(static_cast<long long>(options_.now_ms()));
+    return js::iso_time(static_cast<long long>(options_.now_ms()));
 }
 
 Json QuizService::list(const Json* kind, const Json* limit) {

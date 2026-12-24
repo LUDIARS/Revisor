@@ -10,9 +10,9 @@
 #include "cli/service_versions.hpp"
 #include "cli/push_command.hpp"
 #include "cli/simple_commands.hpp"
-#include "common/node_path.hpp"
 #include "common/js_value.hpp"
-#include "common/numbers.hpp"
+#include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/fs.hpp"
 
 #include <cstdlib>
@@ -21,9 +21,9 @@
 #include <vector>
 
 #ifdef _WIN32
+#include "common/win32_text.hpp"
 #include <fcntl.h>
 #include <io.h>
-#include <windows.h>
 #endif
 
 namespace revisor::cli {
@@ -111,12 +111,7 @@ void drop_db_credentials() {
         for (char& c : upper) c = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32) : c;
         for (const char* name : kNames) {
             if (upper != name) continue;
-#ifdef _WIN32
-            SetEnvironmentVariableW(lapilli::fs::from_utf8(key).wstring().c_str(), nullptr);
-            _wputenv_s(lapilli::fs::from_utf8(key).wstring().c_str(), L"");
-#else
-            unsetenv(key.c_str());
-#endif
+            node_process::set_variable(key, std::nullopt);
         }
     }
 }
@@ -234,11 +229,7 @@ int wmain(int argc, wchar_t** argv) {
     _setmode(_fileno(stderr), _O_BINARY);
     revisor::cli::Args args;
     for (int i = 1; i < argc; ++i) {
-        const std::wstring wide(argv[i]);
-        const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), revisor::js::narrow<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-        std::string utf8(static_cast<std::size_t>(size), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, wide.data(), revisor::js::narrow<int>(wide.size()), utf8.data(), size, nullptr, nullptr);
-        args.push_back(std::move(utf8));
+        args.push_back(revisor::win32_text::to_utf8(argv[i]));
     }
     return revisor::cli::main_utf8(args);
 }

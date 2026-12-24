@@ -3,6 +3,7 @@
 
 #include "cli/file_lock.hpp"
 #include "cli/git.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
@@ -195,7 +196,7 @@ LocalPrService::LocalPrService(LocalPrServiceOptions options) : options_(std::mo
     if (options_.store == nullptr || !options_.queue.submit) {
         js::throw_type_error("Local PR service requires a state store and review queue.");
     }
-    if (!options_.now) options_.now = worker::iso_now;
+    if (!options_.now) options_.now = js::iso_now;
     if (!options_.write_stderr) options_.write_stderr = [](const std::string&) {};
     if (!options_.store->path().empty()) lifecycle_lock_path_ = options_.store->path() + ".lifecycle";
 }

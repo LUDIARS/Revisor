@@ -3,6 +3,7 @@
 
 #include "common/bytes.hpp"
 #include "common/js_value.hpp"
+#include "common/node_process.hpp"
 #include "common/numbers.hpp"
 
 #include "lapilli/fs.hpp"
@@ -13,10 +14,6 @@
 #include <filesystem>
 #include <set>
 #include <thread>
-
-#ifndef _WIN32
-#include <sys/stat.h>
-#endif
 
 namespace revisor::store {
 
@@ -61,10 +58,10 @@ std::string file_key_of(const std::string& path) {
     auto absolute = std::filesystem::absolute(native, code);
     if (code) absolute = native;
     std::string key = lapilli::fs::to_utf8(absolute.lexically_normal());
-#ifdef _WIN32
-    for (char& c : key)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-#endif
+    if (node_process::is_windows()) {
+        for (char& c : key)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    }
     return key;
 }
 
@@ -223,15 +220,14 @@ std::unique_ptr<Db> Db::open(const std::string& path, const OpenOptions& options
     }
     db->exec_plain("PRAGMA synchronous = NORMAL");
     for (const char* statement : kBaseSchema) db->exec_plain(statement);
-#ifndef _WIN32
-    if (is_new) {
+    if (is_new && !node_process::is_windows()) {
+        using std::filesystem::perms;
         for (const std::string& file : {path, path + "-wal", path + "-shm"}) {
-            if (std::filesystem::exists(lapilli::fs::from_utf8(file), ignored)) ::chmod(file.c_str(), 0600);
+            const std::filesystem::path native_file = lapilli::fs::from_utf8(file);
+            if (!std::filesystem::exists(native_file, ignored)) continue;
+            std::filesystem::permissions(native_file, perms::owner_read | perms::owner_write, ignored);
         }
     }
-#else
-    (void)is_new;
-#endif
     return db;
 }
 

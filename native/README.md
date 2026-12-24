@@ -39,6 +39,7 @@ its `KNOWN_DIFFERENCES` list.
 | Path | What |
 | --- | --- |
 | `src/common/js_regex.*` | JavaScript RegExp on Boost.Regex over UTF-16 units (see the header for what is translated and what is refused) |
+| `src/common/node_process*`, `js_date.*`, `win32_text.*` | What differs per system (platform, pid, executable path, environment), Date texts, UTF-16 for Win32. `<name>_win.cpp` / `<name>_posix.cpp` pairs are chosen in `CMakeLists.txt` |
 | `src/logic/*` | Ported pure functions; each file names the Node module it ports |
 | `src/tools/eval.*` | The `eval` command |
 | `src/tools/revisor_native_main.cpp` | `revisor-native` |

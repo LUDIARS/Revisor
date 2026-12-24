@@ -2,6 +2,7 @@
 #include "cli/cloud_build.hpp"
 
 #include "cli/git.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
@@ -118,36 +119,6 @@ int number_of(std::string_view digits_text) {
     int value = 0;
     for (char c : digits_text) value = value * 10 + (c - '0');
     return value;
-}
-
-std::string iso_from_ms(double ms) {
-    const double days = std::floor(ms / kDayMs);
-    double rest = ms - days * kDayMs;
-    long long z = static_cast<long long>(days) + 719468;
-    const long long era = (z >= 0 ? z : z - 146096) / 146097;
-    const long long doe = z - era * 146097;
-    const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    long long year = yoe + era * 400;
-    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const long long mp = (5 * doy + 2) / 153;
-    const int day = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
-    const int month = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
-    if (month <= 2) ++year;
-    const long long total = static_cast<long long>(rest);
-    char buffer[64];
-    if (year >= 0 && year <= 9999) {
-        std::snprintf(buffer, sizeof buffer, "%04lld-%02d-%02dT%02lld:%02lld:%02lld.%03lldZ", year, month, day, total / 3600000,
-                      total / 60000 % 60, total / 1000 % 60, total % 1000);
-    } else {
-        std::snprintf(buffer, sizeof buffer, "%c%06lld-%02d-%02dT%02lld:%02lld:%02lld.%03lldZ", year < 0 ? '-' : '+',
-                      year < 0 ? -year : year, month, day, total / 3600000, total / 60000 % 60, total / 1000 % 60, total % 1000);
-    }
-    return buffer;
-}
-
-double now_ms() {
-    return static_cast<double>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
 /** The offset of local time from UTC at the local wall-clock time given (mktime's reading). */
@@ -355,8 +326,6 @@ Json parse_environment(const Json* value, const std::string& label) {
     if (cmake != nullptr) out["cmake"] = js::trim(str(cmake));
     return out;
 }
-
-std::string text_or_undefined(const Json* value) { return is_string(value) ? str(value) : std::string("\x01undefined"); }
 
 std::vector<std::string> environment_mismatches(const Json& required, const Json& actual) {
     std::vector<std::string> mismatches;
@@ -936,8 +905,8 @@ Json build_request(const RequestParams& params, double now) {
         nonce += kHex[byte & 15];
     }
     request["nonce"] = nonce;
-    request["issuedAt"] = iso_from_ms(now);
-    request["expiresAt"] = iso_from_ms(std::trunc(now + ttl_hours * kHourMs));
+    request["issuedAt"] = js::iso_time(static_cast<long long>(now));
+    request["expiresAt"] = js::iso_time(static_cast<long long>(now + ttl_hours * kHourMs));
     return request;
 }
 
@@ -1002,7 +971,7 @@ int request_command(const Args& args, const Io& io) {
     if (cmake) params.environment["cmake"] = *cmake;
     params.inputs = inputs;
     if (ttl) params.ttl_hours = number_of_text(*ttl);
-    const Json request = build_request(params, now_ms());
+    const Json request = build_request(params, static_cast<double>(js::now_millis()));
     const std::string outbox = write_outbox(exchange, request, inputs);
     Json body = Json::object();
     body["requestId"] = request["requestId"];
@@ -1029,7 +998,7 @@ int ingest_command(const Args& args, const Io& io) {
     const Json verdict = classify_result(received.raw, request ? &*request : nullptr, received.log_bytes, prior);
     const std::string archived_at = archive_result(exchange, request_id, received);
     Json record = Json::object();
-    record["recordedAt"] = iso_from_ms(now_ms());
+    record["recordedAt"] = js::iso_now();
     js::spread_into(record, verdict);
     record["archivedAt"] = archived_at;
     const Json* classification = js::get(&verdict, "classification");

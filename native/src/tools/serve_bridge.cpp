@@ -109,6 +109,9 @@ private:
 
 int run_serve_bridge() {
     std::ios::sync_with_stdio(false);
+    // Tied, every read of the next line would flush std::cout from this thread while a handler
+    // thread is writing its question, and the question could go out twice.
+    std::cin.tie(nullptr);
     std::string line;
     if (!std::getline(std::cin, line)) return 2;
     const Json start = Json::parse(line);
@@ -171,8 +174,15 @@ int run_serve_bridge() {
         } else if (auto event = message.find("publish"); event != message.end()) {
             http.broadcast(lapilli::json::stringify(*event));
         } else if (auto address = message.find("remote"); address != message.end()) {
-            std::lock_guard lock(remote_mutex);
-            remote = address->is_string() ? std::optional<std::string>(address->get<std::string>()) : std::nullopt;
+            {
+                std::lock_guard lock(remote_mutex);
+                remote = address->is_string() ? std::optional<std::string>(address->get<std::string>()) : std::nullopt;
+            }
+            // The request that needs this address comes over the socket: without an answer here it
+            // could be handled before this line was read.
+            Json done = Json::object();
+            done["remoteSet"] = true;
+            channel.say(done);
         } else if (message.value("stop", false)) {
             break;
         }

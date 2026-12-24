@@ -3,9 +3,11 @@
 
 #include "cli/config_store.hpp"
 #include "cli/file_lock.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "worker/review_tools.hpp"
 
 #include <algorithm>
@@ -17,27 +19,6 @@ namespace revisor::worker {
 namespace {
 
 const Json* member(const Json* object, const char* key) { return js::get(object, key); }
-
-long long system_now_ms() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
-std::string iso_now_text() {
-    const auto now = std::chrono::system_clock::now();
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-    const std::time_t seconds = static_cast<std::time_t>(ms / 1000);
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &seconds);
-#else
-    gmtime_r(&seconds, &utc);
-#endif
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", utc.tm_year + 1900, utc.tm_mon + 1,
-                  utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec, static_cast<int>(ms % 1000));
-    return buffer;
-}
 
 void positive_number(double value, const char* name) {
     if (!std::isfinite(value) || value <= 0) {
@@ -159,7 +140,7 @@ DrainOutcome drain_review_jobs(const DrainOptions& options) {
     const int fast_lane_slots = cli::config::fast_lane_reservation(
         options.concurrency, options.reservation.is_null() ? nullptr : &options.reservation);
     QueueReadBackoff backoff(options.queue_read_policy);
-    const auto clock = options.clock ? options.clock : system_now_ms;
+    const auto clock = options.clock ? options.clock : js::now_millis;
     const auto sleep = options.sleep ? options.sleep : [](std::chrono::milliseconds delay) {
         std::this_thread::sleep_for(delay);
     };
@@ -183,7 +164,7 @@ DrainOutcome drain_review_jobs(const DrainOptions& options) {
 
     const auto active_count = [&] {
         std::lock_guard<std::mutex> guard(mutex);
-        return static_cast<int>(active.size());
+        return js::narrow<int>(active.size());
     };
     // Joins the threads of the runs that have finished. Called by the drain thread only.
     const auto reap = [&] {
@@ -390,7 +371,7 @@ StagePool::StagePool(StagePoolOptions options) : options_(std::move(options)) {
     reservation_ = cli::config::fast_lane_reservation(
         size_, options_.fast_lane_slots.is_null() ? nullptr : &options_.fast_lane_slots);
     if (!options_.create_id) options_.create_id = [] { return cli::new_random_uuid(); };
-    if (!options_.now) options_.now = iso_now_text;
+    if (!options_.now) options_.now = js::iso_now;
     if (!options_.on_state_change) options_.on_state_change = [](const Json&) {};
     if (!options_.log) options_.log = [](const std::string&, const Json&, const std::string&) {};
     if (!options_.launch) throw std::invalid_argument("A stage pool needs a launcher.");
@@ -447,8 +428,8 @@ Json StagePool::state_locked() const {
     Json workers = Json::object();
     workers["configured"] = size_;
     workers["fastLaneReserved"] = reservation_;
-    workers["idle"] = static_cast<int>(idle_.size());
-    workers["running"] = static_cast<int>(active_.size());
+    workers["idle"] = js::narrow<int>(idle_.size());
+    workers["running"] = js::narrow<int>(active_.size());
     out["workers"] = workers;
     Json queued = Json::array();
     for (const auto& task : waiting_) queued.push_back(task_state(*task));
@@ -507,7 +488,7 @@ void StagePool::dispatch_locked() {
         for (const auto& task : active_) {
             if (task->review_lane == "standard") ++standard_running;
         }
-        const int fast_running = static_cast<int>(active_.size()) - standard_running;
+        const int fast_running = js::narrow<int>(active_.size()) - standard_running;
         const int standard_capacity = size_ - reservation_;
         const int fast_capacity = reservation_;
         const auto found = std::find_if(waiting_.begin(), waiting_.end(), [&](const std::shared_ptr<Task>& task) {

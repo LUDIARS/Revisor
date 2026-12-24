@@ -73,7 +73,7 @@ std::string number_to_string(double value) {
     std::string digits;
     for (std::size_t i = 0; i < e; ++i)
         if (text[i] != '.') digits.push_back(text[i]);
-    const int k = static_cast<int>(digits.size());
+    const int k = narrow<int>(digits.size());
     const int n = parse_leading_integer<int>(std::string_view(text).substr(e + 1)).value_or(0) + 1;
     std::string out;
     if (k <= n && n <= 21) {

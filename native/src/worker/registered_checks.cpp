@@ -2,10 +2,12 @@
 #include "worker/registered_checks.hpp"
 
 #include "cli/context.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 #include "logic/leakage.hpp"
@@ -28,25 +30,9 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
-double now_ms() {
-    return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                   std::chrono::system_clock::now().time_since_epoch())
-                                   .count());
-}
+double elapsed_since(double started) { return std::max(0.0, static_cast<double>(js::now_millis()) - started); }
 
-double elapsed_since(double started) { return std::max(0.0, now_ms() - started); }
-
-std::string this_platform() {
-#ifdef _WIN32
-    return "win32";
-#elif defined(__APPLE__)
-    return "darwin";
-#else
-    return "linux";
-#endif
-}
-
-std::string platform_of(const CheckOptions& options) { return options.platform.empty() ? this_platform() : options.platform; }
+std::string platform_of(const CheckOptions& options) { return options.platform.empty() ? node_process::platform() : options.platform; }
 
 EnvList env_of(const CheckOptions& options) {
     return options.env ? *options.env : lapilli::process::current_environment();
@@ -430,7 +416,7 @@ Json run_augur_domain_bundles(const CheckOptions& options, const EnvList& env, c
     std::vector<std::future<Json>> running;
     for (const Unit& unit : units) {
         running.push_back(std::async(std::launch::async, [&, unit]() {
-            const double started_at = now_ms();
+            const double started_at = static_cast<double>(js::now_millis());
             std::vector<std::string> args{cli_path, "tests", "run", "--repo", options.worktree_path, "--bundle",
                                           unit.unit["bundle"].get<std::string>()};
             if (!unit.unit["bus"].is_null()) {
@@ -494,7 +480,7 @@ Json cpp_error_result(const std::string& reason, double started_at) {
     row["name"] = "C++ code checks (Anatomia)";
     row["status"] = "error";
     row["exitCode"] = 2;
-    row["durationMs"] = now_ms() - started_at;
+    row["durationMs"] = static_cast<double>(js::now_millis()) - started_at;
     row["reason"] = reason;
     return row;
 }
@@ -1113,7 +1099,7 @@ Json run_registered_tests(const CheckOptions& options, const Json& test_cases, c
             event["name"] = test.contains("name") ? test["name"] : Json(nullptr);
             options.on_check_started(event);
         }
-        const double started_at = now_ms();
+        const double started_at = static_cast<double>(js::now_millis());
         const bool database = member(&test, "database") != nullptr && test["database"] == true;
         const EnvList& child_env = database ? database_test_env : test_env;
         const Json invocation =
@@ -1206,7 +1192,7 @@ Json run_native_dependency_check(const CheckOptions& options) {
         args.emplace_back("--base");
         args.push_back(options.merge_base);
     }
-    const double started_at = now_ms();
+    const double started_at = static_cast<double>(js::now_millis());
     const ProcessResult result = run(node_program(), args, options.worktree_path, env, 10LL * 60'000);
     const auto answer = result.ok ? parse(result.stdout_text) : std::nullopt;
     if (!answer || !answer->is_object() || !answer->contains("row")) {
@@ -1225,7 +1211,7 @@ Json run_native_dependency_check(const CheckOptions& options) {
 }
 
 Json run_cpp_code_checks(const CheckOptions& options) {
-    const double started_at = now_ms();
+    const double started_at = static_cast<double>(js::now_millis());
     const EnvList env = env_of(options);
     const std::string name = "C++ code checks (Anatomia)";
     if (options.merge_base.empty()) {
@@ -1301,7 +1287,7 @@ Json run_cpp_code_checks(const CheckOptions& options) {
     check["name"] = name;
     check["status"] = failed ? "failed" : "passed";
     check["exitCode"] = failed ? 1 : 0;
-    check["durationMs"] = now_ms() - started_at;
+    check["durationMs"] = static_cast<double>(js::now_millis()) - started_at;
     Json code_checks = Json::object();
     code_checks["files"] = files.size();
     code_checks["writtenFindings"] = counts;

@@ -1,11 +1,12 @@
 // Domain: runtime-diagnostics
 #include "cli/service_log.hpp"
 
-#include "cli/push_guard.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 #include "logic/leakage.hpp"
@@ -17,7 +18,6 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
-#include <process.h>
 #include <share.h>
 #include <sys/stat.h>
 #else
@@ -113,23 +113,15 @@ Json safe_value(const Json& value, int depth) {
     return result;
 }
 
-long long current_pid() {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return static_cast<long long>(::getpid());
-#endif
-}
-
 void append_line(const std::string& directory, const std::string& file, const std::string& line) {
     std::error_code code;
     const auto native_directory = lapilli::fs::from_utf8(directory);
     if (!std::filesystem::exists(native_directory, code)) {
         std::filesystem::create_directories(native_directory, code);
         if (code) return;
-#ifndef _WIN32
-        ::chmod(native_directory.c_str(), 0700);
-#endif
+        if (!node_process::is_windows()) {
+            std::filesystem::permissions(native_directory, std::filesystem::perms::owner_all, code);
+        }
     }
     const auto native = lapilli::fs::from_utf8(node_path::join({directory, file}));
 #ifdef _WIN32
@@ -174,8 +166,8 @@ void service_log(const Env& env, std::ostream& err, std::string_view event, cons
     std::string line;
     std::string timestamp;
     try {
-        timestamp = now_iso();
-        const long long pid = current_pid();
+        timestamp = js::iso_now();
+        const long long pid = node_process::pid();
         Json record = build_log_record(event, detail, level, timestamp, pid);
         std::string serialized = lapilli::json::stringify(record);
         if (serialized.size() > kMaxRecordBytes) {

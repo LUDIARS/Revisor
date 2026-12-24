@@ -19,7 +19,6 @@
 #include <sqlite3.h>
 
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 
 namespace revisor::tools {
@@ -123,8 +122,12 @@ int drain_review_queue(const cli::Env& env, bool quiet) {
         deps.signal_ready = [&env] {
             const auto path = env.get(kReadyFileEnv);
             if (!path || path->empty()) return;
-            std::ofstream out(lapilli::fs::from_utf8(*path), std::ios::binary | std::ios::trunc);
-            out << "ready\n";
+            try {
+                lapilli::fs::write_file_atomic(lapilli::fs::from_utf8(*path), "ready\n", false);
+            } catch (const lapilli::fs::FsError& error) {
+                // The server stops waiting on its own; the log tells why.
+                std::cerr << error.what() << "\n";
+            }
         };
         deps.log = [](const std::string& line) { std::cout << line << "\n" << std::flush; };
         deps.log_event = [&env](const std::string& event, const Json& detail, const std::string& level) {

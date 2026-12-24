@@ -77,9 +77,4 @@ std::string run_authenticated_git(const std::string& cwd, const Args& args, cons
 /** assertGitHubPublishRemoteUrl(remoteUrl, repository): the trimmed URL, or CliError. */
 std::string assert_github_publish_remote_url(const std::string& remote_url, const std::string& repository);
 
-/** Date.now(). */
-long long now_millis();
-/** new Date(ms).toISOString(). */
-std::string iso_time(long long ms);
-
 } // namespace revisor::cli

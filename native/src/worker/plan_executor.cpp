@@ -3,7 +3,8 @@
 #include "worker/plan_executor.hpp"
 
 #include "cli/git.hpp"
-#include "cli/push_guard.hpp"
+#include "common/js_date.hpp"
+#include "common/node_process.hpp"
 
 #include "lapilli/crypto.hpp"
 #include "lapilli/fs.hpp"
@@ -28,16 +29,6 @@ using Clock = std::chrono::steady_clock;
 const char* const OUTCOME_SCHEMA = "revisor.node-outcome/1";
 const long long DEFAULT_TIMEOUT_MS = 600000;
 const long long DEFAULT_STOP_GRACE_MS = 10000;
-
-std::string host_os() {
-#if defined(_WIN32)
-    return "win32";
-#elif defined(__APPLE__)
-    return "darwin";
-#else
-    return "linux";
-#endif
-}
 
 std::string host_arch() {
 #if defined(__x86_64__) || defined(_M_X64)
@@ -185,7 +176,7 @@ Json outcome_head(const Run& run, const PlanNode& node, const Record& record, co
 
 Json outcome_environment(const PlanNode& node) {
     Json environment = Json::object();
-    environment["os"] = host_os();
+    environment["os"] = node_process::platform();
     environment["arch"] = host_arch();
     if (const Json* wanted = member_of(node.raw, "environment")) {
         const std::string profile = string_member(*wanted, "profile");
@@ -229,7 +220,7 @@ void note_unlaunched(Run& run) {
         if (record.launched || record.written) continue;
         record.written = true;
         record.started_ms = record.finished_ms = run.elapsed_ms();
-        record.started_at = record.finished_at = cli::now_iso();
+        record.started_at = record.finished_at = js::iso_now();
         const PlanNode& node = plan_node(run, view.id);
         Json outcome = outcome_head(run, node, record, view.termination, std::nullopt);
         if (view.termination == "not_started") outcome["blockedBy"] = view.blocked_by;
@@ -276,7 +267,7 @@ void execute_node(Run& run, const PlanNode& node) {
             run.scheduler.on_started(node.id);
             record.launched = true;
             record.started_ms = run.elapsed_ms();
-            record.started_at = cli::now_iso();
+            record.started_at = js::iso_now();
             run.live += 1;
             run.peak = std::max(run.peak, run.live);
         }
@@ -320,7 +311,7 @@ void execute_node(Run& run, const PlanNode& node) {
     }
 
     Json outcome = outcome_head(run, node, record, termination, exit_code);
-    const std::string finished_at = cli::now_iso();
+    const std::string finished_at = js::iso_now();
     outcome["startedAt"] = record.launched ? record.started_at : finished_at;
     outcome["finishedAt"] = finished_at;
     if (ran) {
@@ -444,7 +435,7 @@ Json run_execution_plan(const Json& plan, const PlanRunOptions& options) {
         record->node_run_id = "nr_" + lapilli::crypto::random_hex(8);
         run.records[node.id] = std::move(record);
     }
-    const std::string started_at = cli::now_iso();
+    const std::string started_at = js::iso_now();
 
     {
         std::unique_lock<std::mutex> lock(run.mutex);
@@ -481,7 +472,7 @@ Json run_execution_plan(const Json& plan, const PlanRunOptions& options) {
     capacity["ramMb"] = scheduler.capacity().ram_mb > 0 ? Json(scheduler.capacity().ram_mb) : Json(nullptr);
     summary["capacity"] = capacity;
     summary["startedAt"] = started_at;
-    summary["finishedAt"] = cli::now_iso();
+    summary["finishedAt"] = js::iso_now();
     summary["wallMs"] = run.elapsed_ms();
     summary["peakParallel"] = run.peak;
     summary["cancelled"] = scheduler.cancelled();

@@ -1,7 +1,7 @@
 // Domain: persistent-review-state
 #include "store/retention.hpp"
 
-#include "cli/github_access.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
@@ -9,6 +9,7 @@
 #include "common/numbers.hpp"
 #include "store/handoff_store.hpp"
 #include "store/job_store.hpp"
+#include "store/log_file.hpp"
 
 #include "lapilli/fs.hpp"
 
@@ -17,14 +18,6 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 namespace revisor::store {
 
@@ -38,7 +31,7 @@ constexpr const char* kHandoffContent = "session_id <> '' AND updated_at < ?";
 constexpr const char* kHandoffMarkers = "session_id = '' AND updated_at < ?";
 constexpr const char* kHeaderPrefix = "# revisor worker log since ";
 
-std::string iso(double ms) { return cli::iso_time(static_cast<long long>(std::floor(ms))); }
+std::string iso(double ms) { return js::iso_time(static_cast<long long>(std::floor(ms))); }
 
 std::optional<std::string> iso_or_null(const Json* value) {
     if (js::is_string(value) && !value->get_ref<const std::string&>().empty()) return value->get<std::string>();
@@ -148,67 +141,6 @@ double parse_iso_ms(std::string_view text) {
     const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
     const long long days = static_cast<long long>(era) * 146097 + static_cast<long long>(doe) - 719468;
     return static_cast<double>(((days * 24 + hour) * 60 + minute) * 60 + second) * 1000.0 + millis;
-}
-
-struct FileInfo {
-    double size = 0;
-    double birth_ms = 0;
-    double modified_ms = 0;
-};
-
-std::optional<FileInfo> stat_file(const std::string& path) {
-#ifdef _WIN32
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExW(lapilli::fs::from_utf8(path).c_str(), GetFileExInfoStandard, &data)) return std::nullopt;
-    auto to_ms = [](const FILETIME& time) {
-        const auto ticks = (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
-        return static_cast<double>(ticks) / 10000.0 - 11644473600000.0;
-    };
-    FileInfo info;
-    info.size = static_cast<double>((static_cast<unsigned long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow);
-    info.birth_ms = to_ms(data.ftCreationTime);
-    info.modified_ms = to_ms(data.ftLastWriteTime);
-    return info;
-#else
-    FileInfo info;
-#if defined(__linux__) && defined(STATX_BTIME)
-    struct statx sx {};
-    if (::statx(AT_FDCWD, path.c_str(), 0, STATX_BASIC_STATS | STATX_BTIME, &sx) != 0) return std::nullopt;
-    info.size = static_cast<double>(sx.stx_size);
-    if (sx.stx_mask & STATX_BTIME) {
-        info.birth_ms = static_cast<double>(sx.stx_btime.tv_sec) * 1000.0 + static_cast<double>(sx.stx_btime.tv_nsec) / 1e6;
-    }
-    info.modified_ms = static_cast<double>(sx.stx_mtime.tv_sec) * 1000.0 + static_cast<double>(sx.stx_mtime.tv_nsec) / 1e6;
-#else
-    struct stat st {};
-    if (::stat(path.c_str(), &st) != 0) return std::nullopt;
-    info.size = static_cast<double>(st.st_size);
-#if defined(__APPLE__)
-    info.birth_ms = static_cast<double>(st.st_birthtimespec.tv_sec) * 1000.0 + st.st_birthtimespec.tv_nsec / 1e6;
-    info.modified_ms = static_cast<double>(st.st_mtimespec.tv_sec) * 1000.0 + st.st_mtimespec.tv_nsec / 1e6;
-#else
-    info.modified_ms = static_cast<double>(st.st_mtim.tv_sec) * 1000.0 + st.st_mtim.tv_nsec / 1e6;
-#endif
-#endif
-    return info;
-#endif
-}
-
-void append_text(const std::string& path, const std::string& text, bool owner_only) {
-#ifdef _WIN32
-    (void)owner_only;
-    lapilli::fs::append_file(lapilli::fs::from_utf8(path), text, false);
-#else
-    const int fd = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT, owner_only ? 0600 : 0666);
-    if (fd < 0) throw js::ThrownError("Error", "ENOENT: no such file or directory, open '" + path + "'");
-    std::size_t written = 0;
-    while (written < text.size()) {
-        const auto n = ::write(fd, text.data() + written, text.size() - written);
-        if (n <= 0) break;
-        written += static_cast<std::size_t>(n);
-    }
-    ::close(fd);
-#endif
 }
 
 std::string header(double now_ms) { return std::string(kHeaderPrefix) + iso(now_ms) + "\n"; }
@@ -428,7 +360,7 @@ std::string describe_retention_result(const Json& result) {
 }
 
 std::optional<double> worker_log_segment_start(const std::string& path) {
-    const auto info = stat_file(path);
+    const auto info = stat_log_file(path);
     if (!info) return std::nullopt;
     std::string bytes(64, '\0');
     {
@@ -448,9 +380,9 @@ std::optional<double> worker_log_segment_start(const std::string& path) {
 }
 
 WorkerLogRotation rotate_worker_log(const std::string& path, double now_ms, double max_age_days, double max_bytes) {
-    const auto info = stat_file(path);
+    const auto info = stat_log_file(path);
     if (!info) {
-        append_text(path, header(now_ms), true);
+        append_log_text(path, header(now_ms), true);
         return {};
     }
     std::string reason;
@@ -458,7 +390,7 @@ WorkerLogRotation rotate_worker_log(const std::string& path, double now_ms, doub
     else if (max_bytes >= 0 && info->size > max_bytes) reason = "size";
     if (reason.empty()) return {};
     std::filesystem::resize_file(lapilli::fs::from_utf8(path), 0);
-    append_text(path, header(now_ms), false);
+    append_log_text(path, header(now_ms), false);
     return {true, reason};
 }
 
