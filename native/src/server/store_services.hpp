@@ -55,6 +55,10 @@ struct StoreServicesOptions {
     std::vector<std::string> extra_members;
 };
 
+/**
+ * The request handler's services on the real stores.
+ * Thread-safety: thread-safe. Reads run one at a time; the write calls run outside the lock.
+ */
 class StoreServices final : public Services {
 public:
     StoreServices(store::LocalPrStore& store, store::JobStore& jobs, StoreServicesOptions options);

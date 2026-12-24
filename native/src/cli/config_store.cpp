@@ -1,11 +1,13 @@
 // Domain: service-bootstrap
 #include "cli/config_store.hpp"
 
+#include "common/bytes.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 #include "logic/host_policy.hpp"
 #include "lapilli/crypto.hpp"
 #include "lapilli/fs.hpp"
@@ -63,8 +65,8 @@ using js::node_base64_decode;
 
 std::string derive_key(std::string_view master, std::string_view salt) {
     std::string key(32, '\0');
-    if (EVP_PBE_scrypt(master.data(), master.size(), reinterpret_cast<const unsigned char*>(salt.data()), salt.size(), 16384,
-                       8, 1, 32u * 1024u * 1024u + 65536u, reinterpret_cast<unsigned char*>(key.data()), key.size())
+    if (EVP_PBE_scrypt(master.data(), master.size(), js::as_bytes(salt), salt.size(), 16384,
+                       8, 1, 32u * 1024u * 1024u + 65536u, js::as_writable_bytes(key), key.size())
         != 1) {
         throw CliError("scrypt failed");
     }
@@ -118,7 +120,7 @@ void write_file_with_mode(const std::string& path, const std::string& bytes, boo
     int fd = -1;
     const errno_t opened = _wsopen_s(&fd, native.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
     if (opened != 0 || fd < 0) throw std::system_error(errno, std::generic_category(), path);
-    const int written = _write(fd, bytes.data(), static_cast<unsigned>(bytes.size()));
+    const int written = _write(fd, bytes.data(), js::narrow<unsigned>(bytes.size()));
     _close(fd);
 #else
     int flags = O_WRONLY | O_CREAT | O_CLOEXEC | (exclusive ? O_EXCL : O_TRUNC);
@@ -254,14 +256,14 @@ Json encrypt_string(std::string_view value, std::string_view master) {
     int length = 0;
     int final_length = 0;
     if (cipher.ctx == nullptr || EVP_EncryptInit_ex(cipher.ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) != 1
-        || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(iv.size()), nullptr) != 1
-        || EVP_EncryptInit_ex(cipher.ctx, nullptr, nullptr, reinterpret_cast<const unsigned char*>(key.data()),
-                              reinterpret_cast<const unsigned char*>(iv.data()))
+        || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_SET_IVLEN, js::narrow<int>(iv.size()), nullptr) != 1
+        || EVP_EncryptInit_ex(cipher.ctx, nullptr, nullptr, js::as_bytes(key),
+                              js::as_bytes(iv))
                != 1
-        || EVP_EncryptUpdate(cipher.ctx, reinterpret_cast<unsigned char*>(data.data()), &length,
-                             reinterpret_cast<const unsigned char*>(plain.data()), static_cast<int>(plain.size()))
+        || EVP_EncryptUpdate(cipher.ctx, js::as_writable_bytes(data), &length,
+                             js::as_bytes(plain), js::narrow<int>(plain.size()))
                != 1
-        || EVP_EncryptFinal_ex(cipher.ctx, reinterpret_cast<unsigned char*>(data.data()) + length, &final_length) != 1
+        || EVP_EncryptFinal_ex(cipher.ctx, js::as_writable_bytes(data) + length, &final_length) != 1
         || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_GET_TAG, 16, tag.data()) != 1) {
         throw CliError("AES-256-GCM encryption failed");
     }
@@ -293,15 +295,15 @@ std::string decrypt_string(const Json* blob, std::string_view master) {
     int length = 0;
     int final_length = 0;
     if (cipher.ctx == nullptr || EVP_DecryptInit_ex(cipher.ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) != 1
-        || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(iv.size()), nullptr) != 1
-        || EVP_DecryptInit_ex(cipher.ctx, nullptr, nullptr, reinterpret_cast<const unsigned char*>(key.data()),
-                              reinterpret_cast<const unsigned char*>(iv.data()))
+        || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_SET_IVLEN, js::narrow<int>(iv.size()), nullptr) != 1
+        || EVP_DecryptInit_ex(cipher.ctx, nullptr, nullptr, js::as_bytes(key),
+                              js::as_bytes(iv))
                != 1
-        || EVP_DecryptUpdate(cipher.ctx, reinterpret_cast<unsigned char*>(plain.data()), &length,
-                             reinterpret_cast<const unsigned char*>(data.data()), static_cast<int>(data.size()))
+        || EVP_DecryptUpdate(cipher.ctx, js::as_writable_bytes(plain), &length,
+                             js::as_bytes(data), js::narrow<int>(data.size()))
                != 1
-        || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tag_copy.size()), tag_copy.data()) != 1
-        || EVP_DecryptFinal_ex(cipher.ctx, reinterpret_cast<unsigned char*>(plain.data()) + length, &final_length) != 1) {
+        || EVP_CIPHER_CTX_ctrl(cipher.ctx, EVP_CTRL_GCM_SET_TAG, js::narrow<int>(tag_copy.size()), tag_copy.data()) != 1
+        || EVP_DecryptFinal_ex(cipher.ctx, js::as_writable_bytes(plain) + length, &final_length) != 1) {
         throw CliError("Unsupported state or unable to authenticate data");
     }
     plain.resize(static_cast<std::size_t>(length + final_length));

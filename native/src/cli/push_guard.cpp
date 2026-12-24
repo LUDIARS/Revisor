@@ -8,6 +8,7 @@
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/url.hpp"
 #include "logic/confidential_terms.hpp"
 #include "logic/host_identifiers.hpp"
@@ -137,7 +138,7 @@ std::optional<std::pair<std::string, std::string>> non_special_host_path(std::st
         if (!std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; })) return std::nullopt;
         const auto first = port.find_first_not_of('0');
         port = first == std::string::npos ? "0" : port.substr(first);
-        if (port.size() > 5 || std::stoul(port) > 65535) return std::nullopt;
+        if (js::parse_integer<unsigned long>(port).value_or(65536) > 65535) return std::nullopt;
     }
     if (host.empty() && !port.empty()) return std::nullopt;
     const auto path_end = after.find_first_of("?#");

@@ -134,7 +134,7 @@ LAPILLI_TEST("starts run-worker detached and returns once it reports ready") {
     LAPILLI_CHECK(result.log_path.has_value());
     LAPILLI_CHECK_EQ(*result.log_path, jobs_path + ".worker.log");
     LAPILLI_CHECK_EQ(seen.executable, std::string("/opt/example/revisor-native"));
-    LAPILLI_CHECK_EQ(seen.args.size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(seen.args.size(), std::size_t{1});
     LAPILLI_CHECK_EQ(seen.args[0], std::string("run-worker"));
     LAPILLI_CHECK_EQ(seen.cwd, dir.text());
     LAPILLI_CHECK_EQ(seen.log_path, jobs_path + ".worker.log");
@@ -274,7 +274,7 @@ LAPILLI_TEST("submitting records the job, reports it queued and wakes the worker
     LAPILLI_CHECK_EQ(job["status"], Json("queued"));
     LAPILLI_CHECK_EQ(records["local-3"]["jobId"], job["id"]);
     LAPILLI_CHECK_EQ(records["local-3"]["checkStatus"], Json("queued"));
-    LAPILLI_CHECK_EQ(woken.size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(woken.size(), std::size_t{1});
     LAPILLI_CHECK_EQ(woken[0], jobs.path());
     // The same head again: the queued job is reported again (repairing the state) and the wake
     // failure does not fail the submission.
@@ -282,7 +282,7 @@ LAPILLI_TEST("submitting records the job, reports it queued and wakes the worker
     const Json again = queue.submit(request);
     LAPILLI_CHECK_EQ(again["id"], job["id"]);
     LAPILLI_CHECK_EQ(records["local-3"]["jobId"], job["id"]);
-    LAPILLI_CHECK_EQ(errors.size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(errors.size(), std::size_t{1});
     LAPILLI_CHECK_EQ(errors[0], std::string("cannot start"));
     LAPILLI_CHECK_EQ(queue.state()["queued"], Json(1));
     jobs.close();
@@ -309,18 +309,18 @@ LAPILLI_TEST("names unreadable registered checkouts on one line each") {
       {"repository":"example/none","rootPath":null}
     ])");
     const Json results = inspect_registered_repositories(repositories, git);
-    LAPILLI_CHECK_EQ(results.size(), std::size_t(3));
+    LAPILLI_CHECK_EQ(results.size(), std::size_t{3});
     LAPILLI_CHECK_EQ(results[0]["ok"], Json(true));
     LAPILLI_CHECK_EQ(results[0]["gitDir"], Json("/srv/ok/.git"));
     LAPILLI_CHECK_EQ(results[2]["reason"], Json("root_path is not registered."));
-    LAPILLI_CHECK_EQ(calls.size(), std::size_t(2));
+    LAPILLI_CHECK_EQ(calls.size(), std::size_t{2});
     LAPILLI_CHECK_EQ(calls[0][0], std::string("-c"));
     LAPILLI_CHECK(calls[0][1].rfind("safe.directory=", 0) == 0);
     LAPILLI_CHECK(calls[0][3].find("/.git") != std::string::npos);
     LAPILLI_CHECK_EQ(calls[0][4], std::string("rev-parse"));
     LAPILLI_CHECK_EQ(calls[0][5], std::string("--absolute-git-dir"));
     const std::vector<Json> failures = unreachable_repositories(results);
-    LAPILLI_CHECK_EQ(failures.size(), std::size_t(2));
+    LAPILLI_CHECK_EQ(failures.size(), std::size_t{2});
     LAPILLI_CHECK_EQ(format_repository_access_failure(failures[0]),
                      std::string("example/broken at /srv/broken: git rev-parse failed: fatal: detected dubious "
                                  "ownership in /srv/broken"));

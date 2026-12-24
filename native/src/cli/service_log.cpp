@@ -6,6 +6,7 @@
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 #include "logic/leakage.hpp"
 
@@ -137,7 +138,7 @@ void append_line(const std::string& directory, const std::string& file, const st
                   _S_IREAD | _S_IWRITE) != 0 || fd < 0) {
         return;
     }
-    (void)_write(fd, line.data(), static_cast<unsigned>(line.size()));
+    (void)_write(fd, line.data(), js::narrow<unsigned>(line.size()));
     _close(fd);
 #else
     const int fd = ::open(native.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);

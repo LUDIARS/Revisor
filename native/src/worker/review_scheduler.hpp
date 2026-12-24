@@ -159,7 +159,10 @@ struct StageRunOptions {
     ProgressCall on_progress;
 };
 
-/** PrReviewWorkerPool: `size` workers, a fast-lane reservation, stable priority insertion. */
+/**
+ * PrReviewWorkerPool: `size` workers, a fast-lane reservation, stable priority insertion.
+ * Thread-safety: thread-safe. on_progress and on_state_change run on the pool's threads.
+ */
 class StagePool {
 public:
     explicit StagePool(StagePoolOptions options);

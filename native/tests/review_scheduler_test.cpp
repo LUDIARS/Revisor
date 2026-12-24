@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <optional>
 #include <future>
 #include <map>
@@ -27,7 +28,7 @@ using namespace std::chrono_literals;
 namespace {
 
 /** Waits until `predicate` holds (fails the test after five seconds). */
-template <typename Predicate>
+template <std::predicate Predicate>
 bool wait_until(Predicate predicate) {
     const auto deadline = std::chrono::steady_clock::now() + 5s;
     while (!predicate()) {
@@ -240,7 +241,7 @@ LAPILLI_TEST("never runs more reviews at once than the configured concurrency") 
     LAPILLI_CHECK(wait_until([&] { return entered.load() == 3; }));
     std::this_thread::sleep_for(20ms);
     LAPILLI_CHECK_EQ(maximum.load(), 3);
-    LAPILLI_CHECK_EQ(queue.size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(queue.size(), std::size_t{1});
     first.release();
     LAPILLI_CHECK(wait_until([&] { return entered.load() == 4; }));
     second.release();
@@ -291,10 +292,10 @@ LAPILLI_TEST("a failing queue check backs off and keeps the running review alive
     const DrainOutcome outcome = draining.get();
     LAPILLI_CHECK_EQ(outcome.ran, 2);
     std::lock_guard<std::mutex> guard(log_mutex);
-    LAPILLI_CHECK_EQ(slept.size(), std::size_t(3));
+    LAPILLI_CHECK_EQ(slept.size(), std::size_t{3});
     LAPILLI_CHECK_EQ(slept[0], 250LL);
     LAPILLI_CHECK_EQ(slept[2], 1000LL);
-    LAPILLI_CHECK_EQ(events.size(), std::size_t(4));
+    LAPILLI_CHECK_EQ(events.size(), std::size_t{4});
     LAPILLI_CHECK_EQ(events[0].first, std::string("review_queue_read_failed"));
     LAPILLI_CHECK_EQ(events[0].second["operation"], Json("state"));
     LAPILLI_CHECK_EQ(events[0].second["activeReviews"], Json(1));
@@ -454,7 +455,7 @@ LAPILLI_TEST("delivers progress before the result and keeps the worker ids") {
     LAPILLI_CHECK_EQ(state["running"][0]["number"], Json(7));
     script.answer(7, true, Json(7));
     LAPILLI_CHECK_EQ(result.get(), Json(7));
-    LAPILLI_CHECK_EQ(seen.size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(seen.size(), std::size_t{1});
     LAPILLI_CHECK_EQ(pool.state()["workers"]["idle"], Json(1));
 }
 
@@ -471,7 +472,7 @@ LAPILLI_TEST("runs one standard task at a time while a slot stays reserved for t
     auto second = std::async(std::launch::async, [&] { return pool.run(stage_request("reviewer", 2), standard); });
     LAPILLI_CHECK(wait_until([&] { return pool.state()["queued"].size() == 1; }));
     std::this_thread::sleep_for(10ms);
-    LAPILLI_CHECK_EQ(script.starts().size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(script.starts().size(), std::size_t{1});
     StageRunOptions fast;
     fast.review_lane = "fast";
     auto third = std::async(std::launch::async, [&] { return pool.run(stage_request("reviewer", 3), fast); });
@@ -620,7 +621,7 @@ LAPILLI_TEST("each review concern has its own pool and an unknown stage is refus
     LAPILLI_CHECK_EQ(message_of([&] { workers.run(stage_request("deploy", 1), run); }),
                      std::string("Unsupported review work stage 'deploy'."));
     const Json state = workers.state();
-    LAPILLI_CHECK_EQ(state["queues"].size(), std::size_t(4));
+    LAPILLI_CHECK_EQ(state["queues"].size(), std::size_t{4});
     LAPILLI_CHECK_EQ(state["queues"][1]["label"], Json("登録テスト"));
     LAPILLI_CHECK_EQ(state["queues"][0]["workers"]["configured"], Json(1));
     LAPILLI_CHECK(notified > 0);
@@ -644,7 +645,7 @@ LAPILLI_TEST("the stage child reports progress and the stage's error") {
         launch(request, [&](const Json& record) { progress.push_back(record); }, cancel, "worker-1");
     });
     LAPILLI_CHECK_EQ(message, std::string("Unsupported review work stage 'deploy'."));
-    LAPILLI_CHECK_EQ(progress.size(), std::size_t(1));
+    LAPILLI_CHECK_EQ(progress.size(), std::size_t{1});
     LAPILLI_CHECK_EQ(progress[0]["type"], Json("stage-start"));
     LAPILLI_CHECK(progress[0]["at"].is_string());
     Json bad = Json::object();
@@ -772,9 +773,9 @@ LAPILLI_TEST("the worker drains the queue, settles each job and releases its pre
     LAPILLI_CHECK_EQ(released, 1);
     LAPILLI_CHECK(cleared);
     LAPILLI_CHECK(!states.empty());
-    LAPILLI_CHECK_EQ(states.front()["queues"].size(), std::size_t(4));
+    LAPILLI_CHECK_EQ(states.front()["queues"].size(), std::size_t{4});
     std::sort(settled.begin(), settled.end());
-    LAPILLI_CHECK_EQ(settled.size(), std::size_t(2));
+    LAPILLI_CHECK_EQ(settled.size(), std::size_t{2});
     LAPILLI_CHECK_EQ(settled[0], std::string("job-1:completed"));
     LAPILLI_CHECK_EQ(settled[1], std::string("job-2:failed:review failed"));
     LAPILLI_CHECK_EQ(lines.back(), std::string("Revisor worker recovered interrupted reviews: recovered=0 failed=0"));

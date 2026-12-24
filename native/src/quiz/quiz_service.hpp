@@ -61,6 +61,10 @@ struct QuizServiceOptions {
     std::function<void(const std::string& event, const Json& fields)> log;
 };
 
+/**
+ * The quizzes: starts generations on threads of its own and grades the answers.
+ * Thread-safety: thread-safe. The callbacks in the options run on the caller's thread and on generation threads.
+ */
 class QuizService {
 public:
     explicit QuizService(QuizServiceOptions options);

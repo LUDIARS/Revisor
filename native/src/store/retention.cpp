@@ -6,6 +6,7 @@
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "store/handoff_store.hpp"
 #include "store/job_store.hpp"
 
@@ -135,7 +136,7 @@ double parse_iso_ms(std::string_view text) {
         if (end == at + 1) return std::nan("");
         std::string fraction(text.substr(at + 1, end - at - 1));
         fraction.resize(3, '0');
-        millis = std::stoi(fraction.substr(0, 3));
+        millis = js::parse_integer<int>(fraction).value_or(0);
         at = end;
     }
     if (at + 1 != text.size() || text[at] != 'Z') return std::nan("");

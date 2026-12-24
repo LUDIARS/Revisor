@@ -4,6 +4,7 @@
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -105,7 +106,7 @@ bool contains_private_ip(std::string_view line) {
     if (js::utf16_length(line) < 7) return false;
     for (const auto& match : ipv4().match_all(line)) {
         std::array<int, 4> octets{};
-        for (std::size_t k = 0; k < 4; ++k) octets[k] = std::stoi(*match.groups[k + 1]);
+        for (std::size_t k = 0; k < 4; ++k) octets[k] = js::parse_integer<int>(*match.groups[k + 1]).value_or(0);
         if (is_private_host_address(octets)) return true;
     }
     return false;

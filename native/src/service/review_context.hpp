@@ -60,6 +60,11 @@ struct ReviewContextOptions {
     bool quiet = false;
 };
 
+/**
+ * LocalPrService with the stores, the queue and the reporter it works on.
+ * Thread-safety: call() is thread-safe and runs one call at a time; the accessors are for the thread that
+ * owns the context.
+ */
 class ReviewContext {
 public:
     explicit ReviewContext(ReviewContextOptions options);

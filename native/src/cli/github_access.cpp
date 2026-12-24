@@ -4,10 +4,12 @@
 #include "cli/config_store.hpp"
 #include "cli/git.hpp"
 #include "cli/push_guard.hpp"
+#include "common/bytes.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/crypto.hpp"
 #include "lapilli/http/client.hpp"
 #include "lapilli/url.hpp"
@@ -247,20 +249,20 @@ std::string create_app_jwt(const std::string& app_id, const std::string& private
     payload["iss"] = app_id;
     const std::string unsigned_part = lapilli::crypto::base64url_encode(lapilli::json::stringify(header)) + "."
                                       + lapilli::crypto::base64url_encode(lapilli::json::stringify(payload));
-    std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(private_key.data(), static_cast<int>(private_key.size())),
+    std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(private_key.data(), js::narrow<int>(private_key.size())),
                                                   &BIO_free);
     std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
         bio ? PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr) : nullptr, &EVP_PKEY_free);
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), &EVP_MD_CTX_free);
     std::size_t length = 0;
     if (!key || !context || EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr, key.get()) != 1
-        || EVP_DigestSign(context.get(), nullptr, &length, reinterpret_cast<const unsigned char*>(unsigned_part.data()),
+        || EVP_DigestSign(context.get(), nullptr, &length, js::as_bytes(unsigned_part),
                           unsigned_part.size()) != 1) {
         throw CliError("GitHub App JWT could not be signed.");
     }
     std::string signature(length, '\0');
-    if (EVP_DigestSign(context.get(), reinterpret_cast<unsigned char*>(signature.data()), &length,
-                       reinterpret_cast<const unsigned char*>(unsigned_part.data()), unsigned_part.size()) != 1) {
+    if (EVP_DigestSign(context.get(), js::as_writable_bytes(signature), &length,
+                       js::as_bytes(unsigned_part), unsigned_part.size()) != 1) {
         throw CliError("GitHub App JWT could not be signed.");
     }
     signature.resize(length);

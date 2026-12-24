@@ -38,6 +38,10 @@ struct CreateResult {
     Json quiz;
 };
 
+/**
+ * quizzes.db.
+ * Thread-safety: thread-safe. Every call holds one lock, which patch_of may re-enter.
+ */
 class QuizStore {
 public:
     explicit QuizStore(QuizStoreOptions options);

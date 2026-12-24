@@ -3,6 +3,7 @@
 
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 
 #include <algorithm>
@@ -25,9 +26,9 @@ namespace {
 #ifdef _WIN32
 std::wstring widen(std::string_view text) {
     if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), nullptr, 0);
     std::wstring out(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size);
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), out.data(), size);
     return out;
 }
 #endif
@@ -122,7 +123,7 @@ void order_like_js(Json& value) {
         return;
     }
     std::stable_sort(indexed.begin(), indexed.end(),
-                     [](const auto& a, const auto& b) { return std::stoull(a.first) < std::stoull(b.first); });
+                     [](const auto& a, const auto& b) { return js::array_index(a.first) < js::array_index(b.first); });
     Json rebuilt = Json::object();
     for (auto& [key, item] : indexed) rebuilt[key] = std::move(item);
     for (auto& [key, item] : named) rebuilt[key] = std::move(item);

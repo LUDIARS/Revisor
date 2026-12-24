@@ -9,6 +9,7 @@
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
 
+#include "lapilli/fs.hpp"
 #include "lapilli/json.hpp"
 
 #include <chrono>
@@ -55,8 +56,8 @@ struct Options {
 
 /** path.resolve: absolute, normalised, without a trailing separator. */
 std::string resolve_path(const std::string& value) {
-    fs::path path = fs::absolute(fs::path(value)).lexically_normal();
-    std::string text = path.string();
+    fs::path path = fs::absolute(lapilli::fs::from_utf8(value)).lexically_normal();
+    std::string text = lapilli::fs::to_utf8(path);
     while (text.size() > 1 && (text.back() == '/' || text.back() == '\\')
            && !(text.size() == 3 && text[1] == ':')) {
         text.pop_back();

@@ -126,7 +126,7 @@ Json sync_package_version(const std::string& root_path, const std::string& versi
     const std::string path = node_path::join({root_path, kManifest});
     std::string source;
     try {
-        source = js::decode_utf8_lossy(lapilli::fs::read_file_or_throw(lapilli::fs::from_utf8(path), std::size_t(1) << 30));
+        source = js::decode_utf8_lossy(lapilli::fs::read_file_or_throw(lapilli::fs::from_utf8(path), std::size_t{1} << 30));
     } catch (...) {
         return Json{{"synced", false}, {"reason", "no package.json"}};
     }

@@ -8,6 +8,7 @@
 #include "worker/review_flow.hpp"
 #include "worker/review_runner.hpp"
 
+#include <concepts>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -85,7 +86,7 @@ private:
 };
 
 /** { result } or { error }, with the script's records. */
-template <typename Fn>
+template <std::invocable Fn>
 Json scripted_answer(Script& script, Fn&& body) {
     Json out = Json::object();
     try {

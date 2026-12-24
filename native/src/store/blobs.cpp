@@ -2,14 +2,17 @@
 #include "store/blobs.hpp"
 
 #include "cli/github_access.hpp"
+#include "common/bytes.hpp"
 #include "common/js_json.hpp"
 #include "common/js_string.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "store/revisor_db.hpp"
 
 #include "lapilli/crypto.hpp"
 
+#include <array>
 #include <zlib.h>
 
 
@@ -39,14 +42,15 @@ const char* legacy_blob_table(BlobKind kind) noexcept {
 
 std::string gzip(std::string_view bytes) {
     z_stream stream{};
+    const uInt input_size = js::narrow<uInt>(bytes.size());
     if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
         throw js::ThrownError("Error", "zlib could not start compressing");
     }
     std::string out;
-    out.resize(deflateBound(&stream, static_cast<uLong>(bytes.size())));
-    stream.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(bytes.data()));
-    stream.avail_in = static_cast<uInt>(bytes.size());
-    stream.next_out = reinterpret_cast<Bytef*>(out.data());
+    out.resize(deflateBound(&stream, input_size));
+    stream.next_in = const_cast<Bytef*>(js::as_bytes(bytes));
+    stream.avail_in = input_size;
+    stream.next_out = js::as_writable_bytes(out);
     stream.avail_out = static_cast<uInt>(out.size());
     const int code = deflate(&stream, Z_FINISH);
     if (code != Z_STREAM_END) {
@@ -60,16 +64,17 @@ std::string gzip(std::string_view bytes) {
 
 std::string gunzip(std::string_view bytes) {
     z_stream stream{};
+    const uInt input_size = js::narrow<uInt>(bytes.size());
     if (inflateInit2(&stream, 15 + 16) != Z_OK) throw js::ThrownError("Error", "zlib could not start inflating");
-    stream.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(bytes.data()));
-    stream.avail_in = static_cast<uInt>(bytes.size());
+    stream.next_in = const_cast<Bytef*>(js::as_bytes(bytes));
+    stream.avail_in = input_size;
     std::string out;
-    char buffer[1 << 16];
+    std::array<unsigned char, 1 << 16> buffer{};
     for (;;) {
-        stream.next_out = reinterpret_cast<Bytef*>(buffer);
-        stream.avail_out = sizeof buffer;
+        stream.next_out = buffer.data();
+        stream.avail_out = static_cast<uInt>(buffer.size());
         const int code = inflate(&stream, Z_NO_FLUSH);
-        out.append(buffer, sizeof buffer - stream.avail_out);
+        out.append(js::as_chars(buffer.data()), buffer.size() - stream.avail_out);
         if (code == Z_STREAM_END) {
             // Node reads concatenated gzip members as one stream.
             if (stream.avail_in > 0) {

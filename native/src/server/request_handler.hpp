@@ -81,7 +81,10 @@ struct RequestHandlerOptions {
     std::function<std::optional<std::string>(std::string_view pathname, const std::string& token)> render_page;
 };
 
-/** ListResponseCache: list bodies kept while the store returns the same array. */
+/**
+ * ListResponseCache: list bodies kept while the store returns the same array.
+ * Thread-safety: thread-safe. `build` runs under the lock and must not call render() on the same cache.
+ */
 class ListResponseCache {
 public:
     std::string render(const std::string& source, const std::string& key, const std::function<std::string()>& build);

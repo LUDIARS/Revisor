@@ -12,6 +12,7 @@
 #include "cli/simple_commands.hpp"
 #include "common/node_path.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 
 #include <cstdlib>
@@ -234,9 +235,9 @@ int wmain(int argc, wchar_t** argv) {
     revisor::cli::Args args;
     for (int i = 1; i < argc; ++i) {
         const std::wstring wide(argv[i]);
-        const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+        const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), revisor::js::narrow<int>(wide.size()), nullptr, 0, nullptr, nullptr);
         std::string utf8(static_cast<std::size_t>(size), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), utf8.data(), size, nullptr, nullptr);
+        WideCharToMultiByte(CP_UTF8, 0, wide.data(), revisor::js::narrow<int>(wide.size()), utf8.data(), size, nullptr, nullptr);
         args.push_back(std::move(utf8));
     }
     return revisor::cli::main_utf8(args);
