@@ -6,7 +6,7 @@
   "membership": [
     { "pathPattern": "(^|/)src/review-report\\.mjs$" },
     { "pathPattern": "(^|/)test/review-report\\.test\\.mjs$" },
-    { "namePattern": "^(?:createReviewReport|updateReviewReport|reviewReportEntry)$" }
+    { "pathPattern": "^contracts/(?:update-review-report)\\.contract\\.mjs$" }
   ],
   "cardTemplate": "Summarise the review-report domain: attempt-scoped, secret-sanitized, stable-id review progress entries projected through local PR API records.",
   "mechanics": ["attempt-scoped-history", "stable-entry-replacement", "secret-safe-report-projection"],

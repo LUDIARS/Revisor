@@ -1,74 +1,34 @@
 {
   "name": "persistent-review-state",
-  "description": "Revisor のローカル PR 記録と審査キューを共有の状態 DB (SQLite と、移行先の Postgres) に永続化する境界。database の初期化、WAL / busy timeout、初回作成時のファイル保護、legacy JSON の一度だけの取り込み、Postgres の migration の台帳とスキーマの指紋、DB のエラーの口 (値を落とす)、接続 URL の受け渡し、PR・repository・job record の保存とプロセス間トランザクションを担う。審査判定・worker 実行・HTTP 応答は持たない。",
+  "description": "Revisor のローカル PR 記録と審査キューを共有の状態 DB (SQLite と、移行先の Postgres) に永続化する境界。database の初期化、WAL / busy timeout、初回作成時のファイル保護、legacy JSON の一度だけの取り込み、Postgres の migration の台帳とスキーマの指紋、DB のエラーの口 (値を落とす)、接続 URL の受け渡し、PR・repository・job record の保存とプロセス間トランザクション、保存期間の掃除、運用者が手で走らせる状態 DB の写しを担う。審査判定・worker 実行・HTTP 応答は持たない。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "(^|/)src/pr-list-revision\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/pr-list-revision\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:revisor-db|db-port|state-store(?:-concurrency)?|job-store|job-store-columns|job-compaction|pull-request-anatomia)\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$"
-    },
-    {
-      "namePattern": "openRevisorDb|openSqliteRevisorDb|createDbPort|resolveStateAnchorPath|displaceLegacyJson|archiveLegacyJson|resolveStatePath|resolveJobsPath"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:fixtures/state-store-writer|helpers/raw-revisor-database)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:db-access-boundary|repository-path)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/db-access-boundary\\.test\\.mjs$"
-    },
-    {
-      "namePattern": "declareProcessDbRole|assertDbAccessAllowed|dbRoleForCommand|workerSpawnEnvironment|withoutDbRole|findRepositoryByRoot"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:db-error|db-target|db-credentials|db-row-lock).mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/postgres/[^/]+.(?:mjs|sql)$"
-    },
-    {
-      "pathPattern": "(^|/)src/postgres/migrations/[^/]+.sql$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:db-error|db-target|db-credentials|sql-placeholders|postgres-migrations|revisor-db-contract-sqlite).test.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/db/[^/]+.test.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:shared/revisor-db-contract|helpers/revisor-db-backend).mjs$"
-    },
-    {
-      "namePattern": "openPostgresRevisorDb|migrateRevisorSchema|verifyRevisorSchema|schemaFingerprint|redactDbError|resolveDbTarget|adoptDbCredentials|withoutDbAccess|testDatabaseEnvironment"
-    },
-    {
-      "pathPattern": "(^|/)src/dual-write/[^/]+\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:dual-write-[a-z-]+|revisor-db-contract-dual)\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)scripts/state-dual-write\\.mjs$"
-    },
-    {
-      "namePattern": "createDualWritePort|compareDualWrite|startDualWriteCompareSchedule|saveCompareResult|summarizeCompareHistory|recordDualWriteDrift|unmirrored|setCounterNext"
-    },
+    { "pathPattern": "(^|/)src/pr-list-revision\\.mjs$" },
+    { "pathPattern": "(^|/)test/pr-list-revision\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:revisor-db|db-port|state-store(?:-concurrency)?|job-store|job-store-columns|job-compaction|pull-request-anatomia)\\.test\\.mjs$" },
+    { "pathPattern": "src/(?:revisor-db|db-port|db-transaction-handle|sqlite-revisor-db|state-store|job-store|job-columns|job-compaction|job-previous-review|job-request-summary|pull-request-anatomia)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:fixtures/state-store-writer|helpers/raw-revisor-database)\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:db-access-boundary|repository-path)\\.mjs$" },
+    { "pathPattern": "(^|/)test/db-access-boundary\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:db-error|db-target|db-credentials|db-row-lock).mjs$" },
+    { "pathPattern": "(^|/)src/postgres/[^/]+.(?:mjs|sql)$" },
+    { "pathPattern": "(^|/)src/postgres/migrations/[^/]+.sql$" },
+    { "pathPattern": "(^|/)test/(?:db-error|db-target|db-credentials|sql-placeholders|postgres-migrations|revisor-db-contract-sqlite).test.mjs$" },
+    { "pathPattern": "(^|/)test/db/[^/]+.test.mjs$" },
+    { "pathPattern": "(^|/)test/(?:shared/revisor-db-contract|helpers/revisor-db-backend).mjs$" },
+    { "pathPattern": "(^|/)src/dual-write/[^/]+\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:dual-write-[a-z-]+|revisor-db-contract-dual)\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)scripts/state-dual-write\\.mjs$" },
     { "pathPattern": "^native/src/store/(?:blobs|db_port|retention|revisor_db|state_store)\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/src/tools/retention_tool\\.(?:cpp|hpp)$" }
+    { "pathPattern": "^native/src/tools/retention_tool\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/store/job_store\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^src/(?:job-store|pull-request-blobs|pull-request-review-report)\\.mjs$" },
+    { "pathPattern": "^src/(?:retention|state-copy)/[^/]+\\.mjs$" },
+    { "pathPattern": "^scripts/state-(?:db-copy|retention)\\.mjs$" },
+    { "pathPattern": "^test/(?:local-pr-merged-dedupe|pull-request-review-report|revisor-retention-contract-sqlite|state-db-copy|state-retention)\\.test\\.mjs$" },
+    { "pathPattern": "^test/(?:helpers/state-copy-fixture|shared/revisor-retention-contract)\\.mjs$" }
   ],
   "cardTemplate": "Summarise the \"persistent-review-state\" domain: shared SQLite PR/job records, database creation and migration, WAL/busy-timeout concurrency, and the boundary between persistence and review execution.",
   "mechanics": [

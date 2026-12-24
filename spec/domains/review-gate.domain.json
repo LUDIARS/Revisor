@@ -1,48 +1,27 @@
 {
   "name": "review-gate",
-  "description": "ローカル PR のマージ可否判定ポリシー。CI・Anatomia ゲート・leakage・公開不可語・セキュリティスキャン・complexity・レビュアー出力を集約して reasons (ブロック) / advisories (非ブロック) に振り分ける。業務コードを含まない変更は application domain の対象外とし、他の審査は維持する。セキュリティ finding・未完了スキャン・解釈できないスキャン結果はブロックし、公開不可語と設定無効以外のスキップは advisory とする。",
+  "description": "ローカル PR のマージ可否判定ポリシー。CI・Anatomia ゲート・leakage・公開不可語・セキュリティスキャン・complexity・レビュアー出力を集約して reasons (ブロック) / advisories (非ブロック) に振り分ける。高スコア PR の再審査の判定もここに置く。業務コードを含まない変更は application domain の対象外とし、他の審査は維持する。セキュリティ finding・未完了スキャン・解釈できないスキャン結果はブロックし、公開不可語と設定無効以外のスキップは advisory とする。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "(^|/)(src/praesidium/|src/praesidium-ci\\.mjs$|test/praesidium-[a-z-]+\\.test\\.mjs$|test/fixtures/praesidium-native/)"
-    },
-    {
-      "pathPattern": "(^|/)praesidium\\.json$"
-    },
-    {
-      "pathPattern": "(^|/)(src/cpp-code-checks/|src/cpp-code-check-ci\\.mjs$|test/cpp-code-checks\\.test\\.mjs$)"
-    },
-    {
-      "pathPattern": "(^|/)(src/native-deps/|src/native-deps-ci\\.mjs$|test/native-deps\\.test\\.mjs$)"
-    },
-    {
-      "pathPattern": "src/review-gate"
-    },
-    {
-      "pathPattern": "src/security-scan"
-    },
-    {
-      "namePattern": "gateOutcome|isDocsOnlyChange|needsTargetDomain|buildGateResult|domainInstruction|classifyChange|assessMergeRisk"
-    },
-    {
-      "namePattern": "runSecurityScan|scanArgs|scanEnv|extractFindings|sanitizeFinding|severityRank|skippedSecurityScan"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:anatomia\\-review\\-gate|change\\-classification|ci|confidential\\-terms|host\\-identifiers|leak\\-exclusions|leakage|merge\\-risk)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:anatomia\\-review\\-gate|change\\-classification|ci|confidential\\-terms|host\\-identifiers|leak\\-exclusions|leakage|merge\\-risk)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:review-gate|security-scan)\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)(src/complexity-comparison\\.mjs|test/complexity-comparison\\.test\\.mjs)$"
-    },
+    { "pathPattern": "(^|/)(src/praesidium/|src/praesidium-ci\\.mjs$|test/praesidium-[a-z-]+\\.test\\.mjs$|test/fixtures/praesidium-native/)" },
+    { "pathPattern": "(^|/)praesidium\\.json$" },
+    { "pathPattern": "(^|/)(src/cpp-code-checks/|src/cpp-code-check-ci\\.mjs$|test/cpp-code-checks\\.test\\.mjs$)" },
+    { "pathPattern": "(^|/)(src/native-deps/|src/native-deps-ci\\.mjs$|test/native-deps\\.test\\.mjs$)" },
+    { "pathPattern": "src/review-gate" },
+    { "pathPattern": "src/security-scan" },
+    { "pathPattern": "(^|/)src/(?:anatomia\\-review\\-gate|change\\-classification|ci|confidential\\-terms|host\\-identifiers|leak\\-exclusions|leakage|merge\\-risk)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:anatomia\\-review\\-gate|change\\-classification|ci|confidential\\-terms|host\\-identifiers|leak\\-exclusions|leakage|merge\\-risk)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:review-gate|security-scan)\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)(src/complexity-comparison\\.mjs|test/complexity-comparison\\.test\\.mjs)$" },
     { "pathPattern": "^native/src/logic/(?:change_classification|complexity_comparison|confidential_terms|host_identifiers|leak_exclusions|leakage|merge_risk|native_languages|review_gate|risk_reassessment|unified_diff)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/worker/registered_checks\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/(?:change_classification|confidential_terms|decision|leakage)_test\\.cpp$" }
+    { "pathPattern": "^native/tests/(?:change_classification|confidential_terms|decision|leakage)_test\\.cpp$" },
+    { "pathPattern": "^src/(?:augur-block-timeout|risk-reassessment|setup-test-cases|submodule-retry)\\.mjs$" },
+    { "pathPattern": "^test/(?:native-host-reports|native-process-result|risk-reassessment|setup-test-cases|submodule-retry|ci|ci-database-env)\\.test\\.mjs$" },
+    { "pathPattern": "^src/ci\\.mjs$" },
+    { "pathPattern": "^native/node-bridge/native-deps-check\\.mjs$" },
+    { "pathPattern": "^contracts/(?:analyze-native-changed-scope|augur-block-timeout-outcome|changed-source-paths|confidential-terms-outcome-by-kind|contains-local-path|contains-private-ip|excluded-host-finding|gate-outcome-japanese-messages|native-package-includes|native-platform-probe|praesidium-input-reasons|run-planned-tests-augur-domain-bundles|submodule-resolver-retry)\\.contract\\.mjs$" }
   ],
   "cardTemplate": "Summarise the \"review-gate\" domain: ローカル PR のマージ可否判定ポリシー (gate/advisory 判定・非コード変更の application domain 除外・セキュリティスキャン結果の扱い)。",
   "mechanics": [

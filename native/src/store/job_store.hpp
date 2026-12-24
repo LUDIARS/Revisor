@@ -1,4 +1,4 @@
-// Domain: review-queue-scheduling
+// Domain: persistent-review-state
 // The review queue: src/job-store.mjs with src/job-columns.mjs, src/job-compaction.mjs,
 // src/job-previous-review.mjs and src/job-request-summary.mjs.
 #pragma once

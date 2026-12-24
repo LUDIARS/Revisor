@@ -4,28 +4,16 @@
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "src/pr-lifecycle-notice|src/review-completion-notice"
-    },
-    {
-      "namePattern": "pullRequestLabel|titleLine|summarizeReasons|pullRequestLifecycleMessage|notifyPullRequestLifecycle|notifyConcordiaChat|notifyConcordia|notifyReviewCompletion"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:concordia\\-context|discord\\-webhook|local\\-reporter|pr\\-event\\-stream|pr\\-websocket)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/slack\\-webhook\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/slack\\-webhook\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:concordia\\-context|discord\\-webhook|local\\-reporter|pr\\-event\\-stream|pr\\-websocket)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:cli-discord-webhook|pr-events|pr-lifecycle-notice|review-completion-notice)\\.test\\.mjs$"
-    },
-    { "pathPattern": "^native/src/worker/(?:local_reporter|notices)\\.(?:cpp|hpp)$" }
+    { "pathPattern": "src/pr-lifecycle-notice|src/review-completion-notice" },
+    { "pathPattern": "(^|/)src/(?:concordia\\-context|discord\\-webhook|local\\-reporter|pr\\-event\\-stream|pr\\-websocket)\\.mjs$" },
+    { "pathPattern": "(^|/)src/slack\\-webhook\\.mjs$" },
+    { "pathPattern": "(^|/)test/slack\\-webhook\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:concordia\\-context|discord\\-webhook|local\\-reporter|pr\\-event\\-stream|pr\\-websocket)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:cli-discord-webhook|pr-events|pr-lifecycle-notice|review-completion-notice)\\.test\\.mjs$" },
+    { "pathPattern": "^native/src/worker/(?:local_reporter|notices)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^src/(?:completion-notice-delivery|review-failure-detail|review-restart-notice|risk-notice)\\.mjs$" },
+    { "pathPattern": "^test/(?:completion-notice-delivery|review-failure-detail|review-restart-notice)\\.test\\.mjs$" },
+    { "pathPattern": "^contracts/(?:post-slack-webhook)\\.contract\\.mjs$" }
   ],
   "cardTemplate": "Summarise the \"pr-notification\" domain: local PR ライフサイクルの外向き通知 (報告 channel への発行/審査/マージ通知・投稿元セッションへの終局通知・best-effort 境界)。",
   "mechanics": [
