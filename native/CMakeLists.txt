@@ -12,7 +12,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(RevisorNative VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -24,7 +24,7 @@ option(REVISOR_NATIVE_TESTS "Build the Revisor native tests" ON)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RevisorNativeDependencies.cmake")
 
 function(revisor_configure_target target)
-  target_compile_features(${target} PUBLIC cxx_std_20)
+  target_compile_features(${target} PUBLIC cxx_std_23)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   if(MSVC)
     target_compile_options(${target} PRIVATE /utf-8 /W4 /permissive- /bigobj)

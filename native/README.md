@@ -6,7 +6,7 @@ version (`src/`) stays the one that runs; this directory only adds code.
 
 ## Build
 
-Needs CMake 3.24+, a C++20 compiler (MSVC 2022, GCC 13, Clang 16), Ninja on Linux, OpenSSL 3+, and
+Needs CMake 3.24+, a C++23 compiler (MSVC 2022, GCC 13, Clang 18), Ninja on Linux, OpenSSL 3+, and
 the `lib/lapilli` submodule (`git submodule update --init lib/lapilli`). CMake fetches Lorica,
 nlohmann_json 3.11.3, the Boost 1.87 headers (Asio, Beast, Regex) and SQLite 3.47.2, each pinned by
 commit or SHA-256.

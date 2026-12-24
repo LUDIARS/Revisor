@@ -1,4 +1,4 @@
-# Revisor native (C++, native/): build and unit tests on Windows (MSVC) and Linux, plus the
+# Revisor native (C++, native/): build and unit tests on Windows (MSVC) and Linux (GCC, Clang), plus the
 # stage-1 parity check of the ported logic, the stage-2 CLI parity, the stage-3 state DB parity and the stage-4 HTTP and service parity
 # against the Node version on Linux.
 # The Node CI (ci.yml) is unchanged; the Node version stays the production one until stage 7.
@@ -42,6 +42,22 @@ jobs:
         run: cmake --build native/build --config Release --parallel 3
       - name: Test
         run: ctest --test-dir native/build -C Release --output-on-failure
+
+  # Clang beside MSVC (AIFormat RULE_CODE_CPP C4.11). The parity steps run once, in the linux job.
+  linux-clang:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 libssl-dev ninja-build
+      - name: Configure
+        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+      - name: Build
+        run: cmake --build native/build --parallel 3
+      - name: Test
+        run: ctest --test-dir native/build --output-on-failure --no-tests=error
 
   linux:
     runs-on: ubuntu-24.04
