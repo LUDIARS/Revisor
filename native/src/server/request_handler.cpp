@@ -975,6 +975,15 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
     const std::string& pathname = url->pathname;
     const std::string& method = request.method;
     const cli::Env& env = options_.env;
+    // AIFormat RULE_SRE.md §2: the same three fields in every service, answered without reading a file.
+    // Node has no such path. /health keeps its answer for the readers of `status` and `configured`.
+    if (method == "GET" && pathname == "/api/health") {
+        Json body = Json::object();
+        body["ok"] = true;
+        body["service"] = "revisor";
+        body["version"] = own_version(env, options_.manifest_version);
+        return send_json(200, std::move(body));
+    }
     if (method == "GET" && pathname == "/health") {
         Json body = Json::object();
         body["ok"] = true;

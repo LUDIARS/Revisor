@@ -261,6 +261,19 @@ for (const [label, method, path, options = {}] of steps) {
     console.log(`ok ${label} ${outcomes.node.slice(0, 160)}`);
   }
 }
+// The native server alone answers /api/health (AIFormat RULE_SRE.md §2): no session, these fields only.
+{
+  const answer = await request(sides.native, "GET", "/api/health");
+  const named = await request(sides.native, "GET", "/health");
+  const body = JSON.parse(answer.text);
+  if (answer.status !== 200 || Object.keys(body).join() !== "ok,service,version" || body.ok !== true
+    || body.service !== "revisor" || !body.version || body.version !== JSON.parse(named.text).version) {
+    failures += 1;
+    console.log(`DIFF api health\n  native: ${JSON.stringify(answer)}`);
+  } else if (show) {
+    console.log(`ok api health ${answer.text}`);
+  }
+}
 await waitFor(() => sockets.node.messages.length >= 1 && sockets.native.messages.length >= 1);
 await new Promise((settle) => setTimeout(settle, 300)); // and nothing more than Node sends
 const events = Object.fromEntries(Object.entries(sockets).map(([name, socket]) => [name, normalize(name, socket.messages)]));
@@ -274,6 +287,6 @@ for (const socket of Object.values(sockets)) socket.close();
 await sides.node.close();
 await sides.native.close();
 for (const directory of [seedDirectory, nodeDirectory, nativeDirectory]) rmSync(directory, { recursive: true, force: true });
-const total = steps.length + 1;
+const total = steps.length + 2;
 console.log(`serve parity: ${total - failures}/${total} checks agree`);
 process.exit(failures ? 1 : 0);

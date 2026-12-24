@@ -265,6 +265,7 @@ C++ の CLI はまだ移していないコマンド (`run-worker`、 `serve`) �
 
 | 差 | 理由 |
 | --- | --- |
+| `GET /api/health` に C++ は `ok` / `service` / `version` を返し、 Node は 401 か 404 を返す | AIFormat `RULE_SRE.md` §2 の決まったパス。 新しく足すのは C++ 版だけ。 `/health` は両方で同じ答え |
 | 非 ASCII のホスト名 (IDNA) を許可ホストに書くと、 Node は punycode にし、 C++ は不正として拒む | Lapilli の URL パーサが IDNA を持たない。 拒む側に倒れるので緩くはならない |
 | `compareByBoardPriority` の作成日時の比較を、 Node は `localeCompare` (ICU)、 C++ はバイト順で行う | 同じ形の ISO-8601 文字列では順序が同じ。 形の違う文字列 (手で入れた日付など) では並びが変わりうる |
 | `source_links` の URL が非 ASCII のホスト名、 または特別でないスキーム (`foo://user@host` など) のとき、 Node は解析してから「出所のメッセージではない」等で拒み、 C++ は「URL が不正」で拒む | どちらも拒む。 文言だけが違う。 Lapilli の URL パーサが IDNA と特別でないスキームの認証情報を持たない |
