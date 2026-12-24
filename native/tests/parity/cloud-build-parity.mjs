@@ -76,6 +76,8 @@ function run(command, argv) {
     child.stdout.on("data", (chunk) => out.push(chunk));
     child.stderr.on("data", (chunk) => err.push(chunk));
     child.on("close", (code) => done({ code, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") }));
+    // A command that ends without reading its input closes the pipe first; the comparison is about its answer.
+    child.stdin.on("error", (error) => { if (error.code !== "EPIPE") throw error; });
     child.stdin.end("");
   });
 }
