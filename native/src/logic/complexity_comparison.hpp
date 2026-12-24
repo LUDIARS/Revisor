@@ -1,3 +1,4 @@
+// Domain: review-gate
 // src/complexity-comparison.mjs: compare matched functions instead of aggregate scores.
 #pragma once
 

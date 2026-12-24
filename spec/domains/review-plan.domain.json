@@ -41,7 +41,10 @@
     },
     {
       "namePattern": "isForcedReviewModel|forcedReviewerFor|configuredForcedReviewModel|isForcedReviewEffort|configuredForcedReviewEffort"
-    }
+    },
+    { "pathPattern": "^native/src/logic/review_plan\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/service/review_context\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/worker/(?:review_flow|review_runner|review_tools)\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the review-plan domain: stage selection, reviewer model/effort strategy, bounded autofix, capacity fallback, validation mode, partial verification evidence reuse, and PR narrative reconciliation.",
   "mechanics": [

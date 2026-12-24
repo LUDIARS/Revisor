@@ -27,7 +27,9 @@
     },
     {
       "pathPattern": "(^|/)src/(?:ui-pr-actions|ui-pr-filters|ui-dashboard-controller)\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/server/ui_pages\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/tests/ui_pages_test\\.cpp$" }
   ],
   "cardTemplate": "Summarise the review-ui domain: ローカル PR の判断待ちを選び、詳細と照合するための 2 ペイン UI。プロジェクト絞り込み・状態ラベル・レスポンシブ表示を含むが、審査判定や状態遷移は持たない。",
   "mechanics": [

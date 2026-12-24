@@ -1,3 +1,4 @@
+// Domain: pr-notification
 // Stage 5d: what a review writes back to its local PR, and the decisions around a re-review.
 //
 //   src/local-reporter.mjs      LocalPrReporter and pendingReviewProjection

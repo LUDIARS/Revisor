@@ -53,7 +53,10 @@
     },
     {
       "pathPattern": "(^|/)test/fixtures/publication-lock-holder\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/cli/(?:github_access|push_command|push_guard|push_guard_install)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/merge/(?:base_reconcile|base_relanding|git_publication|github_port|local_merge|manual_release|publication_records|publish_pending|release_publisher|release_service|release_version)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/store/handoff_store\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the remote-publication domain: approved squash publication, prepared-ref recovery, remote divergence protection, and optional human-selected major/minor Release creation.",
   "mechanics": [

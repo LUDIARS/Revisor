@@ -42,7 +42,10 @@
     },
     {
       "pathPattern": "(^|/)test/review-checkout\\.test\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/cli/file_lock\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/merge/checkout_sync\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/worker/(?:merge_repository|review_checkout|workspace)\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the \"local-workspace\" domain: 登録 source からの隔離 merge repository、local ref / SHA の安全性検証、固定 SHA の使い捨て detached worktree、差分内容の指紋、compare-and-swap の branch 前進、checkout 同期検証と base 乖離診断、best-effort cleanup。",
   "mechanics": [

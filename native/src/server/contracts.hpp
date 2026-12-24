@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 // The request-body checks of src/server-cli-contracts.mjs (the CLI / hook API) and
 // src/release-contracts.mjs (manual release, version initialisation). Each throws an Error
 // (js::ThrownError "Error" or RevisorError) whose message the route answers with 400.

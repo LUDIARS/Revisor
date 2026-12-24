@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "merge/git_publication.hpp"
 
 #include "cli/github_access.hpp"

@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 // The HTTP/1.1 server under the Revisor API, the UI and the PR event WebSocket (src/server.mjs's
 // node:http server and src/pr-websocket.mjs's "upgrade" listener).
 //

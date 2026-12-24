@@ -27,7 +27,8 @@
     },
     {
       "pathPattern": "(^|/)test/(?:merge\\-failure\\-log)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/cli/service_log\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the runtime-diagnostics domain: secret-safe JSONL delivery, heartbeat and process-ending evidence, merge-stage events, and review-worker lifecycle observation that never changes runtime behavior.",
   "mechanics": [

@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Port of src/praesidium/languages.mjs: which files are native (C, C++, Objective-C) or script sources.
 #pragma once
 

@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 // The HTTP routing of src/server.mjs (createRequestHandler: the loopback /v1 API),
 // src/server-cli-api.mjs (the CLI / hook API), src/ui-server.mjs (pages, /health, /api),
 // src/quiz-http.mjs (both quiz mounts) and src/pr-websocket.mjs (the /v1/pr-events upgrade).

@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // `revisor cloud-build request|ingest|status` (src/cloud-build/*.mjs): the exchange of build requests
 // and results with an external executor through a directory. Nothing is transferred or started
 // here (spec/feature/cloud-build-exchange.md).

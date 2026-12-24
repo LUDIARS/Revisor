@@ -1,3 +1,4 @@
+// Domain: local-workspace
 #include "merge/checkout_sync.hpp"
 
 #include "cli/file_lock.hpp"

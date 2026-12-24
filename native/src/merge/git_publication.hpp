@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // Sending a merge to GitHub (stage 5e):
 //   src/git-publication.mjs        release tags, the private prepared-merge ref, the checked push
 //   src/plain-git-publication.mjs  the GitHub Workflow push with the checkout's own credentials

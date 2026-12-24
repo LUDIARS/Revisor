@@ -1,3 +1,4 @@
+// Domain: runtime-execution
 // The execution-plan scheduler (worker/plan_scheduler.hpp, spec/feature/plan-execution.md): start
 // order, capacity, leases, setup groups, isolation, dependency failures, cleanups, cancel and the
 // advisory prediction. No processes: the test plays the executor.

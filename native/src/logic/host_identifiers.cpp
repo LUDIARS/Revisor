@@ -1,3 +1,4 @@
+// Domain: review-gate
 #include "logic/host_identifiers.hpp"
 
 #include "common/js_regex.hpp"

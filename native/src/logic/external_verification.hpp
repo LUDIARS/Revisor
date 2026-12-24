@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // src/external-verification.mjs: whether an external verification still covers the head.
 #pragma once
 

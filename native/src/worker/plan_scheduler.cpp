@@ -1,3 +1,4 @@
+// Domain: runtime-execution
 // The scheduler of an Augur execution plan (plan_scheduler.hpp, spec/feature/plan-execution.md).
 #include "worker/plan_scheduler.hpp"
 

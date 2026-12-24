@@ -1,3 +1,4 @@
+// Domain: managed-git-runtime
 #include "cli/git.hpp"
 
 #include "common/js_regex.hpp"

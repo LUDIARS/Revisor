@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The local squash merge (stage 5e): src/local-merge.mjs. Re-lands the reviewed head on the
 // current base in a scratch worktree, scans the exact commit that will land, publishes it (to
 // GitHub, deferred, or by the GitHub Workflow push) and only then advances the local base.

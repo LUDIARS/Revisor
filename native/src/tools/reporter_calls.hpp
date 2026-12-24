@@ -1,3 +1,4 @@
+// Domain: native-parity
 // The stage 5d reporter calls of `revisor-native review-tools` (worker/local_reporter.hpp), for
 // native/tests/parity/local-reporter-parity.mjs.
 //

@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Port of src/change-classification.mjs: one place that decides what kind of change a PR is.
 #pragma once
 

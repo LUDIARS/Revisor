@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The small records around a local merge (stage 5e):
 //   src/publication-state.mjs        published / deferred and the board's deferred list
 //   src/pending-publish.mjs          refs/revisor/pending-publish/<sha256(id)> in the merge repository

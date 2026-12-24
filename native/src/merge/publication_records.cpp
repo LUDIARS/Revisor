@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "merge/publication_records.hpp"
 
 #include "cli/file_lock.hpp"

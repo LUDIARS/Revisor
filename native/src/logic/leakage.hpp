@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Port of src/leakage.mjs: secret detection in text and in the added lines of a diff.
 // Findings carry the rule, the path and the line, never the matched value.
 #pragma once

@@ -1,3 +1,4 @@
+// Domain: local-workspace
 // withFileLock of src/file-lock.mjs: a process-wide lock held as the directory `<path>.lock` with an
 // owner.json ({ pid, token, label, at }). A lock whose owner process is gone (or whose owner file is
 // unreadable for over two minutes) is reclaimed; waiting is bounded (60 s by default).

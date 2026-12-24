@@ -1,3 +1,4 @@
+// Domain: review-gate
 #include "worker/registered_checks.hpp"
 
 #include "cli/context.hpp"

@@ -1,3 +1,4 @@
+// Domain: local-pr-lifecycle
 // The services the native server answers from the state DB (stage 4d): the read and record parts
 // of LocalPrService (src/local-pr-service.mjs), the job queue's state, the review-work view's
 // worker state file (src/review-work-state.mjs without KVS), the push handoff ledger, and the

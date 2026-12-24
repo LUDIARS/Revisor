@@ -1,3 +1,4 @@
+// Domain: review-plan
 // src/runner.mjs: one local pull-request review, from the submitted diff to the gate result.
 //
 // The Node runner awaits some stages together (Promise.all); this port runs them one after

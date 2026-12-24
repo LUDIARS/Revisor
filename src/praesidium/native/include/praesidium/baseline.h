@@ -1,3 +1,4 @@
+// Domain: review-gate
 /* Praesidium analysis baseline (RV-PRAESIDIUM-06).
  *
  * Revisor force-includes this header into every pass of every C/C++ unit Praesidium

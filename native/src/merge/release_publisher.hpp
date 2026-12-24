@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // Publishing a local squash merge (stage 5e):
 //   src/local-version.mjs                .revisor-version in the registered checkout
 //   src/release-preparation.mjs          tag selection, Release Notes, the leak gate, the local tag

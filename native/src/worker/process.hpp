@@ -1,3 +1,4 @@
+// Domain: runtime-execution
 // The external process boundary of the review worker: runProcess / runNamedCli of src/process.mjs,
 // the managed Git invocation of src/git-runtime.mjs and the trust config of src/git-trust.mjs.
 // Calls block (one review job runs its children one after another, as the Node worker awaits them).

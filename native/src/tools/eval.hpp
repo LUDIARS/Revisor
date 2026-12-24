@@ -1,3 +1,4 @@
+// Domain: native-parity
 // `revisor-native eval`: runs the ported pure functions on JSON input, so the parity scripts can
 // feed the same vectors to the Node module and to C++.
 //

@@ -1,3 +1,4 @@
+// Domain: remote-publication
 #include "merge/manual_release.hpp"
 
 #include "cli/config_store.hpp"

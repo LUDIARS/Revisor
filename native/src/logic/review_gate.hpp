@@ -1,3 +1,4 @@
+// Domain: review-gate
 // src/review-gate.mjs: the merge gate over one review's evidence.
 #pragma once
 

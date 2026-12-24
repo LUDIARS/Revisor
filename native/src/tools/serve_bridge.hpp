@@ -1,3 +1,4 @@
+// Domain: native-parity
 #pragma once
 
 namespace revisor::tools {

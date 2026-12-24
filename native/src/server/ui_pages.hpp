@@ -1,3 +1,4 @@
+// Domain: review-ui
 // The UI pages of src/ui-server.mjs (PAGES), embedded from the Node renderers by
 // native/scripts/gen-ui-pages.mjs. The session token goes where the generator put its placeholder.
 #pragma once

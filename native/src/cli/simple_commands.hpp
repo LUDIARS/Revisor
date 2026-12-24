@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // The small stage 2c commands: `release` (src/release-local-command.mjs), `repo notify`
 // (src/repository-notify-command.mjs) and `version show` / `version set` (src/local-version.mjs).
 #pragma once

@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // A JavaScript RegExp on top of Boost.Regex, for the patterns Revisor's Node code writes.
 //
 // Matching runs over UTF-16 code units (held in wchar_t), so lengths, `.` and quantifier

@@ -1,3 +1,4 @@
+// Domain: runtime-diagnostics
 // src/service-log.mjs for the CLI: one JSON line per event on stderr and, when REVISOR_LOG_DIR or
 // VESTIGIUM_LOGS_DIR is set, appended to <dir>/revisor/<UTC date>.jsonl. Strings lose secret-looking
 // lines, Authorization-style headers and URL credentials and are cut at 4,000 UTF-16 units; fields

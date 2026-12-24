@@ -1,3 +1,4 @@
+// Domain: native-parity
 // `revisor-native store`: drives the ported state stores line by line for
 // native/tests/parity/store-parity.mjs, which runs the same steps against the Node stores and
 // compares the results and the database they leave.

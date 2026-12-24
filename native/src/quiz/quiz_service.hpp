@@ -1,3 +1,4 @@
+// Domain: service-quiz
 // The use cases of the service-quiz domain (src/quiz-service.mjs): start generation for the day or
 // for a high-risk merge, recover interrupted generation, and score attempts. Generation runs on a
 // thread of its own inside the server process, as Node runs it asynchronously in startRevisor.

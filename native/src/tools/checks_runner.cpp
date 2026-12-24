@@ -1,3 +1,4 @@
+// Domain: native-parity
 #include "tools/checks_runner.hpp"
 
 #include "worker/registered_checks.hpp"

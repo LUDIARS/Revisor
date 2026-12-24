@@ -1,3 +1,4 @@
+// Domain: review-gate
 #include "logic/risk_reassessment.hpp"
 
 #include "common/js_ops.hpp"

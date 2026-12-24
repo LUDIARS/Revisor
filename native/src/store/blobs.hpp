@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 // The compressed blobs of a pull request: src/pull-request-blobs.mjs, src/pull-request-anatomia.mjs
 // and src/pull-request-review-report.mjs.
 //

@@ -1,3 +1,4 @@
+// Domain: review-gate
 // Port of src/confidential-terms.mjs: terms that must not reach a public repository (from an
 // external file only), the built-in host detectors, and how their findings block or advise.
 // Findings carry ids, paths and line numbers, never the matched value.

@@ -1,3 +1,4 @@
+// Domain: review-plan
 // createReviewContext (src/review-context.mjs): the state store, the job store, the reporter, the
 // persistent queue and LocalPrService wired with the real collaborators, as the server, the worker
 // and a one-shot CLI each need them.

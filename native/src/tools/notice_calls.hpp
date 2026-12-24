@@ -1,3 +1,4 @@
+// Domain: native-parity
 // The stage 5e notice calls of `revisor-native review-tools` (worker/notices.hpp), for
 // native/tests/parity/notice-parity.mjs.
 //

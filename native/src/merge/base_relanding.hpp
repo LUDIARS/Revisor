@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // Landing a head's net change on the current base (stage 5e):
 //   src/base-relanding.mjs  relandHeadOnBase, the unmerged paths and the conflict message
 //   src/submit-probe.mjs    the same landing at submission, only to see whether it would conflict

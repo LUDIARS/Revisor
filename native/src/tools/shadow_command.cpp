@@ -1,3 +1,4 @@
+// Domain: native-parity
 #include "tools/shadow_command.hpp"
 
 #include "cli/context.hpp"

@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 // The CLI's client for the Revisor server's loopback API (src/revisor-api-client.mjs). The CLI and
 // the hooks never open the state DB; they read and write through this client.
 //   - plain HTTP to 127.0.0.1 only, at the port Excubitor gives the service;

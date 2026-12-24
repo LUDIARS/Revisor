@@ -1,3 +1,4 @@
+// Domain: local-workspace
 // Revisor's persistent merge repository (stage 5e): src/merge-repository.mjs.
 //
 // Each registered repository gets an independent clone under `<state dir>/merge-repositories`

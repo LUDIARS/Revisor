@@ -1,3 +1,4 @@
+// Domain: service-bootstrap
 // revisor-native: the C++ port of Revisor (spec/plan/native-migration.md).
 //   revisor-native version          JSON with the versions of the parts it is built from
 //   revisor-native eval             runs ported functions on a JSON batch from stdin (parity scripts)

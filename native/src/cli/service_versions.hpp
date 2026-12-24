@@ -1,3 +1,4 @@
+// Domain: service-version
 // `revisor version services <service...>`: src/service-version-command.mjs, src/service-version.mjs
 // and the service definitions of src/catalog-services.mjs.
 #pragma once

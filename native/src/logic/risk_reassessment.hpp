@@ -1,3 +1,4 @@
+// Domain: review-gate
 // src/risk-reassessment.mjs, the decisions without the store: which action a PR's risk calls
 // for, and the projections a review writes. The store-locked cycle moves with the store (stage 3).
 #pragma once

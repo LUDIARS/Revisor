@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // Publishing the merges that were deferred while GitHub was out of reach (stage 5e):
 //   src/publish-pending.mjs  `revisor publish-pending` / POST /v1/publish-pending
 //

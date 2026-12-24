@@ -1,3 +1,4 @@
+// Domain: remote-publication
 // The GitHub side of the merge path, as replaceable functions (Node passes createClient and
 // runRemoteGit the same way). The defaults are the CLI's GitHubAppClient and runAuthenticatedGit.
 #pragma once

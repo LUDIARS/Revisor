@@ -1,3 +1,4 @@
+// Domain: review-queue-scheduling
 // Waking the review worker (stage 5d): the cases of test/worker-spawn.test.mjs,
 // test/persistent-queue.test.mjs and test/repository-access.test.mjs.
 #include "cli/context.hpp"

@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // String helpers that follow String.prototype behaviour on UTF-8 text.
 #pragma once
 

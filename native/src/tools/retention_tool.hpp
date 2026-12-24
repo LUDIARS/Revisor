@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 // `revisor-native state-retention <report|apply|vacuum> --db <revisor.db> [options]`: the
 // operator's tool of src/retention/state-retention-tool.mjs (scripts/state-retention.mjs).
 // Nothing in Revisor runs it by itself. It prints counts and sizes only.

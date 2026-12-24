@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // Small helpers for building JSON values the way the Node code's objects come out.
 #pragma once
 

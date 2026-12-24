@@ -44,3 +44,10 @@ its `KNOWN_DIFFERENCES` list.
 | `src/tools/revisor_native_main.cpp` | `revisor-native` |
 | `tests/*_test.cpp` | Unit tests (Lapilli's test harness) |
 | `tests/parity/*.mjs` | Node-vs-C++ checks |
+
+## Domains
+
+Every C++ file starts with `// Domain: <name>`, the domain of `spec/domains/*.domain.json` that owns it.
+A ported file goes to the domain of the Node module it replaces. Two domains exist only for the port:
+`node-semantics` (JavaScript and Node behaviour, `src/common/`) and `native-parity` (the runners and
+scripts that compare both versions). A new file needs its path in exactly one domain's `membership`.

@@ -1,3 +1,4 @@
+// Domain: ui-http-boundary
 #include "cli/api_client.hpp"
 
 #include "cli/catalog.hpp"

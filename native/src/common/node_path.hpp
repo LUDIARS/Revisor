@@ -1,3 +1,4 @@
+// Domain: node-semantics
 // node:path for the platform the binary runs on (posix, or win32 on Windows), on UTF-8 strings.
 // The CLI prints and compares paths the way the Node version does, so the separators, the
 // collapsing of `.` / `..` and the trailing-slash rules follow Node's own implementation.

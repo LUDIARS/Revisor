@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 // The state retention sweep: src/retention/retention-policy.mjs, pull-request-retention.mjs,
 // queue-retention.mjs, retention-sweep.mjs and worker-log-retention.mjs.
 #pragma once

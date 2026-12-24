@@ -1,3 +1,4 @@
+// Domain: persistent-review-state
 // LocalPrStore: the repositories and local pull requests in the state DB (src/state-store.mjs).
 #pragma once
 

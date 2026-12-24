@@ -1,3 +1,4 @@
+// Domain: service-quiz
 #include "quiz/quiz_store.hpp"
 
 #include "cli/file_lock.hpp"

@@ -39,7 +39,10 @@
     },
     {
       "pathPattern": "(^|/)test/catalog\\.test\\.mjs$"
-    }
+    },
+    { "pathPattern": "^native/src/cli/(?:catalog|config_store|context|main|simple_commands)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/merge/merge_errors\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/tools/(?:revisor_native_main|serve_runner)\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the service-bootstrap domain: consume and validate the Excubitor-injected listener port, then diagnose registered-checkout readability after listen, with central-catalog fallback only for direct CLI launches.",
   "mechanics": [
