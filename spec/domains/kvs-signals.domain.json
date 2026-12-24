@@ -7,8 +7,7 @@
     { "pathPattern": "(^|/)src/kvs/[^/]+\\.mjs$" },
     { "pathPattern": "(^|/)src/review-work-state\\.mjs$" },
     { "pathPattern": "(^|/)test/(?:kvs-port|kvs-target|kvs-signals)\\.test\\.mjs$" },
-    { "pathPattern": "(^|/)test/helpers/fake-kvs\\.mjs$" },
-    { "namePattern": "^(createKvsPort|openRevisorKvs|createRevisorKvs|resolveKvsTarget|announceJobQueued|listenForJobWake|holdWorkerPresence|announcePrChanged|relayPrChanges|createPoolStatusPublisher|createReviewWorkView)$" }
+    { "pathPattern": "(^|/)test/helpers/fake-kvs\\.mjs$" }
   ],
   "cardTemplate": "Summarise the \"kvs-signals\" domain: the single allow-listed KVS port with mandatory TTLs and enforced key prefix, the wake/presence/progress/UI-change signals, and how Revisor falls back to the state database when the KVS is absent or down.",
   "mechanics": [

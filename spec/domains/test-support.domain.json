@@ -1,0 +1,30 @@
+{
+  "name": "test-support",
+  "description": "Revisor のテストが共通で使う土台。テスト専用の Postgres / KVS を 1 テストずつ払い出して消す `lib/test-db`、一時フォルダの片付け、`src/` の全モジュールの構文検査を担う。機能ごとのテストと、その場だけの fixture は持たない (それぞれの機能のドメインに置く)。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    {
+      "pathPattern": "^lib/test-db/"
+    },
+    {
+      "pathPattern": "^test/helpers/fixture-cleanup\\.mjs$"
+    },
+    {
+      "pathPattern": "^test/fixture-cleanup\\.test\\.mjs$"
+    },
+    {
+      "pathPattern": "^scripts/check-syntax\\.mjs$"
+    }
+  ],
+  "cardTemplate": "Summarise the test-support domain: disposable test databases and KVS prefixes handed out per test, temp-folder cleanup, and the syntax pass over every module; no feature tests of its own.",
+  "mechanics": [
+    "per-test-database",
+    "guarded-test-credentials",
+    "temp-directory-cleanup"
+  ],
+  "specRefs": [
+    "runtime-execution — registered test の実行環境"
+  ],
+  "rationale": "本番の DB を触らないための検査は 1 か所にまとめる。各機能のドメインに散らすと、守りの抜けに気づけない。"
+}

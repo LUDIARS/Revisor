@@ -5,34 +5,13 @@
   "templateRules": [],
   "membership": [
     { "pathPattern": "(^|/)src/worker-entry\\.mjs$" },
-    {
-      "pathPattern": "(^|/)src/(?:job-store|persistent-queue|queue-read-backoff|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:job-store|queue-read-backoff|review-job-scheduler|review-stage-workers|worker-command|worker-pool|worker-state)\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/local-contracts\\.mjs$"
-    },
-    {
-      "pathPattern": "src/(?:job-store|persistent-queue|queue-read-backoff|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$"
-    },
-    {
-      "namePattern": "^(validateFastLanePromotion|validateReviewRetry)$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:worker\\-entry|worker\\-spawn)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:worker\\-entry|worker\\-spawn)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/persistent-queue\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/helpers/(?:barrier-children|review-queue-harness)\\.mjs$"
-    },
-    { "pathPattern": "^native/src/store/job_store\\.(?:cpp|hpp)$" },
+    { "pathPattern": "(^|/)src/(?:persistent-queue|queue-read-backoff|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:queue-read-backoff|review-job-scheduler|review-stage-workers|worker-command|worker-pool|worker-state)\\.test\\.mjs$" },
+    { "pathPattern": "src/(?:persistent-queue|queue-read-backoff|review-job-scheduler|review-lane|review-stage-workers|worker-command|worker-pool|worker-state)\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:worker\\-entry|worker\\-spawn)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:worker\\-entry|worker\\-spawn)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/persistent-queue\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/helpers/(?:barrier-children|review-queue-harness)\\.mjs$" },
     { "pathPattern": "^native/src/tools/worker_command\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/worker/(?:review_scheduler|review_worker|stage_child|worker_spawn)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/tests/(?:review_scheduler|worker_spawn)_test\\.cpp$" }
