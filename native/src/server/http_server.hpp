@@ -110,7 +110,4 @@ private:
 std::string websocket_frame(std::string_view payload, unsigned opcode = 0x1);
 /** websocketAccept(key): base64(SHA-1(key + GUID)). */
 std::string websocket_accept(std::string_view key);
-/** The IMF-fixdate node:http writes in Date ("Mon, 14 Dec 2026 11:37:40 GMT"). */
-std::string http_date(std::chrono::system_clock::time_point when);
-
 } // namespace revisor::server

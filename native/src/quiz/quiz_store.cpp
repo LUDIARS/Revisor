@@ -2,8 +2,8 @@
 #include "quiz/quiz_store.hpp"
 
 #include "cli/file_lock.hpp"
-#include "cli/push_guard.hpp"
 #include "common/bytes.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "store/revisor_db.hpp"
@@ -97,7 +97,7 @@ std::string resolve_quiz_db_path(const cli::Env& env) {
 }
 
 QuizStore::QuizStore(QuizStoreOptions options) : options_(std::move(options)) {
-    if (!options_.now) options_.now = [] { return cli::now_iso(); };
+    if (!options_.now) options_.now = [] { return js::iso_now(); };
     if (!options_.create_id) options_.create_id = [] { return cli::new_random_uuid(); };
 }
 

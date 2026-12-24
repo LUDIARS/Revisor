@@ -1,6 +1,8 @@
 // Domain: review-plan
 #include "service/review_context.hpp"
 
+#include "common/js_date.hpp"
+#include "common/node_process.hpp"
 #include "merge/publish_pending.hpp"
 #include "merge/release_service.hpp"
 #include "worker/merge_repository.hpp"
@@ -40,11 +42,7 @@ store::LocalPrStoreOptions state_options(const ReviewContextOptions& options) {
 /** The native `revisor` CLI beside this executable: guard-push runs there without a JS runtime. */
 std::string native_cli_path() {
     const std::filesystem::path self = lapilli::fs::from_utf8(worker::current_executable_path());
-#ifdef _WIN32
-    const char* name = "revisor.exe";
-#else
-    const char* name = "revisor";
-#endif
+    const char* const name = node_process::is_windows() ? "revisor.exe" : "revisor";
     return lapilli::fs::to_utf8(self.parent_path() / name);
 }
 
@@ -103,7 +101,7 @@ LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, cons
     };
     options.log_merge_failure = [](const merge::FailureText& error, const Json& repository, const Json& pull_request,
                                    const Json& merge_root_path) {
-        merge::write_merge_failure_log(error, repository, pull_request, merge_root_path, worker::iso_now(), std::cerr);
+        merge::write_merge_failure_log(error, repository, pull_request, merge_root_path, js::iso_now(), std::cerr);
     };
     options.sync_checkout = [](const Json& source_root, const Json& merge_root, const Json& base_ref) {
         return merge::sync_source_checkout(&source_root, &merge_root, &base_ref);
@@ -134,7 +132,7 @@ LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, cons
         return worker::notify_risk_system(&base_url, &event_value, &pull_request, transport);
     };
     // notify_lifecycle and notify_review_restart need the state store: ReviewContext sets them.
-    options.now = [] { return worker::iso_now(); };
+    options.now = [] { return js::iso_now(); };
     options.write_stderr = [](const std::string& text) { std::cerr << text << std::flush; };
     return options;
 }
@@ -206,7 +204,7 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
                 const Json base_url = session_notice_url(options_.env, options_.cwd);
                 return worker::notify_review_completion(&current, &base_url, post_);
             },
-            worker::iso_now, {});
+            js::iso_now, {});
     };
     reporter_options.notify_review_status = [this](const std::string& event, const Json& pull_request) {
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);

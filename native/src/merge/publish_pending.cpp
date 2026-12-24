@@ -1,10 +1,10 @@
 // Domain: remote-publication
 #include "merge/publish_pending.hpp"
 
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_value.hpp"
-#include "worker/local_reporter.hpp"
 #include "merge/release_version.hpp"
 #include "worker/workspace.hpp"
 
@@ -128,7 +128,7 @@ struct Batch {
                              {"deferredPublishReason", nullptr},
                              {"releaseTag", !js::nullish(tag) ? *tag : !js::nullish(recorded_tag) ? *recorded_tag : Json()},
                              {"releaseUrl", !js::nullish(url) ? *url : Json()},
-                             {"publishedAt", options.now ? options.now() : worker::iso_now()}});
+                             {"publishedAt", options.now ? options.now() : js::iso_now()}});
                 }
             } catch (const std::exception& error) {
                 entry["status"] = "failed";

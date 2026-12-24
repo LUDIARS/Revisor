@@ -5,6 +5,7 @@
 #include "cli/git.hpp"
 #include "common/js_string.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/crypto.hpp"
 #include "lapilli/fs.hpp"
 #include "lapilli/one_shot.hpp"
@@ -67,15 +68,10 @@ std::string git_config_path_value(const std::string& path) {
 
 std::optional<std::string> resolve_user_global_config_path(const EnvList& env, const std::string& trust_config_path) {
     std::optional<std::string> candidate = non_empty(env, "GIT_CONFIG_GLOBAL");
-#ifdef _WIN32
     if (!candidate) {
-        if (auto profile = non_empty(env, "USERPROFILE")) candidate = node_path::join({*profile, ".gitconfig"});
+        const char* const home_name = node_process::is_windows() ? "USERPROFILE" : "HOME";
+        if (auto home = non_empty(env, home_name)) candidate = node_path::join({*home, ".gitconfig"});
     }
-#else
-    if (!candidate) {
-        if (auto home = non_empty(env, "HOME")) candidate = node_path::join({*home, ".gitconfig"});
-    }
-#endif
     if (!candidate || !file_exists(*candidate)) return std::nullopt;
     const std::string portable_candidate = portable(*candidate);
     const std::string portable_trust = portable(trust_config_path);
@@ -103,13 +99,12 @@ void ensure_trust_config(const std::string& path, const std::string& content) {
     if (current != content) {
         const stdfs::path target = lapilli::fs::from_utf8(path);
         stdfs::create_directories(target.parent_path());
-#ifndef _WIN32
-        stdfs::permissions(target.parent_path(), stdfs::perms::owner_all, stdfs::perm_options::replace);
-#endif
+        const bool private_modes = !node_process::is_windows();
+        if (private_modes) stdfs::permissions(target.parent_path(), stdfs::perms::owner_all, stdfs::perm_options::replace);
         lapilli::fs::write_file(target, content, false);
-#ifndef _WIN32
-        stdfs::permissions(target, stdfs::perms::owner_read | stdfs::perms::owner_write, stdfs::perm_options::replace);
-#endif
+        if (private_modes) {
+            stdfs::permissions(target, stdfs::perms::owner_read | stdfs::perms::owner_write, stdfs::perm_options::replace);
+        }
     }
     std::lock_guard lock(written_mutex);
     written()[path] = content;
@@ -141,22 +136,17 @@ bool is_git_command(const std::string& command) {
     const std::string portable_command = replace_backslashes(command);
     const std::size_t slash = portable_command.rfind('/');
     const std::string name = js::to_lower_case(slash == std::string::npos ? portable_command : portable_command.substr(slash + 1));
-#ifdef _WIN32
-    return name == "git" || name == "git.exe";
-#else
-    return name == "git";
-#endif
+    return name == "git" || (node_process::is_windows() && name == "git.exe");
 }
 
 std::optional<std::string> resolve_trust_config_path(const EnvList& env) {
     if (auto configured = non_empty(env, "REVISOR_GIT_TRUST_CONFIG")) return configured;
-#ifdef _WIN32
-    if (auto local = non_empty(env, "LOCALAPPDATA")) return node_path::join({*local, "LUDIARS", "Revisor", "git-trust.gitconfig"});
-    return std::nullopt;
-#else
-    if (auto home = non_empty(env, "HOME")) return node_path::join({*home, ".config", "revisor", "git-trust.gitconfig"});
-    return std::nullopt;
-#endif
+    if (node_process::is_windows()) {
+        const auto local = non_empty(env, "LOCALAPPDATA");
+        return local ? std::optional(node_path::join({*local, "LUDIARS", "Revisor", "git-trust.gitconfig"})) : std::nullopt;
+    }
+    const auto home = non_empty(env, "HOME");
+    return home ? std::optional(node_path::join({*home, ".config", "revisor", "git-trust.gitconfig"})) : std::nullopt;
 }
 
 std::string build_trust_config(const std::optional<std::string>& user_global_config_path,
@@ -269,14 +259,14 @@ ProcessResult run_named_cli(const std::string& name, const std::vector<std::stri
         request.one_shot = true;
         return run_process(request);
     }
-#ifdef _WIN32
-    request.command = lapilli::process::env_get(lapilli::process::current_environment(), "ComSpec").value_or("cmd.exe");
-    request.args = {"/d", "/s", "/c", name};
-    request.args.insert(request.args.end(), args.begin(), args.end());
-#else
-    request.command = name;
-    request.args = args;
-#endif
+    if (node_process::is_windows()) {
+        request.command = lapilli::process::env_get(lapilli::process::current_environment(), "ComSpec").value_or("cmd.exe");
+        request.args = {"/d", "/s", "/c", name};
+        request.args.insert(request.args.end(), args.begin(), args.end());
+    } else {
+        request.command = name;
+        request.args = args;
+    }
     return run_process(request);
 }
 

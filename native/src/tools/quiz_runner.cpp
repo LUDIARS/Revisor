@@ -1,12 +1,12 @@
 // Domain: native-parity
 #include "tools/quiz_runner.hpp"
 
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
 #include "quiz/quiz.hpp"
 #include "quiz/quiz_service.hpp"
 #include "quiz/quiz_store.hpp"
-#include "worker/review_flow.hpp"
 
 #include "lapilli/json.hpp"
 
@@ -68,7 +68,7 @@ void open_world(const Json& options) {
     store_options.path = js::to_string(js::get(&options, "path"));
     store_options.now = [&world] {
         std::lock_guard lock(world.mutex);
-        return worker::iso_from_ms(static_cast<long long>(world.now_ms));
+        return js::iso_time(static_cast<long long>(world.now_ms));
     };
     store_options.create_id = [&world] {
         std::lock_guard lock(world.mutex);

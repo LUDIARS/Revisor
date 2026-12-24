@@ -35,12 +35,22 @@ function(revisor_configure_target target)
   lorica_harden_target(${target})
 endfunction()
 
+# What differs between Windows and the POSIX systems is one source file per side (<name>_win.cpp,
+# <name>_posix.cpp), picked here.
+if(WIN32)
+  set(REVISOR_PLATFORM win)
+else()
+  set(REVISOR_PLATFORM posix)
+endif()
 add_library(revisor_native_common STATIC
+  src/common/js_date.cpp
   src/common/js_regex.cpp
   src/common/js_string.cpp
   src/common/js_ops.cpp
   src/common/js_json.cpp
-  src/common/node_path.cpp)
+  src/common/node_path.cpp
+  src/common/node_process_${REVISOR_PLATFORM}.cpp
+  $<$<PLATFORM_ID:Windows>:src/common/win32_text.cpp>)
 target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
 revisor_configure_target(revisor_native_common)
@@ -163,7 +173,8 @@ if(REVISOR_NATIVE_SQLITE)
     src/store/state_store.cpp
     src/store/job_store.cpp
     src/store/handoff_store.cpp
-    src/store/retention.cpp)
+    src/store/retention.cpp
+    src/store/log_file_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_store PUBLIC revisor_native_cli revisor_sqlite PRIVATE revisor_zlib)
   revisor_configure_target(revisor_native_store)
 
@@ -173,7 +184,8 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_server_store)
 
   # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
-  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp)
+  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp
+    src/worker/worker_spawn_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
   revisor_configure_target(revisor_native_worker_store)
 
@@ -220,6 +232,8 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(change_classification)
   revisor_add_test(host_policy)
   revisor_add_test(js_string)
+  revisor_add_test(js_date)
+  revisor_add_test(node_process)
   revisor_add_test(confidential_terms)
   revisor_add_test(decision)
   revisor_add_test(ui_pages revisor_native_server)

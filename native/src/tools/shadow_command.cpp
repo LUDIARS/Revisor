@@ -2,13 +2,13 @@
 #include "tools/shadow_command.hpp"
 
 #include "cli/context.hpp"
+#include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "lapilli/fs.hpp"
 #include "service/review_context.hpp"
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
 #include "tools/worker_command.hpp"
-#include "worker/local_reporter.hpp"
 #include "worker/review_worker.hpp"
 #include "worker/workspace.hpp"
 
@@ -316,7 +316,7 @@ int prepare(const std::vector<std::string>& args) {
     }
 
     Json baseline = Json::object();
-    baseline["preparedAt"] = worker::iso_now();
+    baseline["preparedAt"] = js::iso_now();
     baseline["sourceDb"] = source;
     baseline["pullRequests"] = Json::array();
     Json skipped = Json::array();
@@ -472,7 +472,7 @@ int compare(const std::vector<std::string>& args) {
     context.close();
 
     Json report = Json::object();
-    report["comparedAt"] = worker::iso_now();
+    report["comparedAt"] = js::iso_now();
     Json totals = Json::object();
     totals["same"] = same;
     totals["different"] = different;

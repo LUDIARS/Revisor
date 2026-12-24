@@ -61,7 +61,6 @@ struct ReporterStore {
 };
 
 using Clock = std::function<std::string()>;
-std::string iso_now();
 
 // ---- src/risk-reassessment.mjs ----
 

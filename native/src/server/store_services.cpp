@@ -4,6 +4,7 @@
 #include "cli/config_store.hpp"
 #include "cli/file_lock.hpp"
 #include "cli/push_guard.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
@@ -206,7 +207,7 @@ StoreServices::StoreServices(store::LocalPrStore& store, store::JobStore& jobs, 
     if (!options_.load_settings) {
         options_.load_settings = [env = options_.env] { return cli::config::read_settings(env); };
     }
-    if (!options_.now) options_.now = [] { return cli::now_iso(); };
+    if (!options_.now) options_.now = [] { return js::iso_now(); };
 }
 
 StoreServices::~StoreServices() {

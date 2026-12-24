@@ -2,8 +2,9 @@
 #include "cli/file_lock.hpp"
 
 #include "cli/context.hpp"
-#include "cli/github_access.hpp"
+#include "common/js_date.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/crypto.hpp"
 #include "lapilli/fs.hpp"
 
@@ -14,10 +15,7 @@
 #include <optional>
 #include <thread>
 
-#ifdef _WIN32
-#include <windows.h>
-#include <process.h>
-#else
+#ifndef _WIN32
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
@@ -30,14 +28,6 @@ namespace {
 
 constexpr long long kIncompleteLockStaleMs = 120000;
 constexpr std::chrono::milliseconds kPoll{25};
-
-long long own_pid() {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return static_cast<long long>(::getpid());
-#endif
-}
 
 std::optional<Json> read_owner(const std::string& directory) {
     try {
@@ -52,20 +42,7 @@ std::optional<bool> process_is_gone(const Json* pid_value) {
     if (pid_value == nullptr || !pid_value->is_number()) return std::nullopt;
     const double raw = pid_value->get<double>();
     if (raw != static_cast<double>(static_cast<long long>(raw)) || raw <= 0) return std::nullopt;
-    const auto pid = static_cast<long long>(raw);
-    if (pid == own_pid()) return false;
-#ifdef _WIN32
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
-    if (process == nullptr) return GetLastError() == ERROR_INVALID_PARAMETER;
-    DWORD code = 0;
-    const bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
-    CloseHandle(process);
-    return !running;
-#else
-    if (pid > 0x7fffffff) return true;
-    if (::kill(static_cast<pid_t>(pid), 0) == 0) return false;
-    return errno == ESRCH;
-#endif
+    return node_process::is_gone(static_cast<long long>(raw));
 }
 
 bool lock_can_be_reclaimed(const std::string& directory, long long now) {
@@ -144,7 +121,7 @@ std::optional<std::string> acquire_once(const std::string& directory, const std:
         return std::nullopt;
     }
     Json owner = Json::object();
-    owner["pid"] = own_pid();
+    owner["pid"] = node_process::pid();
     owner["token"] = token;
     owner["label"] = label;
     owner["at"] = now;
@@ -180,8 +157,8 @@ std::function<void()> try_acquire_lock(const std::string& path, const std::strin
         std::filesystem::create_directories(lapilli::fs::from_utf8(node_path::dirname(directory)), code);
     }
     // The first attempt can end in clearing a dead holder; one retry takes the lock after that.
-    std::optional<std::string> token = acquire_once(directory, label, now_millis());
-    if (!token) token = acquire_once(directory, label, now_millis());
+    std::optional<std::string> token = acquire_once(directory, label, js::now_millis());
+    if (!token) token = acquire_once(directory, label, js::now_millis());
     if (!token) return {};
     auto released = std::make_shared<bool>(false);
     return [directory, token = *token, released] {
@@ -196,7 +173,7 @@ bool is_lock_held(const std::string& path) {
     const std::string directory = path + ".lock";
     std::error_code code;
     if (!std::filesystem::exists(lapilli::fs::from_utf8(directory), code)) return false;
-    return !lock_can_be_reclaimed(directory, now_millis());
+    return !lock_can_be_reclaimed(directory, js::now_millis());
 }
 
 void with_file_lock(const std::string& path, const std::function<void()>& run, const std::string& label,
@@ -206,10 +183,10 @@ void with_file_lock(const std::string& path, const std::function<void()>& run, c
         std::error_code code;
         std::filesystem::create_directories(lapilli::fs::from_utf8(node_path::dirname(directory)), code);
     }
-    const long long deadline = now_millis() + timeout.count();
+    const long long deadline = js::now_millis() + timeout.count();
     std::optional<std::string> token;
-    while (!(token = acquire_once(directory, label, now_millis()))) {
-        if (now_millis() >= deadline) {
+    while (!(token = acquire_once(directory, label, js::now_millis()))) {
+        if (js::now_millis() >= deadline) {
             throw CliError("Timed out after " + std::to_string(timeout.count()) + "ms waiting for the Revisor lock at "
                            + directory + ".");
         }

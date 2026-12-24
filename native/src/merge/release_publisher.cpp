@@ -16,7 +16,6 @@
 #include "lapilli/fs.hpp"
 
 #include <filesystem>
-#include <fstream>
 
 namespace revisor::merge {
 
@@ -118,10 +117,10 @@ std::string initialize_local_version(const std::string& root_path, const std::st
     const std::string parent_sha = worker::git(root_path, {"rev-parse", "--verify", "HEAD"});
     bool committed = false;
     try {
-        {
-            std::ofstream file(lapilli::fs::from_utf8(path), std::ios::binary | std::ios::trunc);
-            file << "uninitialized\n";
-            if (!file.good()) throw_revisor_error("Cannot write " + path);
+        try {
+            lapilli::fs::write_file_atomic(lapilli::fs::from_utf8(path), "uninitialized\n", false);
+        } catch (const lapilli::fs::FsError&) {
+            throw_revisor_error("Cannot write " + path);
         }
         worker::git(root_path, {"add", "--", kVersionFile});
         worker::git(root_path, {"-c", "user.name=LUDIARS Revisor", "-c", "user.email=revisor@localhost", "commit",

@@ -52,6 +52,9 @@ struct SpawnedWorker {
 using WorkerSpawner = std::function<SpawnedWorker(const WorkerSpawnRequest& request)>;
 SpawnedWorker spawn_detached(const WorkerSpawnRequest& request);
 
+/** Creates `path` when it is missing and, where files have modes, keeps it readable by its owner only. */
+bool open_private_log(const std::string& path);
+
 struct EnsureWorkerOptions {
     std::string jobs_path;
     std::string cwd;

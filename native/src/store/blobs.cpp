@@ -1,8 +1,8 @@
 // Domain: persistent-review-state
 #include "store/blobs.hpp"
 
-#include "cli/github_access.hpp"
 #include "common/bytes.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_string.hpp"
 #include "common/js_ops.hpp"
@@ -117,7 +117,7 @@ Json decode_blob(const Row& row) {
 }
 
 std::string wallclock_iso() {
-    return cli::iso_time(cli::now_millis());
+    return js::iso_now();
 }
 
 std::optional<Json> read_blob(Executor& db, const std::string& id, BlobKind kind) {

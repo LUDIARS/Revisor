@@ -7,6 +7,7 @@
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/node_process.hpp"
 #include "common/numbers.hpp"
 #include "logic/host_policy.hpp"
 #include "lapilli/crypto.hpp"
@@ -31,7 +32,6 @@
 #include <sys/stat.h>
 #else
 #include <fcntl.h>
-#include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -46,14 +46,11 @@ const char* const kKeyPathEnv = "REVISOR_KEY_PATH";
 const char* const kMasterKeyEnv = "REVISOR_MASTER_KEY";
 
 std::string home_directory(const Env& env) {
-#ifdef _WIN32
-    if (auto profile = env.get("USERPROFILE")) return *profile;
-    return "C:\\";
-#else
-    if (auto home = env.get("HOME")) return *home;
-    if (const passwd* entry = getpwuid(getuid()); entry != nullptr && entry->pw_dir != nullptr) return entry->pw_dir;
-    return "/";
-#endif
+    const bool windows = node_process::is_windows();
+    if (auto home = env.get(windows ? "USERPROFILE" : "HOME")) return *home;
+    const std::string account = node_process::account_home_directory();
+    if (!account.empty()) return account;
+    return windows ? "C:\\" : "/";
 }
 
 std::string key_path(const std::string& config_path, const Env& env) {
@@ -230,9 +227,9 @@ std::string trimmed_string(const Json* value) {
 
 std::string resolve_config_path(const Env& env) {
     if (auto path = env.non_empty(kConfigPathEnv)) return *path;
-#ifdef _WIN32
-    if (auto local = env.non_empty("LOCALAPPDATA")) return node_path::join({*local, "LUDIARS", "revisor.config.json"});
-#endif
+    if (node_process::is_windows()) {
+        if (auto local = env.non_empty("LOCALAPPDATA")) return node_path::join({*local, "LUDIARS", "revisor.config.json"});
+    }
     return node_path::join({home_directory(env), ".config", "ludiars", "revisor.config.json"});
 }
 

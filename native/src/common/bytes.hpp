@@ -1,4 +1,5 @@
 // Domain: node-semantics
+// @spec SPEC-NATIVE-NODE-NUMBERS
 // char and unsigned char views of the same bytes, for the C APIs that take the latter.
 #pragma once
 

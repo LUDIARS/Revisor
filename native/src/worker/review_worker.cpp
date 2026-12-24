@@ -5,17 +5,12 @@
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/fs.hpp"
 
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace revisor::worker {
 
@@ -24,14 +19,6 @@ namespace stdfs = std::filesystem;
 namespace {
 
 const Json* member(const Json* object, const char* key) { return js::get(object, key); }
-
-long long own_pid() {
-#ifdef _WIN32
-    return static_cast<long long>(_getpid());
-#else
-    return static_cast<long long>(::getpid());
-#endif
-}
 
 std::size_t array_size(const Json* value) { return value != nullptr && value->is_array() ? value->size() : 0; }
 
@@ -61,20 +48,12 @@ std::string worker_log_path(const std::string& jobs_path) { return jobs_path + "
 
 void write_worker_state(const std::string& jobs_path, const Json& state) {
     const std::string path = worker_state_path(jobs_path);
-    const std::string temporary = path + "." + std::to_string(own_pid()) + "." + cli::new_random_uuid() + ".tmp";
     try {
         Json record = state.is_object() ? js::spread_copy(state) : Json::object();
-        record["pid"] = own_pid();
-        {
-            std::ofstream out(lapilli::fs::from_utf8(temporary), std::ios::binary | std::ios::trunc);
-            out << lapilli::json::stringify(record);
-            if (!out) throw std::runtime_error("write failed");
-        }
-        stdfs::rename(lapilli::fs::from_utf8(temporary), lapilli::fs::from_utf8(path));
+        record["pid"] = node_process::pid();
+        lapilli::fs::write_file_atomic(lapilli::fs::from_utf8(path), lapilli::json::stringify(record), false);
     } catch (...) {
-        // Display only: a failed write never stops a review; the next write uses another name.
-        std::error_code error;
-        stdfs::remove(lapilli::fs::from_utf8(temporary), error);
+        // Display only: a failed write never stops a review.
     }
 }
 
@@ -90,7 +69,7 @@ void clear_worker_state(const std::string& jobs_path) {
         in.close();
         const Json state = js::parse_json(text.str());
         const Json* pid = member(&state, "pid");
-        if (pid != nullptr && pid->is_number() && pid->get<double>() == static_cast<double>(own_pid())) {
+        if (pid != nullptr && pid->is_number() && pid->get<double>() == static_cast<double>(node_process::pid())) {
             std::error_code error;
             stdfs::remove(lapilli::fs::from_utf8(path), error);
         }

@@ -3,8 +3,8 @@
 
 #include "cli/context.hpp"
 #include "cli/file_lock.hpp"
-#include "cli/github_access.hpp"
 #include "cli/push_guard.hpp"
+#include "common/js_date.hpp"
 #include "store/db_port.hpp"
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
@@ -257,7 +257,7 @@ Json sqlite_file_report(store::Db& db, const std::string& path) {
     return file;
 }
 
-std::string iso(double ms) { return cli::iso_time(static_cast<long long>(std::floor(ms))); }
+std::string iso(double ms) { return js::iso_time(static_cast<long long>(std::floor(ms))); }
 
 Json report(const Options& options, const store::DbTarget& target, double now_ms) {
     if (!exists(*options.db)) throw RetentionToolError("The database file does not exist.");
@@ -281,7 +281,7 @@ Json apply(const Options& options, const cli::Env& env, const store::DbTarget& t
     if (!exists(*options.db)) throw RetentionToolError("The database file does not exist.");
     store::prepare_state_for_retention(env, *options.db, target);
     auto db = store::open_revisor_db(*options.db, target);
-    const Json removed = store::apply_retention(*db, now_ms, cli::now_iso);
+    const Json removed = store::apply_retention(*db, now_ms, js::iso_now);
     bool rotated = false;
     if (!cli::is_lock_held(*options.db + ".worker")) {
         rotated = store::rotate_worker_log(*options.db + ".worker.log", now_ms).rotated;

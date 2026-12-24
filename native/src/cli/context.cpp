@@ -3,7 +3,7 @@
 
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
-#include "common/numbers.hpp"
+#include "common/node_process.hpp"
 #include "lapilli/fs.hpp"
 
 #include <algorithm>
@@ -14,40 +14,8 @@
 #include <map>
 #include <system_error>
 
-#ifdef _WIN32
-#include <windows.h>
-#elif defined(__APPLE__)
-#include <mach-o/dyld.h>
-#endif
-
 namespace revisor::cli {
 namespace {
-
-#ifdef _WIN32
-std::wstring widen(std::string_view text) {
-    if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), out.data(), size);
-    return out;
-}
-#endif
-
-void set_variable(const std::string& name, const std::optional<std::string>& value) {
-#ifdef _WIN32
-    const std::wstring wide_name = widen(name);
-    if (value) {
-        SetEnvironmentVariableW(wide_name.c_str(), widen(*value).c_str());
-        _wputenv_s(wide_name.c_str(), widen(*value).c_str());
-    } else {
-        SetEnvironmentVariableW(wide_name.c_str(), nullptr);
-        _wputenv_s(wide_name.c_str(), L"");
-    }
-#else
-    if (value) setenv(name.c_str(), value->c_str(), 1);
-    else unsetenv(name.c_str());
-#endif
-}
 
 /** Number.parseInt(text, 10); nullopt for NaN. */
 std::optional<double> parse_int(const std::string& text) {
@@ -164,24 +132,7 @@ bool exists(const std::string& path) {
 }
 
 std::string executable_directory() {
-    std::filesystem::path path;
-#ifdef _WIN32
-    std::wstring buffer(32768, L'\0');
-    const DWORD size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    buffer.resize(size);
-    path = std::filesystem::path(buffer);
-#elif defined(__APPLE__)
-    std::uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::string buffer(size, '\0');
-    _NSGetExecutablePath(buffer.data(), &size);
-    path = std::filesystem::weakly_canonical(std::filesystem::path(buffer.c_str()));
-#else
-    std::error_code code;
-    path = std::filesystem::read_symlink("/proc/self/exe", code);
-#endif
-    const std::u8string text = path.parent_path().u8string();
-    return std::string(text.begin(), text.end());
+    return lapilli::fs::to_utf8(lapilli::fs::from_utf8(node_process::exec_path()).parent_path());
 }
 
 std::optional<lapilli::process::EnvList> strip_session_hook_injection(const lapilli::process::EnvList& env) {
@@ -236,12 +187,12 @@ bool apply_session_hook_injection_strip() {
                || name == "CONCORDIA_SESSION_HOOK_RUNNER" || name == "CONCORDIA_SESSION_HOOK_CONFIG_INDEX";
     };
     for (const auto& [name, value] : before)
-        if (managed(name)) set_variable(name, std::nullopt);
+        if (managed(name)) node_process::set_variable(name, std::nullopt);
     for (const auto& [name, value] : *after)
-        if (managed(name)) set_variable(name, value);
+        if (managed(name)) node_process::set_variable(name, value);
     return true;
 }
 
-void set_process_env(const std::string& name, const std::optional<std::string>& value) { set_variable(name, value); }
+void set_process_env(const std::string& name, const std::optional<std::string>& value) { node_process::set_variable(name, value); }
 
 } // namespace revisor::cli

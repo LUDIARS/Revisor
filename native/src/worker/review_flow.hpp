@@ -22,10 +22,6 @@ using lapilli::Json;
 
 // ---- small helpers shared by the review flow ----
 
-/** new Date(ms).toISOString(). */
-std::string iso_from_ms(long long ms);
-/** Date.now(). */
-long long now_ms();
 /** String#slice(-units) in UTF-16 code units. */
 std::string slice_tail_units(const std::string& utf8, std::size_t units);
 /** resolveServiceLoopbackUrl(cwd, code): http://127.0.0.1:<catalog port>. Throws RevisorError (CliError). */

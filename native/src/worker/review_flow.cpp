@@ -4,12 +4,14 @@
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 #include "lapilli/http/client.hpp"
 #include "lapilli/url.hpp"
@@ -21,7 +23,6 @@
 #include "worker/workspace.hpp"
 
 #include <cmath>
-#include <ctime>
 #include <filesystem>
 #include <iostream>
 #include <set>
@@ -88,27 +89,6 @@ std::string property_key(const Json& value) { return js::to_string(&value); }
 } // namespace
 
 // ---- small helpers ----
-
-std::string iso_from_ms(long long ms) {
-    const long long seconds_total = ms >= 0 ? ms / 1000 : -((-ms + 999) / 1000);
-    const int millis = static_cast<int>(ms - seconds_total * 1000);
-    const std::time_t seconds = static_cast<std::time_t>(seconds_total);
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &seconds);
-#else
-    gmtime_r(&seconds, &utc);
-#endif
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", utc.tm_year + 1900, utc.tm_mon + 1,
-                  utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec, millis);
-    return buffer;
-}
-
-long long now_ms() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
 
 std::string slice_tail_units(const std::string& utf8, std::size_t units) {
     const std::wstring all = js::to_units(utf8);
@@ -196,7 +176,7 @@ int edited_domain_count(const Json* analysis) {
         }
         ++index;
     }
-    return static_cast<int>(names.size());
+    return js::narrow<int>(names.size());
 }
 
 void assert_meaningful_review_diff(const Json* profile) {
@@ -985,8 +965,8 @@ ElegantiaCache& default_elegantia_cache() {
 }
 
 Json fetch_elegantia_antipatterns(const ElegantiaFetch& options) {
-    const auto clock = options.clock ? options.clock : std::function<long long()>(now_ms);
-    const std::string now = iso_from_ms(clock());
+    const auto clock = options.clock ? options.clock : std::function<long long()>(js::now_millis);
+    const std::string now = js::iso_time(clock());
     std::string url;
     if (options.base_url && !options.base_url->empty()) {
         url = *options.base_url;

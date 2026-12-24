@@ -3,6 +3,7 @@
 
 #include "cli/config_store.hpp"
 #include "cli/push_guard.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
@@ -839,7 +840,7 @@ std::optional<HttpResponse> RequestRouter::handle_cli_api(HttpRequest& request, 
             }
             Json merged = bypass->is_object() ? *bypass : Json::object();
             merged["reviewedAfterRecovery"] = true;
-            merged["reviewedAt"] = cli::now_iso();
+            merged["reviewedAt"] = js::iso_now();
             merged["reviewNote"] = input["note"];
             Json pull_request = call("localPrService.store.updatePullRequest",
                                      args_of({value_or_undefined(current, "id"), object_of({{"bypassMerge", merged}})}));

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "cli/context.hpp"
+#include "common/node_process.hpp"
 #include "merge/base_reconcile.hpp"
 #include "merge/git_publication.hpp"
 #include "merge/release_publisher.hpp"
@@ -53,12 +54,7 @@ struct SquashMergeRequest {
     /** Empty: reconcileBaseWithRemote through create_client and remote_git. */
     std::function<Json(const Json& repository, const std::string& base_ref, const cli::Env& env)> reconcile_base;
     /** recoverMergeIndexLock's platform and Structor call (process.platform / runProcess by default). */
-    bool windows =
-#ifdef _WIN32
-        true;
-#else
-        false;
-#endif
+    bool windows = node_process::is_windows();
     decltype(worker::IndexLockRecovery::execute) index_lock_execute;
 };
 

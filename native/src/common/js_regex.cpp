@@ -90,7 +90,7 @@ public:
     }
 
 private:
-    std::u16string_view src_;
+    std::u16string src_;
     bool icase_;
     bool multiline_;
     bool dot_all_;

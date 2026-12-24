@@ -3,6 +3,7 @@
 // test/review-job-scheduler.test.mjs, test/worker-pool.test.mjs, test/review-stage-workers.test.mjs and
 // test/worker-command.test.mjs, on threads instead of promises.
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 #include "worker/review_scheduler.hpp"
 #include "worker/review_worker.hpp"
 #include "worker/stage_child.hpp"
@@ -63,7 +64,7 @@ struct FakeQueue {
             Json state = Json::object();
             state["jobs"] = Json::array();
             for (const Json& job : entries) state["jobs"].push_back(job);
-            state["queued"] = static_cast<int>(entries.size());
+            state["queued"] = revisor::js::narrow<int>(entries.size());
             return state;
         };
         out.claim_next = [this](const std::string& lane) {

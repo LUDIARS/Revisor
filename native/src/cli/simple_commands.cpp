@@ -15,7 +15,6 @@
 #include "lapilli/url.hpp"
 
 #include <cstdlib>
-#include <fstream>
 
 namespace revisor::cli {
 namespace {
@@ -85,9 +84,11 @@ std::string read_local_version(const std::string& root_path, bool allow_uninitia
 std::string write_local_version(const std::string& root_path, const std::string& tag) {
     const std::string version = normalize_local_version(tag.rfind('v', 0) == 0 ? tag.substr(1) : tag, false);
     prepare_local_version_file(root_path);
-    std::ofstream file(lapilli::fs::from_utf8(version_path(root_path)), std::ios::binary | std::ios::trunc);
-    file << version << "\n";
-    if (!file.good()) throw CliError("Cannot write " + version_path(root_path));
+    try {
+        lapilli::fs::write_file_atomic(lapilli::fs::from_utf8(version_path(root_path)), version + "\n", false);
+    } catch (const lapilli::fs::FsError&) {
+        throw CliError("Cannot write " + version_path(root_path));
+    }
     return version;
 }
 

@@ -3,6 +3,7 @@
 
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
@@ -370,7 +371,6 @@ Json build_anatomia_blocked_result(Json input, const Json& env) {
     return result;
 }
 
-std::string now_iso() { return iso_from_ms(now_ms()); }
 
 /** reportStageCompleted(report, checkpoint): a failure is written to stderr, never thrown. */
 void report_stage_completed(const RecordCall& report, const Json& checkpoint) {
@@ -763,7 +763,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
                 put(record, "headSha", member(&request, "headSha"));
                 record["stage"] = report_name;
                 put(record, "check", member(&event, "check"));
-                record["at"] = value_or(member(&event, "at"), Json(now_iso()));
+                record["at"] = value_or(member(&event, "at"), Json(js::iso_now()));
                 report_stage_completed(*report, record);
             };
             if (!deps.schedule_work) {

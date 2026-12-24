@@ -1,4 +1,5 @@
 // Domain: node-semantics
+// @spec SPEC-NATIVE-NODE-NUMBERS
 // Reading integers out of text and moving sizes into narrower integer types, both checked.
 #pragma once
 

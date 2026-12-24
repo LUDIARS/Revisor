@@ -4,6 +4,7 @@
 #include "cli/config_store.hpp"
 #include "cli/local_pr_commands.hpp"
 #include "cli/simple_commands.hpp"
+#include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_regex.hpp"
@@ -381,7 +382,7 @@ Json publish_manual_release(const ManualReleaseRequest& request) {
                                 {"title", request.title},
                                 {"notice", text},
                                 {"releaseUrl", result["releaseUrl"]},
-                                {"publishedAt", request.now ? request.now() : worker::iso_now()}};
+                                {"publishedAt", request.now ? request.now() : js::iso_now()}};
         if (request.notify) {
             request.notify(event);
         } else {
