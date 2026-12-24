@@ -37,7 +37,7 @@ jobs:
           Write-Output "OpenSSL at $root"
           "OPENSSL_ROOT_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Configure
-        run: cmake -S native -B native/build -A x64
+        run: cmake -S native -B native/build -A x64 -DLUDIARS_CXX_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: cmake --build native/build --config Release --parallel 3
       - name: Test
@@ -53,7 +53,7 @@ jobs:
       - name: Toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 libssl-dev ninja-build
       - name: Configure
-        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+        run: cmake -S native -B native/build --preset verify -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
       - name: Build
         run: cmake --build native/build --parallel 3
       - name: Test
@@ -70,7 +70,7 @@ jobs:
       - name: Toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev ninja-build
       - name: Configure
-        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S native -B native/build --preset ninja-dev
       - name: Build
         run: cmake --build native/build --parallel 3
       - name: Test

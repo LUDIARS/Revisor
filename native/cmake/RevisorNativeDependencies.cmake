@@ -24,11 +24,14 @@ set(LAPILLI_NATIVE_ONE_SHOT ON CACHE BOOL "" FORCE)
 set(LAPILLI_NATIVE_NET ON CACHE BOOL "" FORCE)
 set(LAPILLI_NATIVE_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${REVISOR_LAPILLI_DIR}" "${CMAKE_BINARY_DIR}/_deps/lapilli-build")
+# Third-party headers are system headers (AIFormat RULE_CODE_CPP C4.3), so our warnings stop at them.
+get_target_property(revisor_json_includes nlohmann_json INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(nlohmann_json PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${revisor_json_includes}")
 
 # --- Boost.Regex (header-only in 1.87, from the Boost headers Lapilli fetched) -----------------
-add_library(revisor_boost_regex INTERFACE)
-target_link_libraries(revisor_boost_regex INTERFACE lapilli_boost)
-target_compile_definitions(revisor_boost_regex INTERFACE BOOST_REGEX_NO_LIB)
+add_library(vendor_boost_regex INTERFACE)
+target_link_libraries(vendor_boost_regex INTERFACE lapilli_boost)
+target_compile_definitions(vendor_boost_regex INTERFACE BOOST_REGEX_NO_LIB)
 
 # --- SQLite ------------------------------------------------------------------------------------
 # Used from stage 3 (state DB). REVISOR_NATIVE_SQLITE=OFF builds stages 0-2 without the download.
@@ -39,20 +42,20 @@ option(REVISOR_NATIVE_SYSTEM_SQLITE "Use the system SQLite and zlib (development
 if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
 find_package(SQLite3 REQUIRED)
 find_package(ZLIB REQUIRED)
-add_library(revisor_sqlite INTERFACE)
-target_link_libraries(revisor_sqlite INTERFACE SQLite::SQLite3)
-add_library(revisor_zlib INTERFACE)
-target_link_libraries(revisor_zlib INTERFACE ZLIB::ZLIB)
+add_library(vendor_sqlite INTERFACE)
+target_link_libraries(vendor_sqlite INTERFACE SQLite::SQLite3)
+add_library(vendor_zlib INTERFACE)
+target_link_libraries(vendor_zlib INTERFACE ZLIB::ZLIB)
 elseif(REVISOR_NATIVE_SQLITE)
 FetchContent_Declare(revisor_sqlite
   URL https://www.sqlite.org/2024/sqlite-amalgamation-3470200.zip
   URL_HASH SHA256=aa73d8748095808471deaa8e6f34aa700e37f2f787f4425744f53fdd15a89c40)
 FetchContent_MakeAvailable(revisor_sqlite)
-add_library(revisor_sqlite STATIC "${revisor_sqlite_SOURCE_DIR}/sqlite3.c")
-target_include_directories(revisor_sqlite SYSTEM PUBLIC "${revisor_sqlite_SOURCE_DIR}")
-target_compile_definitions(revisor_sqlite PRIVATE SQLITE_DQS=0 SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION)
+add_library(vendor_sqlite STATIC "${revisor_sqlite_SOURCE_DIR}/sqlite3.c")
+target_include_directories(vendor_sqlite SYSTEM PUBLIC "${revisor_sqlite_SOURCE_DIR}")
+target_compile_definitions(vendor_sqlite PRIVATE SQLITE_DQS=0 SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION)
 if(NOT WIN32)
-  target_link_libraries(revisor_sqlite PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+  target_link_libraries(vendor_sqlite PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 endif()
 
@@ -66,7 +69,7 @@ FetchContent_Declare(revisor_zlib
   URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
   SOURCE_SUBDIR revisor-builds-its-own)
 FetchContent_MakeAvailable(revisor_zlib)
-add_library(revisor_zlib STATIC
+add_library(vendor_zlib STATIC
   "${revisor_zlib_SOURCE_DIR}/adler32.c"
   "${revisor_zlib_SOURCE_DIR}/crc32.c"
   "${revisor_zlib_SOURCE_DIR}/deflate.c"
@@ -75,10 +78,10 @@ add_library(revisor_zlib STATIC
   "${revisor_zlib_SOURCE_DIR}/inffast.c"
   "${revisor_zlib_SOURCE_DIR}/trees.c"
   "${revisor_zlib_SOURCE_DIR}/zutil.c")
-target_include_directories(revisor_zlib SYSTEM PUBLIC "${revisor_zlib_SOURCE_DIR}")
+target_include_directories(vendor_zlib SYSTEM PUBLIC "${revisor_zlib_SOURCE_DIR}")
 if(MSVC)
-  target_compile_definitions(revisor_zlib PRIVATE _CRT_SECURE_NO_DEPRECATE _CRT_NONSTDC_NO_DEPRECATE)
+  target_compile_definitions(vendor_zlib PRIVATE _CRT_SECURE_NO_DEPRECATE _CRT_NONSTDC_NO_DEPRECATE)
 else()
-  target_compile_definitions(revisor_zlib PRIVATE HAVE_UNISTD_H)
+  target_compile_definitions(vendor_zlib PRIVATE HAVE_UNISTD_H)
 endif()
 endif()

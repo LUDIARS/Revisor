@@ -6,7 +6,7 @@ version (`src/`) stays the one that runs; this directory only adds code.
 
 ## Build
 
-Needs CMake 3.24+, a C++23 compiler (MSVC 2022, GCC 13, Clang 18), Ninja on Linux, OpenSSL 3+, and
+Needs CMake 3.25+ (for the presets), a C++23 compiler (MSVC 2022, GCC 13, Clang 18), Ninja on Linux, OpenSSL 3+, and
 the `lib/lapilli` submodule (`git submodule update --init lib/lapilli`). CMake fetches Lorica,
 nlohmann_json 3.11.3, the Boost 1.87 headers (Asio, Beast, Regex) and SQLite 3.47.2, each pinned by
 commit or SHA-256.
@@ -14,12 +14,19 @@ commit or SHA-256.
 Configure under a UTF-8 locale: Boost's archive holds non-ASCII file names.
 
 ```sh
-LANG=C.UTF-8 LC_ALL=C.UTF-8 cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+LANG=C.UTF-8 LC_ALL=C.UTF-8 cmake -S native -B native/build --preset ninja-dev
 cmake --build native/build
 ctest --test-dir native/build --output-on-failure
 ```
 
 On Windows: `cmake -S native -B native/build -A x64`, then `cmake --build native/build --config Release`.
+Presets (`native/CMakePresets.json`): `ninja-dev` builds, `verify` also makes every warning an error
+(use it with Clang; CI does the same with MSVC through `-DLUDIARS_CXX_WARNINGS_AS_ERRORS=ON`), and
+`fuzz` builds the libFuzzer entries. The compiler settings come from
+`cmake/LudiarsCxxBaseline.cmake`, a copy of the one in AIFormat (`cpp/`): change it there and
+copy it again, never here. GCC is built without the errors, because its `-Wnull-dereference` reports
+the standard library and Boost.
+
 `-DREVISOR_NATIVE_SQLITE=OFF` skips the SQLite download (stages 0-2 do not use it).
 
 ## Parity with Node
