@@ -24,6 +24,6 @@ LAPILLI_TEST("loopback and allowed hosts") {
     LAPILLI_CHECK(is_allowed_host("dev-pc:4240", {"dev-pc"}));
     LAPILLI_CHECK(!is_allowed_host("other", {"dev-pc"}));
     const auto hosts = normalize_allowed_hosts({"A.example", "a.example.", "b"});
-    LAPILLI_CHECK_EQ(hosts.size(), std::size_t(2));
+    LAPILLI_CHECK_EQ(hosts.size(), std::size_t{2});
     LAPILLI_CHECK_THROWS(normalize_allowed_hosts({"bad host"}));
 }

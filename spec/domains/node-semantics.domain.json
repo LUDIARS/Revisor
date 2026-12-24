@@ -1,10 +1,10 @@
 {
   "name": "node-semantics",
-  "description": "C++ 版が Node 版と同じ結果を出すための、JavaScript と Node の振る舞いの再現。JSON.parse と項目の並び、optional chaining と等値の規則、UTF-16 単位で働く RegExp、String.prototype の文字列操作、node:path の結合と正規化だけを持つ。Revisor の判定・保存・通信は持たず、どの業務ドメインにも依存しない。",
+  "description": "C++ 版が Node 版と同じ結果を出すための、JavaScript と Node の振る舞いの再現。JSON.parse と項目の並び、optional chaining と等値の規則、UTF-16 単位で働く RegExp、String.prototype の文字列操作、node:path の結合と正規化と、それらが使う数・バイト列の検査付きの変換だけを持つ。Revisor の判定・保存・通信は持たず、どの業務ドメインにも依存しない。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    { "pathPattern": "^native/src/common/(?:js_json|js_ops|js_regex|js_string|js_value|node_path)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/common/(?:bytes|js_json|js_ops|js_regex|js_string|js_value|node_path|numbers)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/common/unicode_data\\.inc$" },
     { "pathPattern": "^native/scripts/gen-unicode-tables\\.mjs$" },
     { "pathPattern": "^native/tests/js_(?:regex|string)_test\\.cpp$" }

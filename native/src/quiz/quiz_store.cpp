@@ -3,6 +3,7 @@
 
 #include "cli/file_lock.hpp"
 #include "cli/push_guard.hpp"
+#include "common/bytes.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
 #include "store/revisor_db.hpp"
@@ -54,7 +55,7 @@ public:
     Statement& operator=(const Statement&) = delete;
 
     Statement& bind(int index, const std::string& text) {
-        sqlite3_bind_text(statement_, index, text.data(), static_cast<int>(text.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_text64(statement_, index, text.data(), text.size(), SQLITE_TRANSIENT, SQLITE_UTF8);
         return *this;
     }
     Statement& bind(int index, long long number) {
@@ -69,7 +70,7 @@ public:
         fail(database_, "quizzes.db");
     }
     std::string text(int column) {
-        const auto* bytes = reinterpret_cast<const char*>(sqlite3_column_text(statement_, column));
+        const auto* bytes = js::as_chars(sqlite3_column_text(statement_, column));
         return bytes != nullptr ? std::string(bytes, static_cast<std::size_t>(sqlite3_column_bytes(statement_, column)))
                                 : std::string();
     }

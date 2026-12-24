@@ -3,6 +3,7 @@
 
 #include "common/js_regex.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -84,18 +85,14 @@ int read_service_port(std::string_view text, std::string_view code) {
         const auto found = code_line.exec(block);
         if (!found || !found->groups[1] || *found->groups[1] != code) continue;
         const auto port = port_line.exec(block);
-        double value = -1;
+        int value = -1;
         if (port && port->groups[1]) {
-            try {
-                value = std::stod(*port->groups[1]);
-            } catch (const std::exception&) {
-                value = -1;
-            }
+            value = js::parse_integer<int>(*port->groups[1]).value_or(-1);
         }
         if (value < 1 || value > 65535) {
             throw CliError("Service '" + std::string(code) + "' has no valid catalog port.");
         }
-        return static_cast<int>(value);
+        return value;
     }
     throw CliError("Service '" + std::string(code) + "' is not registered in Excubitor.");
 }
@@ -110,10 +107,11 @@ std::optional<int> read_injected_service_port(const Env& env, std::string_view c
     const auto raw = env.get(key);
     if (!raw) return std::nullopt;
     static const js::JsRegex pattern("^[1-9]\\d*$");
-    if (!pattern.test(*raw) || raw->size() > 5 || std::stoi(*raw) > 65535) {
+    const auto port = pattern.test(*raw) ? js::parse_integer<int>(*raw) : std::nullopt;
+    if (!port || *port > 65535) {
         throw CliError("Excubitor injected an invalid " + key + ".");
     }
-    return std::stoi(*raw);
+    return port;
 }
 
 int resolve_service_port(const std::string& cwd, std::string_view code) {

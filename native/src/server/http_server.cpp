@@ -1,6 +1,8 @@
 // Domain: ui-http-boundary
 #include "server/http_server.hpp"
 
+#include "common/bytes.hpp"
+
 #include "lapilli/crypto.hpp"
 
 #include <boost/asio.hpp>
@@ -134,7 +136,7 @@ std::string websocket_accept(std::string_view key) {
     if (EVP_Digest(input.data(), input.size(), digest.data(), &length, EVP_sha1(), nullptr) != 1) {
         throw std::runtime_error("SHA-1 failed");
     }
-    return lapilli::crypto::base64_encode(std::string_view(reinterpret_cast<const char*>(digest.data()), length));
+    return lapilli::crypto::base64_encode(std::string_view(js::as_chars(digest.data()), length));
 }
 
 std::string http_date(std::chrono::system_clock::time_point when) {

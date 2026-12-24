@@ -45,7 +45,7 @@ LAPILLI_TEST("term ids that are unsafe, repeated or leak a value get a fallback 
     const Json raw = Json::parse(R"({"keywords":[{"id":"ok","value":"Alpha"},{"id":"dup","value":"b1"},{"id":"dup","value":"b2"},
         {"id":"has-alpha","value":"c1"},"  ",{"value":"longest value"}]})");
     const auto terms = normalize_confidential_terms(raw);
-    LAPILLI_CHECK_EQ(terms.size(), std::size_t(5));
+    LAPILLI_CHECK_EQ(terms.size(), std::size_t{5});
     LAPILLI_CHECK_EQ(terms.front().value, std::string("longest value"));
     LAPILLI_CHECK_EQ(terms.at(1).id, std::string("ok"));
     LAPILLI_CHECK_EQ(terms.at(1).value, std::string("alpha"));

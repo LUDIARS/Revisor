@@ -22,6 +22,7 @@
 #include "lapilli/fs.hpp"
 
 #include <algorithm>
+#include <concepts>
 #include <filesystem>
 #include <set>
 #include <vector>
@@ -165,12 +166,12 @@ bool in_flight(const Json& pull_request) {
 }
 
 /** A scope guard for the `finally` blocks. */
-template <typename Fn>
+template <std::invocable Fn>
 struct Finally {
     Fn run;
     ~Finally() { run(); }
 };
-template <typename Fn>
+template <std::invocable Fn>
 Finally(Fn) -> Finally<Fn>;
 
 } // namespace

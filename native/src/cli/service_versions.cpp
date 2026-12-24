@@ -9,6 +9,7 @@
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/http/client.hpp"
 #include "lapilli/json.hpp"
 #include "lapilli/url.hpp"
@@ -223,7 +224,8 @@ std::pair<std::string, Json> inspect_local_version_state(const Json* root_value)
             const auto match = pattern.exec(text);
             bool safe = match.has_value();
             for (std::size_t i = 1; safe && i <= 3; ++i) {
-                safe = match->groups[i]->size() < 16 || std::stod(*match->groups[i]) <= 9007199254740991.0;
+                const auto number = js::parse_integer<long long>(*match->groups[i]);
+                safe = number && *number <= 9'007'199'254'740'991;
             }
             if (!safe) return {"invalid", Json()};
         }

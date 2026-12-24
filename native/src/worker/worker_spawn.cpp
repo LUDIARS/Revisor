@@ -5,6 +5,7 @@
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 #include "store/retention.hpp"
 #include "worker/registered_checks.hpp"
 #include "worker/review_worker.hpp"
@@ -215,9 +216,9 @@ SpawnedWorker spawn_posix(const WorkerSpawnRequest& request) {
 #else
 std::wstring widen(const std::string& text) {
     if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), nullptr, 0);
     std::wstring out(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size);
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), js::narrow<int>(text.size()), out.data(), size);
     return out;
 }
 
@@ -299,7 +300,7 @@ SpawnedWorker spawn_windows(const WorkerSpawnRequest& request) {
     SIZE_T attribute_size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_size);
     std::vector<unsigned char> attribute_buffer(attribute_size);
-    auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_buffer.data());
+    auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_buffer.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): 大きさを Win32 に聞いて確保した領域を渡す (§C2.5)
     if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attribute_size))
         throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "spawn " + request.executable);
     struct AttributeList {

@@ -1,7 +1,9 @@
 // Domain: persistent-review-state
 #include "store/db_port.hpp"
 
+#include "common/bytes.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 
 #include "lapilli/fs.hpp"
 
@@ -121,11 +123,7 @@ std::int64_t Row::integer(std::string_view name) const {
     if (std::holds_alternative<std::int64_t>(value)) return std::get<std::int64_t>(value);
     if (std::holds_alternative<double>(value)) return static_cast<std::int64_t>(std::get<double>(value));
     if (std::holds_alternative<std::string>(value)) {
-        try {
-            return std::stoll(std::get<std::string>(value));
-        } catch (...) {
-            return 0;
-        }
+        return js::parse_leading_integer<std::int64_t>(std::get<std::string>(value)).value_or(0);
     }
     return 0;
 }
@@ -312,7 +310,7 @@ sqlite3_stmt* Db::prepare(std::string_view sql) {
         statements_.clear();
     }
     sqlite3_stmt* statement = nullptr;
-    const int code = sqlite3_prepare_v2(handle_, sql.data(), static_cast<int>(sql.size()), &statement, nullptr);
+    const int code = sqlite3_prepare_v2(handle_, sql.data(), js::narrow<int>(sql.size()), &statement, nullptr);
     if (code != SQLITE_OK) throw_sqlite(handle_, code);
     statements_.emplace(std::string(sql), statement);
     return statement;
@@ -348,7 +346,7 @@ Value column_value(sqlite3_stmt* statement, int index) {
     case SQLITE_INTEGER: return Value(static_cast<std::int64_t>(sqlite3_column_int64(statement, index)));
     case SQLITE_FLOAT: return Value(sqlite3_column_double(statement, index));
     case SQLITE_TEXT: {
-        const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(statement, index));
+        const auto* text = js::as_chars(sqlite3_column_text(statement, index));
         return Value(std::string(text != nullptr ? text : "", static_cast<std::size_t>(sqlite3_column_bytes(statement, index))));
     }
     case SQLITE_BLOB: {

@@ -6,6 +6,7 @@
 #include "common/js_ops.hpp"
 #include "common/js_string.hpp"
 #include "common/node_path.hpp"
+#include "common/numbers.hpp"
 #include "lapilli/fs.hpp"
 #include "logic/leakage.hpp"
 #include "logic/review_plan.hpp"
@@ -177,7 +178,7 @@ std::string format_three_significant(double value) {
     std::string digits;
     for (std::size_t i = 0; i < e; ++i)
         if (text[i] != '.') digits += text[i];
-    int exponent = std::stoi(text.substr(e + 1));
+    int exponent = js::parse_leading_integer<int>(std::string_view(text).substr(e + 1)).value_or(0);
     if (digits.size() > 3) {
         const bool up = digits[3] >= '5';
         digits.resize(3);
@@ -913,9 +914,14 @@ Json parse_written_lines(const std::string& diff_text) {
             }
         }
         if (line.compare(at, 3, " @@") != 0) continue;
-        const double start = std::stod(*start_text);
-        const double count = count_text ? std::stod(*count_text) : 1;
-        if (count > 0) written[*current].push_back(Json::array({start, start + count - 1}));
+        const auto start = js::parse_integer<long long>(*start_text);
+        const auto count = count_text ? js::parse_integer<long long>(*count_text) : 1;
+        // git writes no line number this large.
+        if (!start || !count) continue;
+        if (*count > 0) {
+            const auto first = static_cast<double>(*start);
+            written[*current].push_back(Json::array({first, first + static_cast<double>(*count) - 1}));
+        }
     }
     return written;
 }

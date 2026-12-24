@@ -4,6 +4,7 @@
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -73,7 +74,7 @@ std::string number_to_string(double value) {
     for (std::size_t i = 0; i < e; ++i)
         if (text[i] != '.') digits.push_back(text[i]);
     const int k = static_cast<int>(digits.size());
-    const int n = std::atoi(text.c_str() + e + 1) + 1;
+    const int n = parse_leading_integer<int>(std::string_view(text).substr(e + 1)).value_or(0) + 1;
     std::string out;
     if (k <= n && n <= 21) {
         out = digits + std::string(static_cast<std::size_t>(n - k), '0');

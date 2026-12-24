@@ -59,7 +59,10 @@ std::string review_restart_message(const Json& pull_request, const std::string& 
 Json notify_review_restart(const Json* pull_request, const std::string& reason, const Json* base_url,
                            const std::function<Json(const Json& message)>& notify);
 
-/** PublicationCoordinator: runs publications one after another; a failure does not block the next. */
+/**
+ * PublicationCoordinator: runs publications one after another; a failure does not block the next.
+ * Thread-safety: thread-safe. Not reentrant: an operation must not call run() on the same coordinator.
+ */
 class PublicationCoordinator {
 public:
     explicit PublicationCoordinator(std::optional<std::string> lock_path = std::nullopt);

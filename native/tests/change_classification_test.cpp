@@ -40,8 +40,8 @@ LAPILLI_TEST("classifyChange profile") {
     LAPILLI_CHECK_EQ(profile["removed"].get<int>(), 2);
     LAPILLI_CHECK(profile["nativeSources"].get<bool>());
     LAPILLI_CHECK(profile["touchesTests"].get<bool>());
-    LAPILLI_CHECK_EQ(profile["runtimeSurfaces"].size(), std::size_t(1));
-    LAPILLI_CHECK_EQ(profile["files"][2]["runtimeSurfaces"].size(), std::size_t(0));
+    LAPILLI_CHECK_EQ(profile["runtimeSurfaces"].size(), std::size_t{1});
+    LAPILLI_CHECK_EQ(profile["files"][2]["runtimeSurfaces"].size(), std::size_t{0});
 }
 
 LAPILLI_TEST("dependency-only and docs/config-only") {

@@ -35,6 +35,7 @@ bool is_installation_not_found(const std::exception& error);
 /**
  * GitHubAppClient of src/github-app.mjs: installation tokens (kept per repository until two minutes
  * before they expire), releaseByTag (null on 404) and createRelease.
+ * Thread-safety: thread-safe. The kept tokens are behind a lock.
  */
 class GitHubAppClient {
 public:

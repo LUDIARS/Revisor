@@ -19,6 +19,7 @@
 
 namespace revisor::worker {
 
+/** Thread-safety: thread-compatible; only `cancel` may be set from another thread. */
 struct PlanRunOptions {
     /** The checkout the nodes run in; every launch.cwd resolves inside it. */
     std::filesystem::path worktree;

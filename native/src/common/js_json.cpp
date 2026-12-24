@@ -43,7 +43,7 @@ void order_object_keys(Json& value) {
     for (auto& [key, item] : value.items())
         (is_array_index(key) ? indexed : named).emplace_back(key, std::move(item));
     std::stable_sort(indexed.begin(), indexed.end(),
-                     [](const auto& a, const auto& b) { return std::stoull(a.first) < std::stoull(b.first); });
+                     [](const auto& a, const auto& b) { return array_index(a.first) < array_index(b.first); });
     Json rebuilt = Json::object();
     for (auto& [key, item] : indexed) rebuilt[key] = std::move(item);
     for (auto& [key, item] : named) rebuilt[key] = std::move(item);
@@ -61,7 +61,7 @@ void assign_key(Json& target, const std::string& key, const Json& item) {
     Json rebuilt = Json::object();
     bool placed = false;
     for (auto& [existing, value] : target.items()) {
-        if (!placed && (!is_array_index(existing) || std::stoull(existing) > std::stoull(key))) {
+        if (!placed && (!is_array_index(existing) || array_index(existing) > array_index(key))) {
             rebuilt[key] = item;
             placed = true;
         }

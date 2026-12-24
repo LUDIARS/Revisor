@@ -64,7 +64,7 @@ bool is_embedded_credential(std::string_view line) {
     const std::string value = match->groups.at(1).value_or("");
     if (placeholder().test(value)) return false;
     static const JsRegex lower("[a-z]"), upper("[A-Z]"), digit(R"(\d)"), other("[^A-Za-z0-9]");
-    const int classes = int(lower.test(value)) + int(upper.test(value)) + int(digit.test(value)) + int(other.test(value));
+    const int classes = (lower.test(value) ? 1 : 0) + (upper.test(value) ? 1 : 0) + (digit.test(value) ? 1 : 0) + (other.test(value) ? 1 : 0);
     return lapilli::text::js_length(value) >= 24 || classes >= 3;
 }
 
@@ -101,7 +101,7 @@ Json scan_text_for_leaks(std::string_view text, std::string_view path) {
             Json finding = Json::object();
             finding["rule"] = rule;
             finding["path"] = std::string(path);
-            finding["line"] = js::number(double(index + 1));
+            finding["line"] = js::number(static_cast<double>(index + 1));
             findings.push_back(std::move(finding));
             if (findings.size() >= kMaxFindings) break;
         }

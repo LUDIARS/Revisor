@@ -99,6 +99,11 @@ struct LocalPrServiceOptions {
     std::function<void(const std::string& text)> write_stderr;
 };
 
+/**
+ * The write paths of a local PR: submit, re-review, close, merge, auto-merge.
+ * Thread-safety: thread-compatible (ReviewContext runs the calls one at a time). The lock only keeps a
+ * merge or a sweep from starting while the same one runs.
+ */
 class LocalPrService {
 public:
     explicit LocalPrService(LocalPrServiceOptions options);

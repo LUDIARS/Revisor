@@ -144,8 +144,8 @@ StageLauncher child_stage_launcher(ChildStageOptions options) {
         if (!options.cwd.empty()) spec.cwd = lapilli::fs::from_utf8(options.cwd);
         spec.stdin_data = lapilli::json::stringify(input) + "\n";
         spec.timeout = std::chrono::milliseconds(0);
-        spec.max_stdout = std::size_t(512) << 20;
-        spec.max_stderr = std::size_t(4) << 20;
+        spec.max_stdout = std::size_t{512} << 20;
+        spec.max_stderr = std::size_t{4} << 20;
         spec.stderr_tail_only = true;
 
         // Progress records are delivered in order while the child runs, and all of them before the

@@ -56,7 +56,7 @@ LAPILLI_TEST("exec returns groups and UTF-16 indices") {
     const auto match = JsRegex(R"(@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@)").exec("@@ -1,2 +30,4 @@ fn");
     LAPILLI_CHECK(match.has_value());
     LAPILLI_CHECK_EQ(match->groups.at(1).value(), std::string("30"));
-    LAPILLI_CHECK_EQ(match->index, std::size_t(0));
+    LAPILLI_CHECK_EQ(match->index, std::size_t{0});
     const auto optional = JsRegex("(a)|(b)").exec("b");
     LAPILLI_CHECK(!optional->groups.at(1).has_value());
     LAPILLI_CHECK_EQ(optional->groups.at(2).value(), std::string("b"));
@@ -70,7 +70,7 @@ LAPILLI_TEST("unsupported syntax is refused") {
 
 LAPILLI_TEST("split_lines matches split(/\\r?\\n/)") {
     const auto lines = revisor::js::split_lines("a\r\nb\nc\r\r\n");
-    LAPILLI_CHECK_EQ(lines.size(), std::size_t(4));
+    LAPILLI_CHECK_EQ(lines.size(), std::size_t{4});
     LAPILLI_CHECK_EQ(lines[2], std::string("c\r"));
     LAPILLI_CHECK_EQ(lines[3], std::string(""));
 }

@@ -1,6 +1,8 @@
 // Domain: service-bootstrap
 #include "tools/serve_runner.hpp"
 
+#include "common/numbers.hpp"
+
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
@@ -162,12 +164,7 @@ std::optional<int> parse_port(const std::vector<std::string>& args) {
         if (args[index] == "--port" && index + 1 < args.size()) {
             const std::string& text = args[index + 1];
             std::size_t used = 0;
-            int port = 0;
-            try {
-                port = std::stoi(text, &used);
-            } catch (...) {
-                used = 0;
-            }
+            const int port = js::parse_leading_integer<int>(text, &used).value_or(0);
             if (used != text.size() || port < 1 || port > 65535) {
                 throw std::runtime_error("Revisor port must be an integer from 1 to 65535.");
             }

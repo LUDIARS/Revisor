@@ -34,7 +34,7 @@ LAPILLI_TEST("letters and numbers, UTF-16 length, lossy decoding") {
     LAPILLI_CHECK(is_letter_or_number(U'٣'));
     LAPILLI_CHECK(!is_letter_or_number(U'_'));
     LAPILLI_CHECK(!is_letter_or_number(U'-'));
-    LAPILLI_CHECK_EQ(utf16_length("a😀"), std::size_t(3));
+    LAPILLI_CHECK_EQ(utf16_length("a😀"), std::size_t{3});
     LAPILLI_CHECK_EQ(decode_utf8_lossy("a\xFF" "b"), std::string("a\xEF\xBF\xBD" "b"));
     LAPILLI_CHECK_EQ(decode_utf8_lossy("\xE6\x97"), std::string("\xEF\xBF\xBD"));
 }

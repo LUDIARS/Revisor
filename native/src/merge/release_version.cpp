@@ -3,6 +3,7 @@
 
 #include "common/js_regex.hpp"
 #include "common/js_value.hpp"
+#include "common/numbers.hpp"
 
 #include "lapilli/url.hpp"
 
@@ -22,9 +23,8 @@ constexpr long long kMaxSafeInteger = 9'007'199'254'740'991LL;
 
 /** Number(digits) when it is a safe integer. */
 std::optional<long long> safe_integer(const std::string& digits) {
-    if (digits.size() > 16) return std::nullopt;
-    const long long value = std::stoll(digits);
-    if (value > kMaxSafeInteger) return std::nullopt;
+    const auto value = js::parse_integer<long long>(digits);
+    if (!value || *value > kMaxSafeInteger) return std::nullopt;
     return value;
 }
 

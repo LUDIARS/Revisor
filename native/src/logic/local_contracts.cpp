@@ -396,13 +396,11 @@ Json test_case(const Json& value, std::size_t index) {
 
 // Object.keys order: array-index keys ascending, then the rest in insertion order.
 std::vector<std::string> object_keys(const Json& value) {
-    std::vector<std::pair<double, std::string>> indices;
+    std::vector<std::pair<std::uint32_t, std::string>> indices;
     std::vector<std::string> rest;
     for (auto it = value.begin(); it != value.end(); ++it) {
         const std::string& key = it.key();
-        const bool canonical = is_digits(key) && (key == "0" || key[0] != '0') && key.size() <= 10;
-        const double number = canonical ? std::stod(key) : -1;
-        if (canonical && number < 4294967295.0) indices.emplace_back(number, key);
+        if (const auto index = js::array_index(key)) indices.emplace_back(*index, key);
         else rest.push_back(key);
     }
     std::sort(indices.begin(), indices.end());
