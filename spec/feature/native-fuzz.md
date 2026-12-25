@@ -19,6 +19,7 @@ C++ 版 (`native/`) では、読み取りの誤りがメモリの破壊やプロ
   | `request_handler` | HTTP の要求 1 件 (道の振り分け・UI・WebSocket の受付) |
   | `blob_codec` | 状態 DB の圧縮した本文 |
   | `remote_url` | リモートの URL と push の引数 |
+  | `cloud_build_result` | 外部の実行役が受け渡し場所に置く `result.json` |
   | `model_reply`・`quiz_reply` | モデルの返事と、画面から来る答え |
 
 - `ctest` は `fuzz_corpus_<対象>` (ラベル `sanitize`) で見本を全件流す。コンパイラを選ばない。

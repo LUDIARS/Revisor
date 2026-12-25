@@ -24,7 +24,7 @@
     { "pathPattern": "(^|/)test/fixtures/publication-lock-holder\\.mjs$" },
     { "pathPattern": "^native/src/cli/(?:github_access|push_command|push_guard|push_guard_install)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/merge/(?:base_reconcile|base_relanding|git_publication|github_port|local_merge|manual_release|publication_records|publish_pending|release_publisher|release_service|release_version)\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/failure_code_test\\.cpp$" },
+    { "pathPattern": "^native/tests/common/test_failure_code\\.cpp$" },
     { "pathPattern": "^native/src/store/handoff_store\\.(?:cpp|hpp)$" },
     { "pathPattern": "(^|/)test/cli-release\\.test\\.mjs$" },
     { "pathPattern": "^src/(?:manual-release-channel|outgoing-history|push-destination)\\.mjs$" },
