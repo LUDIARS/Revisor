@@ -55,9 +55,9 @@ std::string iso_time(long long ms) {
     std::array<char, 64> text{};
     // Outside 0-9999 the year takes a sign and six digits.
     const bool plain = utc.year >= 0 && utc.year <= 9999;
-    const char* const format = plain ? "%s%04lld-%02d-%02dT%02d:%02d:%02d.%03dZ" : "%s%06lld-%02d-%02dT%02d:%02d:%02d.%03dZ";
-    std::snprintf(text.data(), text.size(), format, plain ? "" : (utc.year < 0 ? "-" : "+"), utc.year < 0 ? -utc.year : utc.year,
-                  utc.month, utc.day, utc.hour, utc.minute, utc.second, utc.millisecond);
+    const char* const sign = plain ? "" : (utc.year < 0 ? "-" : "+");
+    std::snprintf(text.data(), text.size(), "%s%0*lld-%02d-%02dT%02d:%02d:%02d.%03dZ", sign, plain ? 4 : 6,
+                  utc.year < 0 ? -utc.year : utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second, utc.millisecond);
     return text.data();
 }
 
