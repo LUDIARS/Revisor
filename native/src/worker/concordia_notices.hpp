@@ -28,10 +28,20 @@ namespace revisor::worker {
 
 using lapilli::Json;
 
+/** What a notice is about, so that Concordia need not read the text. */
+struct NoticeSubject {
+    /** "merged", "bypass_merged", "failed", "action_required" or "review_passed" (not merged yet). */
+    std::string event;
+    std::string repository;
+    std::int64_t pr_number = 0;
+};
+
 struct TerminalNotice {
     /** Equal for the same outcome of the same review attempt, whichever event reported it. */
     std::string key;
     std::string text;
+    /** nullopt when the PR's repository or number is not one Concordia accepts: it refuses the whole notice then. */
+    std::optional<NoticeSubject> subject{};
 };
 
 /**
@@ -48,6 +58,7 @@ struct WaitingNotice {
     std::int64_t ts = 0;
     std::int64_t attempts = 0;
     std::int64_t next_attempt_at = 0;
+    std::optional<NoticeSubject> subject{};
 };
 
 /** The table `concordia_notices` of the state DB. Thread-safety: thread-safe. */

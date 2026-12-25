@@ -13,6 +13,7 @@
 #include "lapilli/http/client.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace revisor::worker {
@@ -29,7 +30,10 @@ constexpr const char* kSchema[] = {
     "  attempts INTEGER NOT NULL DEFAULT 0,\n"
     "  next_attempt_at INTEGER NOT NULL DEFAULT 0,\n"
     "  reason TEXT,\n"
-    "  settled_at INTEGER\n"
+    "  settled_at INTEGER,\n"
+    "  event TEXT,\n"
+    "  repository TEXT,\n"
+    "  pr_number INTEGER\n"
     ")",
     "CREATE INDEX IF NOT EXISTS concordia_notices_state ON concordia_notices (state, id)",
 };
@@ -46,6 +50,18 @@ std::int64_t system_now() { return js::now_millis(); }
 /** What the text of the notice itself is at fault for: sending it again cannot help. */
 bool refused_for_good(int status) { return status == 400 || status == 413 || status == 422; }
 
+/** Concordia takes a repository name of up to 200 printable ASCII bytes without '#' and a number up to 1e9. */
+std::optional<NoticeSubject> subject_of(const std::string& event, const Json& repository, const Json& number) {
+    if (!repository.is_string() || !number.is_number()) return std::nullopt;
+    const auto& name = repository.get_ref<const std::string&>();
+    const bool plain = std::all_of(name.begin(), name.end(), [](char c) { return c > ' ' && c < '\x7f' && c != '#'; });
+    const double value = number.get<double>();
+    if (name.empty() || name.size() > 200 || !plain || !(value >= 1 && value <= 1e9) || std::floor(value) != value) {
+        return std::nullopt;
+    }
+    return NoticeSubject{event, name, static_cast<std::int64_t>(value)};
+}
+
 } // namespace
 
 std::optional<TerminalNotice> terminal_notice(const Json& pull_request) {
@@ -57,19 +73,22 @@ std::optional<TerminalNotice> terminal_notice(const Json& pull_request) {
     const bool test_ok = check_status == "test_ok";
     TerminalNotice notice;
     Json identity = Json::array({field("id")});
+    Json event;
     if (field("status") == "merged") {
-        const Json event = js::truthy(js::get(&pull_request, "bypassMerge")) ? "bypass_merged" : "merged";
+        event = js::truthy(js::get(&pull_request, "bypassMerge")) ? "bypass_merged" : "merged";
         identity.push_back("merged");
         notice.text = test_ok && event == "merged" ? review_completion_message(pull_request)
                                                    : pull_request_lifecycle_message(&event, &pull_request);
     } else if (field("status") == "open" && (test_ok || check_status == "failed" || check_status == "action_required")) {
         for (const char* key : {"jobId", "headSha", "checkStatus", "error", "reasons"}) identity.push_back(field(key));
+        event = test_ok ? Json("review_passed") : check_status;
         notice.text = review_completion_message(pull_request);
     } else {
         return std::nullopt;
     }
     notice.key = lapilli::crypto::sha256_hex(lapilli::json::stringify(identity));
     notice.text = js::slice_units(notice.text, kMaxTextUnits);
+    notice.subject = subject_of(event.get<std::string>(), field("repository"), field("number"));
     return notice;
 }
 
@@ -89,8 +108,15 @@ store::Db& NoticeOutbox::db() {
 
 bool NoticeOutbox::add(const TerminalNotice& notice) {
     std::lock_guard lock(mutex_);
-    return db().exec("INSERT INTO concordia_notices (notice_key, text, ts) VALUES (?, ?, ?) ON CONFLICT(notice_key) DO NOTHING",
-                     {notice.key, notice.text, now_()})
+    store::Params values{notice.key, notice.text, now_()};
+    if (notice.subject) {
+        values.insert(values.end(), {notice.subject->event, notice.subject->repository, notice.subject->pr_number});
+    } else {
+        values.resize(values.size() + 3); // NULL
+    }
+    return db().exec("INSERT INTO concordia_notices (notice_key, text, ts, event, repository, pr_number)"
+                     " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(notice_key) DO NOTHING",
+                     values)
                .changes
         > 0;
 }
@@ -98,10 +124,15 @@ bool NoticeOutbox::add(const TerminalNotice& notice) {
 std::optional<WaitingNotice> NoticeOutbox::front() {
     std::lock_guard lock(mutex_);
     const auto row = store::query_one(db(),
-        "SELECT id, text, ts, attempts, next_attempt_at FROM concordia_notices WHERE state = 'waiting' ORDER BY id LIMIT 1");
+        "SELECT id, text, ts, attempts, next_attempt_at, event, repository, pr_number"
+        " FROM concordia_notices WHERE state = 'waiting' ORDER BY id LIMIT 1");
     if (!row) return std::nullopt;
-    return WaitingNotice{row->integer("id"), row->text("text"), row->integer("ts"), row->integer("attempts"),
+    WaitingNotice notice{row->integer("id"), row->text("text"), row->integer("ts"), row->integer("attempts"),
                          row->integer("next_attempt_at")};
+    if (!row->is_null("event")) {
+        notice.subject = NoticeSubject{row->text("event"), row->text("repository"), row->integer("pr_number")};
+    }
+    return notice;
 }
 
 void NoticeOutbox::settle(std::int64_t id, const char* state, const std::string& reason) {
@@ -185,6 +216,11 @@ void NoticeSender::send_due() {
             Json body = Json::object();
             body["text"] = notice->text;
             body["ts"] = notice->ts;
+            if (notice->subject) {
+                body["event"] = notice->subject->event;
+                body["repository"] = notice->subject->repository;
+                body["prNumber"] = notice->subject->pr_number;
+            }
             status = deps_.post((base->ends_with('/') ? base->substr(0, base->size() - 1) : *base) + "/v1/revisor/notices",
                                 *token, lapilli::json::stringify(body), reason);
         }

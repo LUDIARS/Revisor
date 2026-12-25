@@ -141,9 +141,12 @@ token を一切保持しない。
 `POST /v1/revisor/notices` が受け取るまで残して送り直す (`native/src/worker/concordia_notices.*`)。
 
 - **送るもの:** マージした、審査を通った (マージはまだ)、差し戻した、審査が失敗した、の 4 つ。session の
-  紐付きが無い PR も送る。本文は `reviewCompletionMessage` と同じで、Concordia は 1 行目で種類を読む。
+  紐付きが無い PR も送る。文は `reviewCompletionMessage` と同じ。
   bypass のマージは審査を通っていないので、lifecycle の `bypass_merged` の本文を送る。
-- **要求:** 見出し `x-hub-token` に鍵、本文は `{text, ts}`。`ts` は結果を記録した時刻 (Unix ms)。
+- **要求:** 見出し `x-hub-token` に鍵、本文は `{text, ts, event, repository, prNumber}`。`ts` は結果を
+  記録した時刻 (Unix ms)。`event` は `merged` / `bypass_merged` / `failed` / `action_required` / `review_passed`
+  (審査を通り、マージはまだ) で、受け手は文でなくこれで分ける。リポジトリ名か番号が Concordia の受ける形で
+  ないときは、3 つとも付けず、文だけを送る。
 - **書く側と送る側:** サーバとワーカーが状態 DB の表 `concordia_notices` に書き、サーバだけが 1 秒ごとに
   見て、古い順に送る。前の知らせが届くまで、次は送らない。
 - **一度だけ:** 同じ審査の同じ結果は 1 行にまとまる。応答が失われて送り直したときも本文と `ts` が同じ
@@ -153,6 +156,9 @@ token を一切保持しない。
 - **鍵:** `revisor config concordia-notice-token set --stdin` で、持ち主が Concordia 側と同じ値を入れる。
   Revisor は鍵を作らない。鍵が無い間は、溜めも送りもせず、これまでの通知だけを出す。サーバは起動時に
   そのことを 1 行で書く。鍵が違うとき (401) は溜めたまま送り直すので、直せば届く。
+- **送らないもの:** 登録 checkout を前進させた知らせ (`checkout_published`) は無い。
+  [checkout-publication.md](./checkout-publication.md) に設計があるが、Node 版にも C++ 版にも送るコードは
+  無い。前進そのもの (`syncSourceCheckout`) は、どちらの版もマージの後に行う。
 - **判定への影響:** 書けない、届かない、のどちらも、審査とマージの結果を変えない。影運転では書かない。
 
 テストは `native/tests/concordia_notices_test.cpp` (間の空け方、鍵の違い、捨て方) と

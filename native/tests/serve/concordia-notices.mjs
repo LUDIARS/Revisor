@@ -98,6 +98,8 @@ try {
   expect("both outcomes arrive once, in order", lines.length === 2
     && lines[0] === `✅ Revisor レビュー完了: Example/Free#${away.seeded.number} は Test OK で自動マージされました。`
     && lines[1] === `🔴 Revisor レビュー完了: Example/Free#${returned?.number} はマージできません。`, lines);
+  const subjects = hub.received.map(({ event, repository, prNumber }) => `${event} ${repository} ${prNumber}`);
+  expect("they name the kind, the repository and the number", subjects.join() === `merged Example/Free ${away.seeded.number},action_required Example/Free ${returned?.number}`, subjects);
   expect("they carry when it happened", hub.received.every((notice) => Number.isInteger(notice.ts) && notice.ts < Date.now()), hub.received);
   await back.stop();
   const again = await serve("away", {});

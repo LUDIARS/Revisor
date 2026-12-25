@@ -103,7 +103,7 @@ Node 版に新しい口は足さない。
 
 | 相手 | 今の口 | 期限 | 送り直し | これから |
 |---|---|---|---|---|
-| `concordia` | `POST /v1/revisor/notices` (審査とマージの結果。鍵を設定した C++ 版だけ) | 5 秒 | 届くまで、2 秒から 60 秒まで間を空けて。7 日で捨てる | チェーンの push に置き換えて、やめる |
+| `concordia` | `POST /v1/revisor/notices` (審査とマージの結果。`event`・`repository`・`prNumber` 付き。鍵を設定した C++ 版だけ) | 5 秒 | 届くまで、2 秒から 60 秒まで間を空けて。7 日で捨てる | チェーンの push に置き換えて、やめる |
 | `concordia` | `POST /v1/sessions/:id/inject` (審査の完了) | 3 秒 | 無し | チェーンの push に置き換えて、やめる。Concordia の C++ 版は、この口に 404 を返す |
 | `concordia` | `POST /v1/chat` (PR の作成、マージ、取り下げなど) | 3 秒 | 無し | 同じ |
 | `concordia` | `POST /v1/events/release-published` | 3 秒 | 無し | `release.publish` の `announce` に残す |

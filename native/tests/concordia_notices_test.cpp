@@ -89,6 +89,39 @@ LAPILLI_TEST("the headlines are the ones Concordia reads") {
     LAPILLI_CHECK(!terminal_notice(pull_request("closed", "test_ok")));
 }
 
+LAPILLI_TEST("the kind, the repository and the number travel beside the text") {
+    Bench bench;
+    NoticeSender sender = bench.sender();
+    bench.status = 202;
+    const auto sent = [&](const Json& pr) {
+        bench.outbox.add(*terminal_notice(pr));
+        sender.pass();
+        return bench.received.back().body;
+    };
+    Json bypassed = pull_request("merged", "action_required");
+    bypassed["id"] = "lpr_2";
+    bypassed["bypassMerge"] = Json{{"reason", "復旧"}};
+    const std::vector<std::pair<Json, std::string>> cases = {
+        {pull_request("merged", "test_ok"), "merged"},
+        {bypassed, "bypass_merged"},
+        {pull_request("open", "failed"), "failed"},
+        {pull_request("open", "action_required"), "action_required"},
+        {pull_request("open", "test_ok"), "review_passed"},
+    };
+    for (const auto& [pr, event] : cases) {
+        const Json body = sent(pr);
+        LAPILLI_CHECK_EQ(body["event"].get<std::string>(), event);
+        LAPILLI_CHECK_EQ(body["repository"].get<std::string>(), std::string("Example/Tool"));
+        LAPILLI_CHECK(body["prNumber"].is_number_integer() && body["prNumber"] == 7);
+    }
+    // Concordia refuses the notice when these are not in its form, so then the text goes alone.
+    Json odd = pull_request("open", "failed");
+    odd["id"] = "lpr_3";
+    odd["repository"] = "名前 に空白";
+    const Json alone = sent(odd);
+    LAPILLI_CHECK(!alone.contains("event") && !alone.contains("repository") && !alone.contains("prNumber"));
+}
+
 LAPILLI_TEST("one outcome is one notice, a new attempt is another") {
     Bench bench;
     const Json failed = pull_request("open", "failed");
