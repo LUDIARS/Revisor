@@ -8,7 +8,8 @@
     { "pathPattern": "(^|/)src/antipattern-review\\.mjs$" },
     { "pathPattern": "(^|/)test/elegantia-antipatterns\\.test\\.mjs$" },
     { "pathPattern": "(^|/)test/antipattern-review\\.test\\.mjs$" },
-    { "pathPattern": "^contracts/(?:antipattern-report-block|fetch-elegantia-antipatterns)\\.contract\\.mjs$" }
+    { "pathPattern": "^contracts/(?:antipattern-report-block|fetch-elegantia-antipatterns)\\.contract\\.mjs$" },
+    { "pathPattern": "^native/src/worker/elegantia_antipatterns\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the review-antipattern-perspective domain: Elegantia anti-pattern catalog fetched with short timeout and cache, injected into the reviewer prompt, AP-ID findings and explicit fetch failure recorded in reviewReport.",
   "mechanics": ["bounded-external-fetch", "stale-cache-fallback", "explicit-unavailable-report"],

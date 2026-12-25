@@ -4,6 +4,7 @@
 // Calls block (one review job runs its children one after another, as the Node worker awaits them).
 #pragma once
 
+#include "lapilli/json.hpp"
 #include "lapilli/process.hpp"
 
 #include <chrono>
@@ -58,5 +59,8 @@ std::string build_trust_config(const std::optional<std::string>& user_global_con
                                const std::vector<std::string>& safe_directories);
 /** gitTrustEnv({ env, safeDirectories }): env with GIT_CONFIG_GLOBAL at the scoped trust file (or env unchanged). */
 EnvList git_trust_env(const EnvList& env, const std::vector<std::string>& safe_directories);
+
+/** A ProcessResult as the object Node's runProcess resolves with. */
+lapilli::Json process_result_json(const ProcessResult& result);
 
 } // namespace revisor::worker
