@@ -20,8 +20,6 @@ namespace {
 namespace one_shot = lapilli::one_shot;
 namespace stdfs = std::filesystem;
 
-bool is_object_like(const Json* value) { return value != nullptr && (value->is_object() || value->is_array()); }
-
 constexpr std::size_t kMaxFindings = 100;
 constexpr std::size_t kMaxTextLength = 200;
 const char* const kStateDirVar = "CODEX_SECURITY_STATE_DIR";

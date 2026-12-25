@@ -135,4 +135,39 @@ ProcessResult run(const std::string& command, const std::vector<std::string>& ar
     return run_process(request);
 }
 
+[[noreturn]] void plain_error(const std::string& message) { throw js::ThrownError("Error", message); }
+
+bool is_string(const Json* value) { return value != nullptr && value->is_string(); }
+
+std::string str_or_empty(const Json* value) { return is_string(value) ? value->get<std::string>() : ""; }
+
+/** typeof value === "object" && value !== null (arrays included). */
+bool is_object_like(const Json* value) { return value != nullptr && (value->is_object() || value->is_array()); }
+
+/** `{ key: value }` for a value that may be undefined (nullptr: the key is left out). */
+void put(Json& object, const std::string& key, const Json* value) {
+    if (value != nullptr) object[key] = *value;
+}
+
+/** The message of a caught exception, as `error instanceof Error ? error.message : String(error)`. */
+std::string message_of(const std::exception& error) { return error.what(); }
+
+/** `String(value).toLowerCase()`. */
+std::string lower(const std::string& text) { return js::to_lower_case(text); }
+
+bool contains_value(const Json& array, const Json& value) {
+    if (!array.is_array()) return false;
+    for (const Json& item : array)
+        if (js::strict_equals(&item, &value)) return true;
+    return false;
+}
+
+/** for (const x of value ?? []) over an array (other iterables are not produced by the callers). */
+std::vector<Json> iterate(const Json* value) {
+    std::vector<Json> out;
+    if (value != nullptr && value->is_array())
+        for (const Json& item : *value) out.push_back(item);
+    return out;
+}
+
 } // namespace revisor::worker::detail

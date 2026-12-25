@@ -41,5 +41,20 @@ bool utf16_less(const std::string& left, const std::string& right);
 /** Runs a command and waits for it. */
 ProcessResult run(const std::string& command, const std::vector<std::string>& args, const std::string& cwd,
                   const EnvList& env, long long timeout_ms, const std::string& stdin_data = "");
+/** throw new Error(message). */
+[[noreturn]] void plain_error(const std::string& message);
+bool is_string(const Json* value);
+std::string str_or_empty(const Json* value);
+/** typeof value === "object" && value !== null (arrays included). */
+bool is_object_like(const Json* value);
+/** `{ key: value }` for a value that may be undefined (nullptr: the key is left out). */
+void put(Json& object, const std::string& key, const Json* value);
+/** The message of a caught exception, as `error instanceof Error ? error.message : String(error)`. */
+std::string message_of(const std::exception& error);
+/** `String(value).toLowerCase()`. */
+std::string lower(const std::string& text);
+bool contains_value(const Json& array, const Json& value);
+/** for (const x of value ?? []) over an array (other iterables are not produced by the callers). */
+std::vector<Json> iterate(const Json* value);
 
 } // namespace revisor::worker::detail

@@ -64,7 +64,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 3. **5c 審査の流れ**: `runner.mjs` (通常の審査と部分検証)、 `review-work.mjs` の各段、 plan-advisor、
    pr-narrative、 Concordia からの作者の情報、 review-strategy、 Elegantia の反パターン、 test autofix。
    偽の道具一式で runner 全体を Node と突き合わせる。
-   済: `native/src/worker/review_flow` (審査の構成の選び方・段ごとの進み具合・検証用テストの領域・
+   済: `native/src/worker/review_flow.hpp` がまとめる各ファイル (審査の構成の選び方・段ごとの進み具合・検証用テストの領域・
    test autofix の繰り返し・管制プランナー (審査モデル / Augur)・PR の解説の作り直し・Elegantia の
    反パターンの取得と 10 分のキャッシュ・Concordia の作者セッション) と `native/src/worker/review_runner`
    (`runner.mjs` の全体: 使い捨て worktree・情報流出の前段検査・Anatomia の前段ゲートと解析できない
