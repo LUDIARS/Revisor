@@ -104,7 +104,11 @@ add_library(revisor_native_cli STATIC
   src/cli/file_lock.cpp
   src/cli/push_command.cpp
   src/cli/service_versions.cpp
-  src/cli/cloud_build.cpp)
+  src/cli/cloud_build.cpp
+  src/cli/cloud_build_exchange.cpp
+  src/cli/cloud_build_request.cpp
+  src/cli/cloud_build_result.cpp
+  src/cli/cloud_build_support.cpp)
 target_link_libraries(revisor_native_cli PUBLIC revisor_native_logic Lapilli::net Lapilli::crypto OpenSSL::Crypto)
 revisor_configure_target(revisor_native_cli)
 

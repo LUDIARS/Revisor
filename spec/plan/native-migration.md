@@ -180,7 +180,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
   回答、 一覧) と保存された記録・補助モデルへの指示文を Node と比べ、 互いのファイルを読み合う。
   `serve-parity.mjs` は生成を起こさない範囲のクイズの要求 (一覧・拒否・巡回) を比べる。
 - **cloud-build: CLI (`revisor cloud-build request / ingest / status`) を C++ に移す (済)**。 使うのは CLI だけ。
-  `native/src/cli/cloud_build.cpp` に依頼の組み立て (入力の検査と Git の head との照合、 依頼の digest)、
+  `native/src/cli/cloud_build*.cpp` に依頼の組み立て (入力の検査と Git の head との照合、 依頼の digest)、
   受渡しのディレクトリ (outbox・requests・results・ledger.jsonl)、 結果の形の検査と分類、 run の集計を置いた。
   `cloud-build-parity.mjs` が同じコマンドを Node と C++ に流し、 出力・終了コード・受渡しディレクトリに残る
   ファイルを比べる。
