@@ -102,6 +102,8 @@ struct LocalPrServiceOptions {
     std::function<void(const std::string& event, const Json& detail, const std::string& level)> log;
     /** Empty: no lifecycle notifier. */
     std::function<void(const std::string& event, const Json& pull_request)> notify_lifecycle;
+    /** A merge gave the PR back (conflict) without a lifecycle event. Empty: nobody is told. */
+    std::function<void(const Json& pull_request)> notify_returned;
     /** Empty: no risk notifier. */
     worker::RiskNotify notify_risk;
     /** Empty: no restart notifier. */

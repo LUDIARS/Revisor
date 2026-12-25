@@ -28,7 +28,7 @@ JSON を一つ出す。チェーンにするものは、子プロセスの運び
 | `cli.cloud-build.ingest` | `cloud-build ingest` | 外の結果を、依頼と照らして分類する | file を作る。拒否は終了コード 2 | 単発 | 同じ |
 | `cli.cloud-build.status` | `cloud-build status` | 依頼の状態を読む | なし | 単発 | 同じ |
 | `cli.version` | `version show`、`version set` | 手元の版の file を読む、書く | `set` は file を書く | 単発 | - |
-| `cli.config` | `config path`、`config github-app …`、`config discord-webhook …`、`secret set` | 暗号化した設定を読む、書く | 設定を書き換える。値は標準入力で受け、出力しない | 単発 | - |
+| `cli.config` | `config path`、`config github-app …`、`config discord-webhook …`、`config concordia-notice-token …` (C++ 版だけ)、`secret set` | 暗号化した設定を読む、書く | 設定を書き換える。値は標準入力で受け、出力しない | 単発 | - |
 | `cli.serve` | `serve`、`dw ui` | サーバを動かす | 状態 DB を開く | 常駐 | - |
 | `cli.run-worker` | `run-worker` | 審査ワーカーを動かす。サーバだけが起こす | 審査を進める | 常駐。進み具合は [local-pr.submit](./local-pr.md#local-prsubmit) に出す | - |
 

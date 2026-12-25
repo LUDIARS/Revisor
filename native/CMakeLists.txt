@@ -184,7 +184,7 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_server_store)
 
   # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
-  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp
+  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp src/worker/concordia_notices.cpp
     src/worker/worker_spawn_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
   revisor_configure_target(revisor_native_worker_store)
@@ -249,6 +249,7 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(quiz_service revisor_native_quiz)
     revisor_add_test(worker_spawn revisor_native_worker_store)
     revisor_add_test(db_port revisor_native_store)
+    revisor_add_test(concordia_notices revisor_native_worker_store)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   endif()
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)

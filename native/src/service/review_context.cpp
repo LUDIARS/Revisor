@@ -179,7 +179,8 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
       jobs_(options_.env),
       coordination_(options_.coordination ? options_.coordination
                                           : std::make_shared<ReviewCoordination>(store_.path() + ".publication")),
-      post_(worker::default_notice_post()) {
+      post_(worker::default_notice_post()),
+      outbox_(store_.path(), store::resolve_db_target(options_.env)) {
     reporter_store_.get_pull_request = [this](const Json& id) { return store_.get_pull_request(id); };
     reporter_store_.update_pull_request = [this](const Json& id, const Json& patch) {
         store_.update_pull_request(id, optional_patch(patch));
@@ -199,6 +200,7 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
         if (service_) service_->auto_merge_if_eligible(id);
     };
     reporter_options.notify_completion = [this](const Json& pull_request) {
+        tell_concordia(pull_request);
         worker::deliver_completion_notice(
             reporter_store_, pull_request,
             [this](const Json& current) {
@@ -208,6 +210,8 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
             js::iso_now, {});
     };
     reporter_options.notify_review_status = [this](const std::string& event, const Json& pull_request) {
+        // A passed review may go straight on to the merge: its completion notice tells which.
+        if (event == "review_failed") tell_concordia(pull_request);
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
     };
     if (options_.quiet) {
@@ -242,7 +246,9 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     service_options.publication_coordinator = &coordination_->publications;
     service_options.activity = coordination_->activity;
     service_options.defer_preparation = true;
+    service_options.notify_returned = [this](const Json& pull_request) { tell_concordia(pull_request); };
     service_options.notify_lifecycle = [this](const std::string& event, const Json& pull_request) {
+        tell_concordia(pull_request);
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
     };
     service_options.notify_review_restart = [this](const Json& pull_request, const std::string& reason) {
@@ -253,6 +259,7 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
         });
     };
     if (options_.quiet) {
+        service_options.notify_returned = {};
         service_options.notify_lifecycle = [](const std::string&, const Json&) {};
         service_options.notify_review_restart = [](const Json&, const std::string&) {};
         service_options.notify_risk = [](const std::string&, const Json&) { return std::string("unavailable"); };
@@ -262,12 +269,22 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     service_ = std::make_unique<LocalPrService>(std::move(service_options));
 }
 
+void ReviewContext::tell_concordia(const Json& pull_request) {
+    try {
+        if (!cli::config::has_concordia_notice_token(options_.env)) return;
+        if (const auto notice = worker::terminal_notice(pull_request)) outbox_.add(*notice);
+    } catch (const std::exception& error) {
+        std::cerr << "Revisor could not write a notice for Concordia: " << error.what() << "\n" << std::flush;
+    }
+}
+
 ReviewContext::~ReviewContext() { close(); }
 
 void ReviewContext::close() {
     std::lock_guard lock(calls_);
     if (closed_) return;
     closed_ = true;
+    outbox_.close();
     store_.close();
     jobs_.close();
 }

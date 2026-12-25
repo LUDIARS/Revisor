@@ -13,6 +13,7 @@
 #include "service/local_pr_service.hpp"
 #include "store/job_store.hpp"
 #include "store/state_store.hpp"
+#include "worker/concordia_notices.hpp"
 #include "worker/local_reporter.hpp"
 #include "worker/notices.hpp"
 #include "worker/worker_spawn.hpp"
@@ -101,6 +102,9 @@ public:
     void close();
 
 private:
+    /** Writes the PR's outcome for Concordia's notice route when a key is configured. Never throws. */
+    void tell_concordia(const Json& pull_request);
+
     ReviewContextOptions options_;
     store::LocalPrStore store_;
     store::JobStore jobs_;
@@ -110,6 +114,7 @@ private:
     std::shared_ptr<ReviewCoordination> coordination_;
     std::unique_ptr<LocalPrService> service_;
     worker::NoticePost post_;
+    worker::NoticeOutbox outbox_;
     std::mutex calls_;
     bool closed_ = false;
 };

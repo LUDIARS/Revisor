@@ -22,6 +22,7 @@
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
+#include "worker/concordia_notices.hpp"
 #include "worker/workspace.hpp"
 #include "worker/worker_spawn.hpp"
 
@@ -286,6 +287,23 @@ int run_serve(const std::vector<std::string>& args) {
         http.start();
         RetentionSchedule retention(env, state.path(), jobs.path(), store::resolve_db_target(env));
 
+        // The notices for Concordia, the worker's included, leave from here until it has taken each.
+        worker::NoticeOutbox outbox(state.path(), store::resolve_db_target(env));
+        worker::NoticeSenderDeps sender_deps;
+        sender_deps.outbox = &outbox;
+        sender_deps.token = [env] { return cli::config::optional_concordia_notice_token(env); };
+        sender_deps.base_url = [cwd] {
+            const Json enabled(true);
+            return worker::optional_concordia_url(cwd, &enabled);
+        };
+        sender_deps.post = worker::default_hub_post();
+        sender_deps.log = log_line;
+        worker::NoticeSender sender(std::move(sender_deps));
+        worker::NoticeSchedule notices(sender);
+        if (!cli::config::has_concordia_notice_token(env)) {
+            log_line("Revisor writes no notices for Concordia: no key is configured (revisor config concordia-notice-token set --stdin).");
+        }
+
         std::signal(SIGINT, on_stop_signal);
         std::signal(SIGTERM, on_stop_signal);
         std::cout << "Revisor: http://127.0.0.1:" << bound << "/\n" << std::flush;
@@ -316,6 +334,7 @@ int run_serve(const std::vector<std::string>& args) {
         }
         while (!g_stop_requested.load()) std::this_thread::sleep_for(200ms);
 
+        notices.stop();
         retention.stop();
         events.attach(nullptr);
         http.stop();

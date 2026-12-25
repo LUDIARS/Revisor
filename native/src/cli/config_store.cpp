@@ -410,6 +410,41 @@ void remove_discord_webhook_url(const Env& env) {
     write_config(file);
 }
 
+bool has_concordia_notice_token(const Env& env) {
+    const ConfigFile file = read_config(env);
+    return !js::nullish(secret(file, "concordiaNoticeToken"));
+}
+
+void write_concordia_notice_token(std::string_view token, const Env& env) {
+    const std::string value = js::trim(token);
+    // It travels as an HTTP header value.
+    const bool printable = std::all_of(value.begin(), value.end(), [](char c) { return c > ' ' && c < '\x7f'; });
+    if (value.empty() || value.size() > 512 || !printable) {
+        throw CliError("Concordia notice token must be 1 to 512 printable ASCII characters without spaces.");
+    }
+    ConfigFile file = read_config(env);
+    const std::string master = read_or_create_master_key(file.path, env);
+    set_property(file, "secrets", "concordiaNoticeToken", encrypt_string(value, master));
+    write_config(file);
+}
+
+void remove_concordia_notice_token(const Env& env) {
+    ConfigFile file = read_config(env);
+    delete_property(file, "secrets", "concordiaNoticeToken");
+    write_config(file);
+}
+
+std::optional<std::string> optional_concordia_notice_token(const Env& env) {
+    const ConfigFile file = read_config(env);
+    const Json* blob = secret(file, "concordiaNoticeToken");
+    if (js::nullish(blob)) return std::nullopt;
+    try {
+        return decrypt_string(blob, read_master_key(file.path, env));
+    } catch (const std::exception&) {
+        throw CliError("Concordia notice token could not be decrypted.");
+    }
+}
+
 void write_github_app_credentials(std::string_view raw_app_id, std::string_view raw_private_key, const Env& env) {
     const std::string app_id = js::trim(raw_app_id);
     const std::string private_key = js::trim(raw_private_key);

@@ -112,6 +112,11 @@ public:
 private:
     HttpResponse handle_api(HttpRequest& request, const std::string& host, const std::string& pathname,
                             const std::string& search);
+    /**
+     * POST /v1/local-prs/:id/verification (the workflow token) and /api/local-prs/:id/verification (the page's
+     * session token): an accepted Augur run on the PR's current head.
+     */
+    HttpResponse record_verification(HttpRequest& request, const std::string& encoded_id);
     std::optional<HttpResponse> handle_cli_api(HttpRequest& request, const std::string& pathname);
     std::optional<HttpResponse> handle_quiz(HttpRequest& request, const std::string& pathname,
                                             const std::string& search, std::string_view prefix);

@@ -610,7 +610,7 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | Augur が、受理したテスト実行を PR に付ける |
-| 口 | サービス間 transport (番号は未割り当て)。今は `POST /api/local-prs/:id/verification` |
+| 口 | サービス間 transport (番号は未割り当て)。今は `POST /v1/local-prs/:id/verification` (workflow token。C++ 版だけ)、`POST /api/local-prs/:id/verification` (画面の印) |
 | 版 | 1 |
 | 認証と認可 | `augur` のサービスの資格だけ |
 | 副作用 | `externalVerification` を上書きする |
@@ -622,7 +622,7 @@ local-pr.publish-pending
 
 応答: `recordedAt:Time, current:真偽`。
 
-今の口は、起動のたびに変わる画面用の印 (`x-revisor-session`) を求める。Augur はそれを送れないので、**今は必ず 403 になる** (Augur `native/src/ledger/flag.cpp`、Revisor `native/src/server/request_handler.cpp` の `handle_ui`)。`number` を受けるのは、Augur が番号から Id を引くために一覧を読まなくて済むようにするため。
+`/api` の口は、起動のたびに変わる画面用の印 (`x-revisor-session`) を求めるので、Augur からは呼べない。Augur は `/v1` の口を workflow token で呼ぶ。番号から Id を引く一覧も `GET /v1/local-prs` で読む (Augur `native/src/ledger/flag.cpp` は、まだ `/api` の口を呼んでいる)。`number` を受けるのは、Augur が番号から Id を引くために一覧を読まなくて済むようにするため。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|

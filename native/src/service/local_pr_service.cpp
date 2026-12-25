@@ -924,7 +924,8 @@ Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json&
             record["at"] = now();
             patch["mergeConflictAfterReview"] = std::move(record);
         }
-        options_.store->update_pull_request(id, patch);
+        const Json returned = options_.store->update_pull_request(id, patch);
+        if (options_.notify_returned) options_.notify_returned(returned);
         throw;
     } catch (const merge::StaleReviewError& error) {
         record_failure(error);

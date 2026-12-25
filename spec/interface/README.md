@@ -43,7 +43,7 @@ Node 版に新しい口は足さない。
 | [`local-pr.promote`](./local-pr.md#local-prpromote) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.bypass-review.record`](./local-pr.md#local-prbypass-reviewrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/bypass-reviewed` | 単発 | 1000 / - | あり | `cli` |
-| [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (未割り当て)。今は `POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
+| [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
 | [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (運び方は未確定) | 1000 / 120000 | なし | `browser` |
 | [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (運び方は未確定) | 1000 / 120000 | なし | `browser` |
 
@@ -103,6 +103,7 @@ Node 版に新しい口は足さない。
 
 | 相手 | 今の口 | 期限 | 送り直し | これから |
 |---|---|---|---|---|
+| `concordia` | `POST /v1/revisor/notices` (審査とマージの結果。鍵を設定した C++ 版だけ) | 5 秒 | 届くまで、2 秒から 60 秒まで間を空けて。7 日で捨てる | チェーンの push に置き換えて、やめる |
 | `concordia` | `POST /v1/sessions/:id/inject` (審査の完了) | 3 秒 | 無し | チェーンの push に置き換えて、やめる。Concordia の C++ 版は、この口に 404 を返す |
 | `concordia` | `POST /v1/chat` (PR の作成、マージ、取り下げなど) | 3 秒 | 無し | 同じ |
 | `concordia` | `POST /v1/events/release-published` | 3 秒 | 無し | `release.publish` の `announce` に残す |

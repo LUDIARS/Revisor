@@ -80,6 +80,8 @@ function run(command, argv, { env, input }) {
       stdout: Buffer.concat(out).toString("utf8"),
       stderr: Buffer.concat(err).toString("utf8"),
     }));
+    // A command that needs no input may be gone before its stdin is closed (EPIPE).
+    child.stdin.on("error", () => {});
     child.stdin.end(input ?? "");
   });
 }
@@ -875,6 +877,10 @@ for (const testCase of cases) {
       for (const side of [result.node, result.native]) {
         if (side.code === 1 && side.stderr.startsWith("Error: ")) side.stderr = "Error: <JSON.parse failure>\n";
       }
+    }
+    // The native CLI alone has the key for Concordia's notices (spec/plan/native-migration.md, known differences).
+    if (testCase.name.startsWith("help")) {
+      result.native.stdout = result.native.stdout.replace(/^ {2}revisor config concordia-notice-token .*\n/gm, "");
     }
     if (process.env.PARITY_SHOW) process.stdout.write(`== ${testCase.name}\n${JSON.stringify(result.node)}\n`);
     compared += 1;
