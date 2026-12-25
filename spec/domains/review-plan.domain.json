@@ -24,7 +24,8 @@
     { "pathPattern": "^src/verification-test-domains\\.mjs$" },
     { "pathPattern": "^test/(?:autofix-empty-commit|partial-verification-analyze-first|verification-test-domains)\\.test\\.mjs$" },
     { "pathPattern": "^test/helpers/model-role-map\\.mjs$" },
-    { "pathPattern": "^contracts/(?:experience-evidence-for-review-report|forced-review-model-role|reviewer-model-role)\\.contract\\.mjs$" }
+    { "pathPattern": "^contracts/(?:experience-evidence-for-review-report|forced-review-model-role|reviewer-model-role)\\.contract\\.mjs$" },
+    { "pathPattern": "^native/fuzz/worker/fuzz_model_reply\\.cpp$" }
   ],
   "cardTemplate": "Summarise the review-plan domain: stage selection, reviewer model/effort strategy, bounded autofix, capacity fallback, validation mode, partial verification evidence reuse, and PR narrative reconciliation.",
   "mechanics": [

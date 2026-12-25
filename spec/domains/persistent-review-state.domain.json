@@ -29,7 +29,8 @@
     { "pathPattern": "^src/(?:retention|state-copy)/[^/]+\\.mjs$" },
     { "pathPattern": "^scripts/state-(?:db-copy|retention)\\.mjs$" },
     { "pathPattern": "^test/(?:local-pr-merged-dedupe|pull-request-review-report|revisor-retention-contract-sqlite|state-db-copy|state-retention)\\.test\\.mjs$" },
-    { "pathPattern": "^test/(?:helpers/state-copy-fixture|shared/revisor-retention-contract)\\.mjs$" }
+    { "pathPattern": "^test/(?:helpers/state-copy-fixture|shared/revisor-retention-contract)\\.mjs$" },
+    { "pathPattern": "^native/fuzz/store/fuzz_blob_codec\\.cpp$" }
   ],
   "cardTemplate": "Summarise the \"persistent-review-state\" domain: shared SQLite PR/job records, database creation and migration, WAL/busy-timeout concurrency, and the boundary between persistence and review execution.",
   "mechanics": [

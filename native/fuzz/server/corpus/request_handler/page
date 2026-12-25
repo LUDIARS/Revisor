@@ -1,0 +1,3 @@
+GET
+/dashboard?x=%00
+

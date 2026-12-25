@@ -1,0 +1,9 @@
+GET
+/v1/pr-events
+Connection: Upgrade
+Upgrade: websocket
+Origin: http://127.0.0.1:4240
+Sec-WebSocket-Protocol: chat, revisor-session.session
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+Sec-WebSocket-Version: 13
+
