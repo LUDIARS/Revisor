@@ -7,7 +7,7 @@
 #include "common/node_path.hpp"
 #include "common/node_process.hpp"
 #include "lapilli/one_shot.hpp"
-#include "worker/registered_checks.hpp"
+#include "worker/node_tools.hpp"
 #include "worker/support.hpp"
 
 #include <stdexcept>

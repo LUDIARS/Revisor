@@ -4,11 +4,18 @@
 
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
+#include "common/js_string.hpp"
 #include "common/js_value.hpp"
+#include "common/node_path.hpp"
+#include "lapilli/fs.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 namespace revisor::worker::detail {
+
+namespace stdfs = std::filesystem;
 
 [[noreturn]] void type_error(const std::string& message) { js::throw_type_error(message); }
 
@@ -77,5 +84,55 @@ std::string join_words(const std::vector<std::string>& parts, const std::string&
 }
 
 Json or_null(const Json* value) { return js::nullish(value) ? Json(nullptr) : *value; }
+
+bool file_exists(const std::string& path) {
+    std::error_code error;
+    return stdfs::exists(lapilli::fs::from_utf8(node_path::resolve({path})), error);
+}
+
+std::optional<std::string> read_text(const std::string& path) {
+    try {
+        return js::decode_utf8_lossy(lapilli::fs::read_file_or_throw(lapilli::fs::from_utf8(node_path::resolve({path})),
+                                                                     std::size_t{1} << 31));
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+std::string lower_ascii(std::string_view text) {
+    std::string out(text);
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    return out;
+}
+
+/** JS default sort order (UTF-16 code units) for two UTF-8 strings. */
+bool utf16_less(const std::string& left, const std::string& right) {
+    const auto units = [](char32_t cp) { return cp >= 0x10000 ? 0xD800 + ((cp - 0x10000) >> 10) : cp; };
+    const auto a = js::code_points(left);
+    const auto b = js::code_points(right);
+    const std::size_t n = std::min(a.size(), b.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        if (a[i] == b[i]) continue;
+        const char32_t ua = units(a[i]);
+        const char32_t ub = units(b[i]);
+        if (ua != ub) return ua < ub;
+        // Both supplementary with the same high surrogate: the low surrogates order as the code points.
+        return a[i] < b[i];
+    }
+    return a.size() < b.size();
+}
+
+ProcessResult run(const std::string& command, const std::vector<std::string>& args, const std::string& cwd,
+                  const EnvList& env, long long timeout_ms, const std::string& stdin_data) {
+    ProcessRequest request;
+    request.command = command;
+    request.args = args;
+    request.cwd = cwd;
+    request.env = env;
+    request.stdin_data = stdin_data;
+    request.timeout = std::chrono::milliseconds(timeout_ms);
+    return run_process(request);
+}
 
 } // namespace revisor::worker::detail

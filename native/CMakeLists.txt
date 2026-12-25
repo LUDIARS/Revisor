@@ -122,6 +122,12 @@ add_library(revisor_native_worker STATIC
   src/worker/workspace.cpp
   src/worker/review_checkout.cpp
   src/worker/registered_checks.cpp
+  src/worker/check_options.cpp
+  src/worker/db_credentials.cpp
+  src/worker/node_tools.cpp
+  src/worker/registered_tests.cpp
+  src/worker/augur_checks.cpp
+  src/worker/cpp_code_checks.cpp
   src/worker/anatomia_review.cpp
   src/worker/security_scan.cpp
   src/worker/codex_runtime.cpp

@@ -39,7 +39,8 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    native 経路・Claude の容量判定)。 偽の実行ファイル (偽 claude / codex / anatomia / augur) を PATH に
    置き、 渡した引数・標準入力と結果の読み方を突き合わせる。 Praesidium の前段検査は段 6 の判断まで
    Node の `praesidium` を別プロセスで呼ぶ (推奨。 C++ にするかは段 6 で決める)。
-   前半は済: `native/src/worker/registered_checks` と `revisor-native checks`。 登録テストの実行
+   前半は済: `native/src/worker/registered_checks` (一連の流れ。 各検査は `registered_tests`・
+   `augur_checks`・`cpp_code_checks`、 環境変数は `db_credentials`) と `revisor-native checks`。 登録テストの実行
    (cwd の外への脱出・データベースの資格情報の出し入れ・本番用の環境変数の除去・失敗出力の 12 KiB の
    末尾と秘密の行の伏せ字・Windows の submodule の再試行)、 setup の判定、 Augur のバスと台帳・実行の
    証拠・時間切れ、 Praesidium の前段検査、 Anatomia の C++ コード検査 (書いた行の判定)、 依存の行の
