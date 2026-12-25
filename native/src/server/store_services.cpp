@@ -220,7 +220,7 @@ bool StoreServices::has(std::string_view name) {
     // createRequestHandler's optional members, as `startRevisor` passes them.
     return name == "localPrService.store" || name == "localPrService.store.listRepositories"
         || name == "localPrService.getRepository" || name == "localPrService.readReviewReports"
-        || name == "reviewWorkers" || name == "reviewWorkers.progress" || name == "pullRequestDiffs";
+        || name == "reviewWorkers" || name == "reviewWorkers.progress";
 }
 
 Json StoreServices::call(std::string_view name, const Json& args, std::string* identity) {
