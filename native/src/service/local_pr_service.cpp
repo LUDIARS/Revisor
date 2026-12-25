@@ -154,7 +154,8 @@ Json LocalPrService::reuse_submitted_pull_request(const Json& existing, const Js
             known.insert(url == nullptr ? std::string("\x01undefined") : url->dump());
         }
         Json added = Json::array();
-        for (const Json& link : coalesce(get(submission, "sourceLinks"), Json::array())) {
+        const Json submitted_links = coalesce(get(submission, "sourceLinks"), Json::array());
+        for (const Json& link : submitted_links) {
             const Json* url = get(link, "url");
             if (known.count(url == nullptr ? std::string("\x01undefined") : url->dump()) == 0) added.push_back(link);
         }
