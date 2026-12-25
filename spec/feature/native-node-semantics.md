@@ -39,3 +39,13 @@ JavaScript や OS の規則を各自で書き直さないようにする。値�
 - ファイル・子プロセス・JSON を読む関数は、読めなかったことを値なしで返し、扱いを呼ぶ側に任せる。
 - 審査ワーカーの 2 つ以上のファイルが使うものだけを `native/src/worker/support` に置く。
   1 つのファイルだけが使うものは、そのファイルの中に置く。
+- 審査ワーカーの外でも決まりは同じで、置き場所だけが違う。HTTP の受付は `server/json_values`、
+  ローカル PR の書き込みは `service/local_pr_values`、審査の結果を PR へ書き戻す所は `worker/reporter_values` に置く。
+
+## SPEC-NATIVE-NODE-HTTP-ANSWERS: HTTP の答えと失敗の読み替え
+
+- 答えには必ず `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` を付ける。
+- JSON の本文は、値の無い (undefined) 項目を落としてから文字列にする。
+- 失敗は `{ error, code? }` で返す。`code` は、投げた側が付けたときだけ入れる。
+  番号は、道が決めていればそれ、失敗が 404 か 409 の答えを自分で持てばその答え、どちらも無ければ 400 にする。
+- 要求の本文は大きさの上限を先に確かめる。上限を超えたとき、JSON として読めないときは、Node と同じ文面で断る。
