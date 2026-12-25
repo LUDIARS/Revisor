@@ -210,6 +210,7 @@ if(REVISOR_NATIVE_SQLITE)
     src/store/job_store.cpp
     src/store/handoff_store.cpp
     src/store/event_feed.cpp
+    src/store/exclusive_file.cpp
     src/store/retention.cpp
     src/store/log_file_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_store PUBLIC revisor_native_cli vendor_sqlite PRIVATE vendor_zlib)
@@ -304,6 +305,7 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(quiz/quiz_service DOMAIN service-quiz LIBRARIES revisor_native_quiz)
     revisor_add_test(worker/worker_spawn DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker_store)
     revisor_add_test(store/db_port DOMAIN persistent-review-state LIBRARIES revisor_native_store)
+    revisor_add_test(store/exclusive_file DOMAIN persistent-review-state LIBRARIES revisor_native_store)
     revisor_add_test(worker/concordia_notices DOMAIN pr-notification LIBRARIES revisor_native_worker_store)
     revisor_add_test(server/worker_event_relay DOMAIN ui-http-boundary LIBRARIES revisor_native_server_store)
     revisor_add_test(chain/review_chain DOMAIN review-chain LIBRARIES revisor_native_chain)
