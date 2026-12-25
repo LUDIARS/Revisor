@@ -7,6 +7,7 @@
 
 #include "cli/context.hpp"
 #include "lapilli/json.hpp"
+#include "worker/review_fallback.hpp"
 #include "worker/review_flow.hpp"
 
 #include <functional>
@@ -57,9 +58,6 @@ struct RunnerDeps {
 
 /** createPrReviewRunner's defaults: the real stages, this process's environment. */
 RunnerDeps default_runner_deps(const std::string& cwd);
-
-/** runReviewWithCapacityFallback(options, execute, { forcedModel }). */
-Json run_review_with_capacity_fallback(const Json& options, const ReviewCall& execute, const Json* forced_model);
 
 /** createPrReviewRunner(deps)(request): the gate result. Throws js::ThrownError like the Node runner. */
 Json run_pr_review(const RunnerDeps& deps, const Json& request);

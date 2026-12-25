@@ -5,7 +5,7 @@
   "templateRules": [],
   "membership": [
     { "pathPattern": "^native/src/chain/" },
-    { "pathPattern": "^native/tests/review_chains?_test\\.cpp$" }
+    { "pathPattern": "^native/tests/chain/" }
   ],
   "cardTemplate": "Summarise the review-chain domain: an append-only journal written by the review worker, the unit tree rebuilt from it alone, and the ledger that answers a page's start, read and cancel requests across server restarts.",
   "mechanics": ["append-only-review-journal", "deterministic-tree-replay", "restart-stable-chain-ledger"],

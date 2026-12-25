@@ -161,5 +161,5 @@ token を一切保持しない。
   無い。前進そのもの (`syncSourceCheckout`) は、どちらの版もマージの後に行う。
 - **判定への影響:** 書けない、届かない、のどちらも、審査とマージの結果を変えない。影運転では書かない。
 
-テストは `native/tests/concordia_notices_test.cpp` (間の空け方、鍵の違い、捨て方) と
+テストは `native/tests/worker/test_concordia_notices.cpp` (間の空け方、鍵の違い、捨て方) と
 `native/tests/serve/concordia-notices.mjs` (Concordia の代役を止めて戻し、Revisor も再起動する)。
