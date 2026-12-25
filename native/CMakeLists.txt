@@ -20,6 +20,15 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(REVISOR_NATIVE_TESTS "Build the Revisor native tests" ON)
+# Every target gets coverage, ASan and UBSan, dependencies included, so this comes before all of them.
+option(REVISOR_NATIVE_FUZZ "Build the libFuzzer entries in fuzz/ (Clang only)" OFF)
+if(REVISOR_NATIVE_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_C_COMPILER_ID STREQUAL "Clang" OR MSVC)
+    message(FATAL_ERROR "REVISOR_NATIVE_FUZZ needs Clang (libFuzzer) for C and C++")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RevisorNativeDependencies.cmake")
 
@@ -260,3 +269,6 @@ if(REVISOR_NATIVE_TESTS)
     set_tests_properties(revisor.native.version PROPERTIES PASS_REGULAR_EXPRESSION "\"boost\":\"1\\.87\\.0\"")
   endif()
 endif()
+
+# Fuzz entries: the corpus runs under ctest, and the libFuzzer executables with REVISOR_NATIVE_FUZZ.
+add_subdirectory(fuzz)

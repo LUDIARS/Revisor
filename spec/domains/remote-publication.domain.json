@@ -29,7 +29,8 @@
     { "pathPattern": "(^|/)test/cli-release\\.test\\.mjs$" },
     { "pathPattern": "^src/(?:manual-release-channel|outgoing-history|push-destination)\\.mjs$" },
     { "pathPattern": "^test/outgoing-history\\.test\\.mjs$" },
-    { "pathPattern": "^contracts/(?:allows-merge-index-lock-recovery|create-local-release-tag|install-push-guard|manual-release-local-api|outgoing-range-args|resolve-destination-remotes)\\.contract\\.mjs$" }
+    { "pathPattern": "^contracts/(?:allows-merge-index-lock-recovery|create-local-release-tag|install-push-guard|manual-release-local-api|outgoing-range-args|resolve-destination-remotes)\\.contract\\.mjs$" },
+    { "pathPattern": "^native/fuzz/cli/fuzz_remote_url\\.cpp$" }
   ],
   "cardTemplate": "Summarise the remote-publication domain: approved squash publication, prepared-ref recovery, remote divergence protection, and optional human-selected major/minor Release creation.",
   "mechanics": [

@@ -1,0 +1,7 @@
+POST
+/api/config
+Origin: http://evil.example
+Cookie: a=b
+Cookie: c
+
+{

@@ -22,7 +22,8 @@
     { "pathPattern": "^native/src/service/local_pr_service\\.(?:cpp|hpp)$" },
     { "pathPattern": "^src/cloud-build/[^/]+\\.mjs$" },
     { "pathPattern": "^test/cloud-build-exchange\\.test\\.mjs$" },
-    { "pathPattern": "^contracts/(?:augur-block-timeout-registration|update-repository-notify)\\.contract\\.mjs$" }
+    { "pathPattern": "^contracts/(?:augur-block-timeout-registration|update-repository-notify)\\.contract\\.mjs$" },
+    { "pathPattern": "^native/fuzz/server/fuzz_api_contracts\\.cpp$" }
   ],
   "cardTemplate": "Summarise the \"local-pr-lifecycle\" domain: ローカル PR の status 遷移 (open → merged / closed)、終局の拒否規則、取り下げの波及先、読み取り時の判定導出。",
   "mechanics": [
