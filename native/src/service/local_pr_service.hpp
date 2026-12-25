@@ -16,6 +16,7 @@
 #include "lapilli/json.hpp"
 
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -59,6 +60,19 @@ struct MergeCall {
     Json bypass;
 };
 
+/** What is running right now, shared by the services of one process (each works on its own connections). */
+struct MergeActivity {
+    std::mutex mutex;
+    std::set<std::string> merging;
+    bool sweeping = false;
+};
+
+/** What prepare_queued_review found. */
+struct QueuedReviewPreparation {
+    /** Set when the head conflicts with the base: the review is not run. */
+    std::optional<std::string> conflict;
+};
+
 struct LocalPrServiceOptions {
     store::LocalPrStore* store = nullptr;
     ReviewQueuePort queue;
@@ -93,6 +107,14 @@ struct LocalPrServiceOptions {
     /** Empty: no restart notifier. */
     std::function<void(const Json& pull_request, const std::string& reason)> notify_review_restart;
     merge::PublicationCoordinator* publication_coordinator = nullptr;
+    /** Empty: this service's own. */
+    std::shared_ptr<MergeActivity> activity;
+    /**
+     * true: a submission only records the PR and the job; the review worker prepares the merge
+     * repository and probes the base (prepare_queued_review) before it runs the review. false: both
+     * happen before the submission answers, as in src/local-pr-service.mjs.
+     */
+    bool defer_preparation = false;
     /** new Date().toISOString(). */
     std::function<std::string()> now;
     /** process.stderr.write. */
@@ -101,8 +123,8 @@ struct LocalPrServiceOptions {
 
 /**
  * The write paths of a local PR: submit, re-review, close, merge, auto-merge.
- * Thread-safety: thread-compatible (ReviewContext runs the calls one at a time). The lock only keeps a
- * merge or a sweep from starting while the same one runs.
+ * Thread-safety: thread-compatible (ReviewContext runs the calls one at a time), except
+ * prepare_queued_review. Services that share a MergeActivity see each other's running merges and sweep.
  */
 class LocalPrService {
 public:
@@ -122,6 +144,14 @@ public:
     Json merge_pull_request(const Json& id, const Json& options);
     Json sweep_auto_merge();
     Json auto_merge_if_eligible(const Json& id);
+    /** The records prepare_queued_review needs ({ repository, pullRequest }), or null when the request asks for none. */
+    Json queued_review_source(const Json& request);
+    /**
+     * The preparation a deferred submission left to the worker: the merge repository, the review base
+     * and, for a new submission, the early conflict probe. Only git and the disk, no store access, so it
+     * may run beside other calls. Throws when the repository cannot be prepared.
+     */
+    [[nodiscard]] QueuedReviewPreparation prepare_queued_review(const Json& request, const Json& source) const;
 
     [[nodiscard]] const std::optional<std::string>& lifecycle_lock_path() const noexcept { return lifecycle_lock_path_; }
 
@@ -136,7 +166,7 @@ private:
     };
 
     Json reuse_submitted_pull_request(const Json& existing, const Json& submission, const Json& repository);
-    Json probe_base_mergeability(const Json& repository, const Json& pull_request);
+    Json probe_base_mergeability(const Json& repository, const Json& pull_request) const;
     bool reviewed_content_unchanged(const Json& repository, const Json& pull_request, const Json& refs);
     bool admit_stale_requeue(const Json& id, const Json& head_sha);
     Json requeue(const Json& pull_request, RequeueOptions options);
@@ -158,9 +188,6 @@ private:
 
     LocalPrServiceOptions options_;
     std::optional<std::string> lifecycle_lock_path_;
-    std::mutex state_;
-    bool sweeping_ = false;
-    std::set<std::string> merging_;
 };
 
 } // namespace revisor::service

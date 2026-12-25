@@ -25,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace revisor::service {
 
@@ -43,10 +44,18 @@ LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, cons
 void announce_lifecycle(const std::string& event, const Json& pull_request, store::LocalPrStore& store,
                         const cli::Env& env, const std::string& cwd, const worker::NoticePost& post);
 
+/** What the contexts of one process share: the publication order and the merges that are running. */
+struct ReviewCoordination {
+    explicit ReviewCoordination(std::optional<std::string> publication_lock_path)
+        : publications(std::move(publication_lock_path)), activity(std::make_shared<MergeActivity>()) {}
+    merge::PublicationCoordinator publications;
+    std::shared_ptr<MergeActivity> activity;
+};
+
 struct ReviewContextOptions {
     cli::Env env = cli::Env::current();
     std::string cwd;
-    /** Empty: ensure_review_worker (the persistent queue's default). */
+    /** Empty: ensure_review_worker; a quiet context wakes none. */
     std::function<void(const std::string& jobs_path)> start_worker;
     /** onWorkerError: a failed wake never fails the submission (the server writes it to stderr). */
     std::function<void(const std::exception&)> on_worker_error;
@@ -58,6 +67,8 @@ struct ReviewContextOptions {
      * auto-merge.
      */
     bool quiet = false;
+    /** Empty: this context's own (a process with one context). */
+    std::shared_ptr<ReviewCoordination> coordination;
 };
 
 /**
@@ -77,6 +88,8 @@ public:
     worker::LocalPrReporter& reporter() { return *reporter_; }
     worker::ReporterStore reporter_store() const { return reporter_store_; }
     LocalPrService& service() { return *service_; }
+    /** For a further context in this process. */
+    std::shared_ptr<ReviewCoordination> coordination() const { return coordination_; }
 
     /**
      * The server's write calls ("localPrService.submitPullRequest", ...), one at a time on this
@@ -94,7 +107,7 @@ private:
     worker::ReporterStore reporter_store_;
     std::unique_ptr<worker::LocalPrReporter> reporter_;
     std::unique_ptr<worker::PersistentReviewQueue> queue_;
-    merge::PublicationCoordinator coordinator_;
+    std::shared_ptr<ReviewCoordination> coordination_;
     std::unique_ptr<LocalPrService> service_;
     worker::NoticePost post_;
     std::mutex calls_;

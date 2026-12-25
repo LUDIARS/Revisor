@@ -200,6 +200,14 @@ ReviewWorkerOutcome run_review_worker(ReviewWorkerDeps deps) {
             try {
                 locked([&] { reporter.running(job); });
                 const Json request = job.contains("request") ? job["request"] : Json();
+                if (deps.preparer.load && deps.preparer.prepare) {
+                    const Json source = locked([&] { return deps.preparer.load(request); });
+                    if (const std::optional<std::string> conflict = deps.preparer.prepare(request, source)) {
+                        locked([&] { deps.jobs.settle(id, "completed", Json()); });
+                        locked([&] { reporter.conflicted(job, *conflict); });
+                        return;
+                    }
+                }
                 const Json result = deps.run_pr(runner, request);
                 locked([&] { deps.jobs.settle(id, "completed", Json()); });
                 locked([&] { reporter.completed(with_field(job, "result", result)); });

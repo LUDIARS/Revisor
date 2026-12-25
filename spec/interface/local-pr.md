@@ -183,7 +183,7 @@ local-pr.submit
 
 | 項目 | 内容 |
 |---|---|
-| 今の口 | `POST /v1/local-prs`、`POST /api/local-prs`。git と待ち行列を済ませてから 202 で `{pullRequest}` を返す。判定は `GET /v1/local-prs` を繰り返して読む |
+| 今の口 | `POST /v1/local-prs`、`POST /api/local-prs`。C++ 版は、head の確認と待ち行列への記録だけを済ませて 202 で `{pullRequest}` を返す。複製の用意と衝突の確認は審査ワーカーが先に行い、衝突なら `action_required` になる (Node 版は、どちらも済ませてから返す)。判定は `GET /v1/local-prs` を繰り返して読む |
 | 今の相手 | Concordia (`native/src/pr/revisor_write.cpp`、待ちは 15 秒)、画面、CLI (`pr submit`)。Lictor は Concordia 経由で、「15 秒で時間切れ」の文を読んでいる (`cpp/src/pr_submit.cpp`) |
 | 変わること | 受け付けた番号が 1 秒で返る。「結果不明、再送禁止」が無くなる (同じ `chain` で読み直せる)。判定は push で届く。完了の知らせ (`/v1/sessions/:id/inject`、`/v1/chat`) は要らなくなる |
 | 並べて動かす間 | Concordia、画面、CLI の三つが移るまで今の口を残す。呼び出しが 14 日間無いことを確かめ、K.M. の了承を得て消す |

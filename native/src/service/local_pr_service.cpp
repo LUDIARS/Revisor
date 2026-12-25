@@ -16,6 +16,7 @@
 #include "merge/checkout_sync.hpp"
 #include "merge/merge_errors.hpp"
 #include "merge/release_publisher.hpp"
+#include "worker/merge_repository.hpp"
 #include "worker/review_checkout.hpp"
 #include "worker/review_flow.hpp"
 #include "worker/workspace.hpp"
@@ -196,6 +197,7 @@ LocalPrService::LocalPrService(LocalPrServiceOptions options) : options_(std::mo
     if (options_.store == nullptr || !options_.queue.submit) {
         js::throw_type_error("Local PR service requires a state store and review queue.");
     }
+    if (!options_.activity) options_.activity = std::make_shared<MergeActivity>();
     if (!options_.now) options_.now = js::iso_now;
     if (!options_.write_stderr) options_.write_stderr = [](const std::string&) {};
     if (!options_.store->path().empty()) lifecycle_lock_path_ = options_.store->path() + ".lifecycle";
@@ -337,6 +339,11 @@ Json LocalPrService::submit_pull_request(const Json& submission) {
     if (!creation.created) return reuse_submitted_pull_request(creation.pull_request, submission, repository);
     const Json& pull_request = creation.pull_request;
     announce_lifecycle("created", pull_request);
+    if (options_.defer_preparation) {
+        Json first_review = Json::object();
+        first_review["probeConflict"] = true;
+        return enqueue(repository, pull_request, false, true, first_review);
+    }
     const Json probe = probe_base_mergeability(repository, pull_request);
     if (js::equals(get(probe, "status"), "conflict")) {
         Json patch = Json::object();
@@ -347,7 +354,7 @@ Json LocalPrService::submit_pull_request(const Json& submission) {
     return enqueue(repository, pull_request, false, true, Json::object());
 }
 
-Json LocalPrService::probe_base_mergeability(const Json& repository, const Json& pull_request) {
+Json LocalPrService::probe_base_mergeability(const Json& repository, const Json& pull_request) const {
     if (!options_.probe_mergeability) return nullptr;
     try {
         const Json merge_repository = options_.prepare_merge(repository, pull_request, options_.store->path());
@@ -408,8 +415,8 @@ Json LocalPrService::close_pull_request(const Json& id, const Json& options) {
         fail("Closing a local PR requires a reason (it is what makes the withdrawal reviewable).");
     }
     {
-        const std::lock_guard<std::mutex> guard(state_);
-        if (merging_.count(text(&id)) > 0) {
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        if (options_.activity->merging.count(text(&id)) > 0) {
             fail("A local PR being merged cannot be closed; wait for the merge to finish.");
         }
     }
@@ -641,6 +648,18 @@ bool LocalPrService::has_active_review_job(const Json& pull_request_id, bool unk
 Json LocalPrService::enqueue(const Json& repository, const Json& pull_request, bool force, bool announce_failure,
                              const Json& request_options) {
     try {
+        if (options_.defer_preparation) {
+            // The path the worker's prepare_queued_review will fill; nothing runs git here.
+            const Json state_path = options_.store->path();
+            Json review_repository = js::spread_copy(repository);
+            review_repository["rootPath"] = worker::resolve_merge_repository_path(repository, &state_path);
+            Json request = review_request(repository, review_repository, pull_request, request_options);
+            Json preparation = Json::object();
+            preparation["probeConflict"] = js::truthy(get(request_options, "probeConflict"));
+            request["preparation"] = std::move(preparation);
+            options_.queue.submit(request, force);
+            return options_.store->get_pull_request(*get(pull_request, "id"));
+        }
         const Json review_repository = options_.prepare_merge(repository, pull_request, options_.store->path());
         options_.refresh_review_base(review_repository, coalesce(get(pull_request, "baseRef"), undefined()));
         options_.queue.submit(review_request(repository, review_repository, pull_request, request_options), force);
@@ -653,6 +672,34 @@ Json LocalPrService::enqueue(const Json& repository, const Json& pull_request, b
         throw;
     }
     return options_.store->get_pull_request(*get(pull_request, "id"));
+}
+
+Json LocalPrService::queued_review_source(const Json& request) {
+    const Json* preparation = get(request, "preparation");
+    if (preparation == nullptr || !preparation->is_object()) return nullptr;
+    Json source = Json::object();
+    source["repository"] = options_.store->get_repository(coalesce(get(request, "repository"), undefined()));
+    source["pullRequest"] = options_.store->get_pull_request(coalesce(get(request, "localPrId"), undefined()));
+    if (missing(source["repository"])) fail("Repository '" + text(get(request, "repository")) + "' is not registered.");
+    if (missing(source["pullRequest"])) fail("Local PR '" + text(get(request, "localPrId")) + "' was not found.");
+    return source;
+}
+
+QueuedReviewPreparation LocalPrService::prepare_queued_review(const Json& request, const Json& source) const {
+    QueuedReviewPreparation prepared;
+    if (missing(source)) return prepared;
+    const Json& repository = source.at("repository");
+    const Json& pull_request = source.at("pullRequest");
+    if (js::truthy(js::get(get(request, "preparation"), "probeConflict"))) {
+        const Json probe = probe_base_mergeability(repository, pull_request);
+        if (js::equals(get(probe, "status"), "conflict")) {
+            prepared.conflict = text(get(probe, "reason"));
+            return prepared;
+        }
+    }
+    const Json review_repository = options_.prepare_merge(repository, pull_request, options_.store->path());
+    options_.refresh_review_base(review_repository, coalesce(get(pull_request, "baseRef"), undefined()));
+    return prepared;
 }
 
 // ---- merging ----
@@ -749,12 +796,12 @@ Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json&
     if (missing(repository)) fail("Repository '" + text(get(pull_request, "repository")) + "' is not registered.");
     const std::string key = text(&id);
     {
-        const std::lock_guard<std::mutex> guard(state_);
-        merging_.insert(key);
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        options_.activity->merging.insert(key);
     }
     Finally release{[this, key] {
-        const std::lock_guard<std::mutex> guard(state_);
-        merging_.erase(key);
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        options_.activity->merging.erase(key);
     }};
     const bool is_bypass = js::truthy(&bypass);
     Json merge_root_path = nullptr;
@@ -900,13 +947,13 @@ Json LocalPrService::sweep_auto_merge() {
     summary["merged"] = 0;
     summary["failed"] = 0;
     {
-        const std::lock_guard<std::mutex> guard(state_);
-        if (sweeping_) return summary;
-        sweeping_ = true;
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        if (options_.activity->sweeping) return summary;
+        options_.activity->sweeping = true;
     }
     Finally release{[this] {
-        const std::lock_guard<std::mutex> guard(state_);
-        sweeping_ = false;
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        options_.activity->sweeping = false;
     }};
     int attempted = 0;
     int merged_count = 0;

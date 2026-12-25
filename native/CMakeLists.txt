@@ -190,7 +190,7 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_worker_store)
 
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
-  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp
+  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp src/service/review_lanes.cpp
     src/service/pull_request_diffs.cpp)
   target_link_libraries(revisor_native_service PUBLIC revisor_native_merge revisor_native_worker_store revisor_native_store)
   revisor_configure_target(revisor_native_service)
@@ -240,10 +240,12 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(ui_pages revisor_native_server)
   revisor_add_test(review_scheduler revisor_native_worker)
   set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
+  revisor_add_test(review_runner revisor_native_worker)
   revisor_add_test(plan_scheduler revisor_native_worker)
   revisor_add_test(plan_executor revisor_native_worker)
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE)
+    revisor_add_test(quiz_service revisor_native_quiz)
     revisor_add_test(worker_spawn revisor_native_worker_store)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   endif()

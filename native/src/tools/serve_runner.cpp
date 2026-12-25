@@ -17,7 +17,7 @@
 #include "quiz/quiz_service.hpp"
 #include "quiz/quiz_store.hpp"
 #include "service/pull_request_diffs.hpp"
-#include "service/review_context.hpp"
+#include "service/review_lanes.hpp"
 #include "store/job_store.hpp"
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
@@ -163,7 +163,7 @@ Json argument(const Json& args, std::size_t index) {
 }
 
 /** GET /v1/service-versions: { services, cwd, repositories } with the release state of this server. */
-Json collect_versions(service::ReviewContext& context, const Json& args) {
+Json collect_versions(service::ReviewLanes& context, const Json& args) {
     const Json input = argument(args, 0);
     std::vector<std::string> selectors;
     for (const Json& service : input.at("services")) selectors.push_back(js::to_string(&service));
@@ -208,7 +208,7 @@ int run_serve(const std::vector<std::string>& args) {
         store::LocalPrStore state(env, std::move(state_options));
         store::JobStore jobs(env);
         state.ready();
-        // The write calls go through the review context on its own connections, as createReviewContext
+        // The write calls go through review contexts on their own connections, as createReviewContext
         // gives startRevisor its LocalPrService; the server never runs a review itself.
         service::ReviewContextOptions context_options;
         context_options.env = env;
@@ -217,7 +217,7 @@ int run_serve(const std::vector<std::string>& args) {
         context_options.on_worker_error = [](const std::exception& error) {
             std::cerr << "Revisor could not start a review worker: " << error.what() << "\n" << std::flush;
         };
-        service::ReviewContext context(std::move(context_options));
+        service::ReviewLanes context(std::move(context_options));
         // Quizzes live in their own DB; generation runs on the auxiliary model inside this process.
         server::StoreServices* services_ref = nullptr;
         quiz::QuizStore quiz_store(quiz::QuizStoreOptions{quiz::resolve_quiz_db_path(env), {}, {}});
