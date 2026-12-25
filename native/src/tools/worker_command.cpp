@@ -9,6 +9,7 @@
 #include "lapilli/fs.hpp"
 #include "lapilli/process.hpp"
 #include "store/db_port.hpp"
+#include "store/event_feed.hpp"
 #include "store/job_store.hpp"
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
@@ -20,6 +21,7 @@
 
 #include <filesystem>
 #include <iostream>
+#include <optional>
 
 namespace revisor::tools {
 
@@ -74,11 +76,16 @@ int drain_review_queue(const cli::Env& env, bool quiet) {
         const std::string cwd = std::filesystem::current_path().string();
         const Json settings = cli::config::read_settings(env);
 
+        // The server tells the pages what this process changes (server/worker_event_relay.hpp).
+        std::optional<store::EventFeed> changes;
+        if (!quiet) changes.emplace(store::resolve_state_anchor_path(env), store::resolve_db_target(env));
+
         // createReviewContext: the worker's reporter goes on to the auto-merge when a review lands.
         service::ReviewContextOptions context_options;
         context_options.env = env;
         context_options.cwd = cwd;
         context_options.quiet = quiet;
+        if (changes) context_options.on_event = [&changes](const Json& event) { changes->publish(event); };
         service::ReviewContext context(std::move(context_options));
         store::LocalPrStore& state = context.store();
         store::JobStore& jobs = context.jobs();

@@ -8,6 +8,7 @@
 // review restart and the completion notice (Concordia session inject, recorded on the PR).
 #pragma once
 
+#include "chain/review_journal.hpp"
 #include "cli/context.hpp"
 #include "merge/publication_records.hpp"
 #include "service/local_pr_service.hpp"
@@ -102,6 +103,8 @@ public:
     void close();
 
 private:
+    /** The queued jobs of the same lane that came before `job`. */
+    std::int64_t jobs_ahead(const Json& job);
     /** Writes the PR's outcome for Concordia's notice route when a key is configured. Never throws. */
     void tell_concordia(const Json& pull_request);
 
@@ -115,6 +118,7 @@ private:
     std::unique_ptr<LocalPrService> service_;
     worker::NoticePost post_;
     worker::NoticeOutbox outbox_;
+    chain::ReviewJournal journal_;
     std::mutex calls_;
     bool closed_ = false;
 };

@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -153,6 +154,13 @@ struct OpenOptions {
     TransactionLimits limits{};
     Clock clock{};
 };
+
+/**
+ * The first `size` bytes of the file, or nullopt while this process has a port open on it. On POSIX, closing any
+ * descriptor of a file drops every lock the process holds on it, SQLite's included: another process then takes itself
+ * for the last user, deletes the WAL, and the open ports read "file is not a database".
+ */
+std::optional<std::string> read_header_unless_open(const std::string& path, std::size_t size);
 
 /** The port over one SQLite connection. */
 class Db final : public Executor {

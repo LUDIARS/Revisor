@@ -269,7 +269,7 @@ release.state.read
 | 項目 | 内容 |
 |---|---|
 | 目的 | 版の file が無いリポジトリに、最初の版を置く |
-| 口 | HTTPS (画面)。今は `POST /api/releases/:id/initialize`。チェーン (運び方は未確定) |
+| 口 | HTTPS (画面)。今は `POST /api/releases/:id/initialize`。チェーン (HTTPS と WebSocket) |
 | 版 | 1 |
 | 認証と認可 | 画面の共通の決まり |
 | 副作用 | 手元の base に commit を一つ作る。**GitHub へは送らない** |

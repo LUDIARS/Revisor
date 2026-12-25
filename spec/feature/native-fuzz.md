@@ -17,6 +17,7 @@ C++ 版 (`native/`) では、読み取りの誤りがメモリの破壊やプロ
   | `host_policy` | Host ヘッダと許可するホストの設定 |
   | `api_contracts` | API の本文 (提出・再審査・登録・検証の記録・リリース) |
   | `request_handler` | HTTP の要求 1 件 (道の振り分け・UI・WebSocket の受付) |
+  | `websocket_reader` | 画面が WebSocket で送るバイト列 (フレームの分割・マスク・長さ) |
   | `blob_codec` | 状態 DB の圧縮した本文 |
   | `remote_url` | リモートの URL と push の引数 |
   | `cloud_build_result` | 外部の実行役が受け渡し場所に置く `result.json` |

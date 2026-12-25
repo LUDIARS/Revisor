@@ -3,6 +3,7 @@
 #     (config encryption, GitHub App JWT), net on (HTTP server / clients; it fetches the pinned
 #     Boost 1.87 headers, which also give Boost.Regex), one_shot on (claude -p / codex exec until
 #     Nexus takes the launch over). It brings Lorica, nlohmann_json 3.11.3 and OpenSSL.
+#   - Portus: the lib/portus submodule. Only the chains (src/chain) use it.
 #   - OpenSSL 3 or later.
 #   - SQLite amalgamation 3.47.2 (the revisor.db state; same archive as Excubitor native).
 # Boost's archive holds non-ASCII path names: configure under a UTF-8 locale (LANG=C.UTF-8),
@@ -27,6 +28,21 @@ add_subdirectory("${REVISOR_LAPILLI_DIR}" "${CMAKE_BINARY_DIR}/_deps/lapilli-bui
 # Third-party headers are system headers (AIFormat RULE_CODE_CPP C4.3), so our warnings stop at them.
 get_target_property(revisor_json_includes nlohmann_json INTERFACE_INCLUDE_DIRECTORIES)
 set_target_properties(nlohmann_json PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${revisor_json_includes}")
+
+# --- Portus (the chains of AIFormat protocol/stateful-process-chain.md) --------------------------
+set(REVISOR_PORTUS_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib/portus/cpp" CACHE PATH
+    "Portus C++ sources (default: the lib/portus submodule)")
+if(NOT EXISTS "${REVISOR_PORTUS_DIR}/include/portus/chain_json.hpp")
+  message(FATAL_ERROR "Revisor native: ${REVISOR_PORTUS_DIR} is missing or too old; run `git submodule update --init lib/portus`")
+endif()
+# Portus asks for an installed Lorica; answer with the one Lapilli brought.
+file(WRITE "${CMAKE_BINARY_DIR}/find/lorica/LoricaConfig.cmake" "set(Lorica_FOUND TRUE)\n")
+file(WRITE "${CMAKE_BINARY_DIR}/find/lorica/LoricaConfigVersion.cmake" "set(PACKAGE_VERSION_COMPATIBLE TRUE)\n")
+set(Lorica_DIR "${CMAKE_BINARY_DIR}/find/lorica" CACHE PATH "" FORCE)
+set(PORTUS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(PORTUS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(PORTUS_WITH_POSTGRES OFF CACHE STRING "" FORCE)
+add_subdirectory("${REVISOR_PORTUS_DIR}" "${CMAKE_BINARY_DIR}/_deps/portus-build" EXCLUDE_FROM_ALL)
 
 # --- Boost.Regex (header-only in 1.87, from the Boost headers Lapilli fetched) -----------------
 add_library(vendor_boost_regex INTERFACE)

@@ -5,6 +5,7 @@
 #include "common/js_ops.hpp"
 #include "common/numbers.hpp"
 
+#include "chain/review_chains.hpp"
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
@@ -14,15 +15,18 @@
 #include "server/request_handler.hpp"
 #include "server/store_services.hpp"
 #include "server/ui_pages.hpp"
+#include "server/worker_event_relay.hpp"
 #include "quiz/quiz_service.hpp"
 #include "quiz/quiz_store.hpp"
 #include "service/pull_request_diffs.hpp"
 #include "service/review_lanes.hpp"
+#include "store/event_feed.hpp"
 #include "store/job_store.hpp"
 #include "store/retention.hpp"
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
 #include "worker/concordia_notices.hpp"
+#include "worker/review_worker.hpp"
 #include "worker/workspace.hpp"
 #include "worker/worker_spawn.hpp"
 
@@ -38,6 +42,7 @@
 #include <filesystem>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -138,6 +143,54 @@ private:
     std::thread thread_;
 };
 
+/** The sockets of the pages, joined to the ledger of the chains. */
+class ScreenSockets {
+public:
+    explicit ScreenSockets(chain::ReviewChains& chains) : chains_(chains) {}
+
+    void attach(server::HttpServer* http) {
+        const std::lock_guard lock(mutex_);
+        http_ = http;
+    }
+    server::WebSocketHandler handler() {
+        return {[this](std::uint64_t id) { open(id); },
+                [this](std::uint64_t id, const std::string& text) {
+                    if (const auto screen = screen_of(id)) chains_.message(*screen, text);
+                },
+                [this](std::uint64_t id) {
+                    if (const auto screen = screen_of(id)) chains_.disconnect(*screen);
+                    const std::lock_guard lock(mutex_);
+                    screens_.erase(id);
+                }};
+    }
+
+private:
+    void open(std::uint64_t id) {
+        const std::uint64_t screen = chains_.connect({[this, id](const std::string& message) { send(id, message); }, [this, id] { end(id); }});
+        const std::lock_guard lock(mutex_);
+        screens_[id] = screen;
+    }
+    std::optional<std::uint64_t> screen_of(std::uint64_t id) {
+        const std::lock_guard lock(mutex_);
+        const auto found = screens_.find(id);
+        return found == screens_.end() ? std::nullopt : std::optional(found->second);
+    }
+    void send(std::uint64_t id, const std::string& message) {
+        const std::lock_guard lock(mutex_);
+        if (http_ != nullptr) http_->send(id, message);
+    }
+    void end(std::uint64_t id) {
+        const std::lock_guard lock(mutex_);
+        if (http_ != nullptr) http_->end(id);
+    }
+
+    chain::ReviewChains& chains_;
+    /** Taken inside the ledger's lock, never around a call of the ledger. */
+    std::mutex mutex_;
+    std::map<std::uint64_t, std::uint64_t> screens_;
+    server::HttpServer* http_ = nullptr;
+};
+
 /** The PR event fan-out (PrEventStream): store events go to every open /v1/pr-events socket. */
 class EventFanOut {
 public:
@@ -162,6 +215,8 @@ private:
 Json argument(const Json& args, std::size_t index) {
     return args.is_array() && index < args.size() ? args[index] : Json(Json::value_t::discarded);
 }
+
+server::JsonAnswer answer_of(portus::ChainHttpAnswer answer) { return {answer.status, std::move(answer.body)}; }
 
 /** GET /v1/service-versions: { services, cwd, repositories } with the release state of this server. */
 Json collect_versions(service::ReviewLanes& context, const Json& args) {
@@ -267,7 +322,34 @@ int run_serve(const std::vector<std::string>& args) {
         server::StoreServices services(state, jobs, std::move(services_options));
         services_ref = &services;
 
+        // The reviews the pages follow as chains. The worker writes how they go; its presence lock tells whether one is left.
+        store::JobStore chain_jobs(env);
+        chain::ReviewChainsOptions chain_options;
+        chain_options.state_path = state.path();
+        chain_options.target = store::resolve_db_target(env);
+        chain_options.start_review = [&context](const std::string& id, const Json& retry_options) {
+            return context.call("localPrService.retryPullRequest", Json::array({id, retry_options})).value_or(Json());
+        };
+        chain_options.is_over = [&chain_jobs](const std::string& job_id) {
+            if (cli::is_lock_held(worker::worker_presence_path(chain_jobs.path()))) return false;
+            const Json job = chain_jobs.get(job_id);
+            const Json* status = js::get(&job, "status");
+            return !js::equals(status, "queued") && !js::equals(status, "running");
+        };
+        chain_options.log = log_line;
+        chain::ReviewChains chains(std::move(chain_options));
+
+        ScreenSockets screens(chains);
+
         server::RequestHandlerOptions options;
+        options.chains.start_review = [&chains](const std::string& id, const std::string& body) { return answer_of(chains.start(id, body)); };
+        options.chains.read = [&chains](std::string_view chain, std::string_view call, std::string_view query) {
+            return answer_of(chains.read(chain, call, query));
+        };
+        options.chains.cancel = [&chains](std::string_view chain, std::string_view call, const std::string& body) {
+            return answer_of(chains.cancel(chain, call, body));
+        };
+        options.chains.current = [&chains](const std::string& local_pr_id) { return chains.current(local_pr_id); };
         options.env = env;
         options.cwd = cwd;
         options.session_token = lapilli::crypto::base64url_encode(lapilli::crypto::random_bytes(24));
@@ -279,12 +361,17 @@ int run_serve(const std::vector<std::string>& args) {
 
         server::HttpServerOptions server_options;
         server_options.port = static_cast<std::uint16_t>(port);
+        server_options.sockets = screens.handler();
         server::HttpServer http(
             server_options, [&router](server::HttpRequest& request) { return router.handle(request); },
             [&router](const server::HttpRequest& request) { return router.upgrade(request); });
         const std::uint16_t bound = http.listen();
         events.attach(&http);
+        screens.attach(&http);
         http.start();
+        // What the review worker writes reaches the pages from here: it is another process.
+        store::EventFeed worker_events(state.path(), store::resolve_db_target(env));
+        server::WorkerEventRelay relay(worker_events, [&events](const Json& event) { events.publish(event); }, log_line);
         RetentionSchedule retention(env, state.path(), jobs.path(), store::resolve_db_target(env));
 
         // The notices for Concordia, the worker's included, leave from here until it has taken each.
@@ -336,7 +423,10 @@ int run_serve(const std::vector<std::string>& args) {
 
         notices.stop();
         retention.stop();
+        relay.stop();
         events.attach(nullptr);
+        chains.stop();
+        screens.attach(nullptr);
         http.stop();
         http.wait();
         // A generation still running ends with the process, as Node's does; its quiz is settled as

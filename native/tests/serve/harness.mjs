@@ -68,7 +68,7 @@ export async function serve(name, sources, seed, configure) {
   writeWorkflowToken(WORKFLOW_TOKEN, environment);
   const store = new LocalPrStore({ path: join(directory, "revisor.db"), database: resolveDbTarget({}), legacyPath: join(directory, "revisor.state.json") });
   for (const [repository, source] of Object.entries(sources)) {
-    await store.registerRepository({ repository, rootPath: source.path, baseRef: "main", testCases: [{ name: "unit", command: "true" }] });
+    await store.registerRepository({ repository, rootPath: source.path, baseRef: "main", testCases: source.testCases ?? [{ name: "unit", command: "true" }] });
   }
   const seeded = seed ? await seed(store) : null;
   await store.close();
@@ -99,7 +99,8 @@ export async function serve(name, sources, seed, configure) {
   };
   const submit = (head_ref) => send("POST", "/v1/local-prs", { repository: "Example/Free", title: `${head_ref} の提出`,
     body: "## 実装内容\n- 変更\n\n## 受け入れ条件\n- 動く", head_ref, author: "author" });
-  return { directory, seeded, send, submit, stop };
+  const page = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
+  return { directory, port, seeded, send, submit, stop, page };
 }
 
 export const waitFor = async (check, ms) => {

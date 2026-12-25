@@ -19,8 +19,6 @@ using lapilli::Json;
 
 /** A callback that takes one JS object (a checkpoint, a progress record, a narrative). */
 using RecordCall = std::function<void(const Json& record)>;
-/** runTests(options) with onCheckStarted / onCheckResult. */
-using TestsCall = std::function<Json(const Json& options, const RecordCall& on_started, const RecordCall& on_result)>;
 /** scheduleWork(work, { priority, reviewLane, onProgress }). */
 using ScheduleCall = std::function<Json(const Json& work, const Json& options, const ProgressCall& on_progress)>;
 
@@ -51,6 +49,8 @@ struct RunnerDeps {
     RecordCall on_review_ci_started;
     RecordCall on_review_ci_result;
     RecordCall on_narrative_reconciled;
+    /** LocalPrReporter::review_step: where the review is. Empty: nobody asks. */
+    RecordCall on_review_step;
     std::function<Json(const std::string& cwd)> fetch_antipatterns;
 };
 

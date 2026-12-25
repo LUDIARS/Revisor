@@ -65,6 +65,10 @@ export const STYLES = `
     .stage-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
     .stage-list li { display: flex; gap: 8px; align-items: baseline; font-size: .9rem; }
     .stage-list .stage-mark { width: 1.4em; flex: none; font-weight: 600; }
+    .review-units { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+    .review-units li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: .9rem; }
+    .review-units .depth-1 { padding-left: 1.4em; }
+    .review-units .depth-2 { padding-left: 2.8em; }
     .factor-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
     .factor-list li { display: flex; gap: 10px; font-size: .9rem; }
     .factor-list .points { min-width: 3.2em; text-align: right; color: #f5c66b; font-variant-numeric: tabular-nums; }

@@ -233,6 +233,12 @@ void LocalPrReporter::announce_review_status(const std::string& event, const Jso
 
 void LocalPrReporter::queued(const Json& job) {
     const Json* request = member(&job, "request");
+    const Json local_pr_id = value_or(member(request, "localPrId"), Json());
+    if (options_.journal) {
+        const Json before = store_.get_pull_request(local_pr_id);
+        const Json* previous = member(&before, "jobId");
+        if (!js::nullish(previous) && !js::strict_equals(previous, member(&job, "id"))) superseded(*previous);
+    }
     Json report_input = Json::object();
     put(report_input, "attemptId", member(&job, "id"));
     put(report_input, "headSha", member(request, "headSha"));
@@ -243,11 +249,18 @@ void LocalPrReporter::queued(const Json& job) {
     patch["checkStatus"] = "queued";
     patch["reviewLane"] = value_or(member(request, "reviewLane"), "standard");
     patch["reviewReport"] = create_review_report(report_input);
-    store_.update_pull_request(value_or(member(request, "localPrId"), Json()), patch);
+    store_.update_pull_request(local_pr_id, patch);
+    if (!options_.journal) return;
+    Json fact = {{"type", "queued"}, {"lane", patch["reviewLane"]}};
+    if (options_.jobs_ahead) fact["ahead"] = options_.jobs_ahead(job);
+    tell(member(&job, "id"), std::move(fact), &local_pr_id);
 }
 
 void LocalPrReporter::running(const Json& job) {
-    if (!is_current(job)) return;
+    if (!is_current(job)) {
+        superseded(value_or(member(&job, "id"), nullptr));
+        return;
+    }
     const Json* request = member(&job, "request");
     const Json id = value_or(member(request, "localPrId"), Json());
     const Json pull_request = store_.get_pull_request(id);
@@ -293,6 +306,8 @@ void LocalPrReporter::running(const Json& job) {
     patch["checkStatus"] = "running";
     put(patch, "reviewReport", ptr(report));
     store_.update_pull_request(id, patch);
+    tell(member(&job, "id"), {{"type", "ended"}, {"step", "queue"}}, &id);
+    tell_step(job, "begun", "workspace");
 }
 
 void LocalPrReporter::review_stage_started(const Json& checkpoint) {
@@ -415,7 +430,10 @@ void LocalPrReporter::narrative_reconciled(const Json& local_pr_id, const Json& 
 }
 
 void LocalPrReporter::completed(const Json& job) {
-    if (!is_current(job)) return;
+    if (!is_current(job)) {
+        superseded(value_or(member(&job, "id"), nullptr));
+        return;
+    }
     const Json* request = member(&job, "request");
     const Json* result = member(&job, "result");
     const Json id = value_or(member(request, "localPrId"), Json());
@@ -461,18 +479,19 @@ void LocalPrReporter::completed(const Json& job) {
         event["tone"] = anatomia_gate_tone(member(gate, "status"));
         store_.append_pull_request_event(id, event);
     }
+    tell(member(&job, "id"),
+         {{"type", "verdict"}, {"checkStatus", patch["checkStatus"]}, {"reasons", array_items(&patch["reasons"]).size()}}, &id);
     announce_review_status(passed ? "review_passed" : "review_failed", id);
-    if (options_.after_completed) {
-        try {
-            options_.after_completed(id);
-        } catch (...) {
-        }
-    }
+    continue_after(job, id, passed);
+    tell(member(&job, "id"), {{"type", "closed"}}, &id);
     announce(id);
 }
 
 void LocalPrReporter::failed(const Json& job) {
-    if (!is_current(job)) return;
+    if (!is_current(job)) {
+        superseded(value_or(member(&job, "id"), nullptr));
+        return;
+    }
     const Json* request = member(&job, "request");
     const Json id = value_or(member(request, "localPrId"), Json());
     const Json pull_request = store_.get_pull_request(id);
@@ -492,19 +511,18 @@ void LocalPrReporter::failed(const Json& job) {
     const Json finished = finish_unrun_stages(ptr(updated), job, "Not run because the review worker failed.", now());
     put(patch, "reviewReport", ptr(finished));
     store_.update_pull_request(id, patch);
+    tell(member(&job, "id"), {{"type", "failed"}}, &id);
     announce_review_status("review_failed", id);
     const Json* risk = member(request, "riskReassessment");
-    if (risk != nullptr && risk->is_boolean() && risk->get<bool>() && options_.after_completed) {
-        try {
-            options_.after_completed(id);
-        } catch (...) {
-        }
-    }
+    if (risk != nullptr && risk->is_boolean() && risk->get<bool>()) continue_after(job, id, false);
     announce(id);
 }
 
 void LocalPrReporter::conflicted(const Json& job, const std::string& reason) {
-    if (!is_current(job)) return;
+    if (!is_current(job)) {
+        superseded(value_or(member(&job, "id"), nullptr));
+        return;
+    }
     const Json* request = member(&job, "request");
     const Json id = value_or(member(request, "localPrId"), Json());
     const Json pull_request = store_.get_pull_request(id);
@@ -523,6 +541,8 @@ void LocalPrReporter::conflicted(const Json& job, const std::string& reason) {
     const Json finished = finish_unrun_stages(ptr(updated), job, "Not run because the head conflicts with its base.", now());
     put(patch, "reviewReport", ptr(finished));
     store_.update_pull_request(id, patch);
+    tell(member(&job, "id"), {{"type", "verdict"}, {"checkStatus", patch["checkStatus"]}, {"reasons", 1}}, &id);
+    tell(member(&job, "id"), {{"type", "closed"}}, &id);
     announce_review_status("review_failed", id);
     announce(id);
 }

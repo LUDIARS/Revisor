@@ -4,6 +4,7 @@
 
 #include "lapilli/json.hpp"
 #include "worker/plan_advisor.hpp"
+#include "worker/review_steps.hpp"
 #include "worker/workspace.hpp"
 
 #include <functional>
@@ -32,6 +33,9 @@ struct PartialInput {
     ReviewCall run_review;
     long long reviewer_timeout_ms = 0;
     std::string repo_path;
+    /** Never null; it outlives the call. */
+    const StepReport* steps = nullptr;
+    TestSteps* test_steps = nullptr;
 };
 
 /** runPartialVerification(input): the gate result, with the stages that did not run taken from before. */

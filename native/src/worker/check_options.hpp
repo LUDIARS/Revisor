@@ -32,6 +32,8 @@ struct CheckOptions {
     std::function<void(int)> wait;
     std::function<void(const Json&)> on_check_started;
     std::function<void(const Json&)> on_check_result;
+    /** The tests as units of the review's chain (test_units.hpp). One call at a time, from any thread. */
+    std::function<void(const Json&)> on_unit;
 };
 
 } // namespace revisor::worker

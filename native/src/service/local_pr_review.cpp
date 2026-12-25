@@ -338,13 +338,19 @@ Json LocalPrService::abandon_stalled_review(const Json& pull_request) {
     patch["checkStatus"] = "failed";
     patch["error"] = reason;
     options_.store->update_pull_request(*get(pull_request, "id"), patch);
-    return options_.jobs->abandon_for_local_pr(get(pull_request, "id"), &reason);
+    return abandon_jobs(pull_request, reason.get<std::string>());
 }
 
 Json LocalPrService::settle_obsolete_review_jobs(const Json& pull_request, const std::string& reason) {
     if (options_.jobs == nullptr) return Json::array();
+    return abandon_jobs(pull_request, reason);
+}
+
+Json LocalPrService::abandon_jobs(const Json& pull_request, const std::string& reason) {
     const Json text_reason = reason;
-    return options_.jobs->abandon_for_local_pr(get(pull_request, "id"), &text_reason);
+    Json jobs = options_.jobs->abandon_for_local_pr(get(pull_request, "id"), &text_reason);
+    if (options_.notify_abandoned) options_.notify_abandoned(jobs);
+    return jobs;
 }
 
 bool LocalPrService::has_active_review_job(const Json& pull_request_id, bool unknown_is_active) {

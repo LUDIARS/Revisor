@@ -124,13 +124,12 @@ worker::HttpTransport scripted_transport(Script& script) {
 }
 
 /** The scripted tests operation: each check of its answer goes to the two callbacks first. */
-Json scripted_tests(Script& script, const Json& options, const std::function<void(const Json&)>& on_started,
-                    const std::function<void(const Json&)>& on_result) {
+Json scripted_tests(Script& script, const Json& options, const worker::TestCalls& calls) {
     const Json result = script.perform("tests", options);
     if (result.is_array())
         for (const Json& check : result) {
-            if (on_started) on_started(check);
-            if (on_result) on_result(check);
+            if (calls.on_check_started) calls.on_check_started(check);
+            if (calls.on_check_result) calls.on_check_result(check);
         }
     return result;
 }
@@ -149,10 +148,7 @@ worker::RunnerDeps scripted_runner_deps(Script& script, const Json& input) {
         deps.complexity_drop_threshold = threshold->get<double>();
     deps.run_review = [&script](const Json& options) { return script.perform("review", options); };
     deps.run_security = [&script](const Json& options) { return script.perform("security", options); };
-    deps.run_tests = [&script](const Json& options, const worker::RecordCall& on_started,
-                               const worker::RecordCall& on_result) {
-        return scripted_tests(script, options, on_started, on_result);
-    };
+    deps.run_tests = [&script](const Json& options, const worker::TestCalls& calls) { return scripted_tests(script, options, calls); };
     deps.analyze = [&script](const Json& options) { return script.perform("analyze", options); };
     deps.initial_analyze = [&script](const Json& options) { return script.perform("initialAnalyze", options); };
     if (js::truthy(key(key(&input, "script"), "schedule"))) {
@@ -169,8 +165,8 @@ worker::RunnerDeps scripted_runner_deps(Script& script, const Json& input) {
             if (stage == worker::review_work_stage::test)
                 return scripted_tests(
                     script, options_value,
-                    [&](const Json& check) { on_progress(Json{{"type", "ci-start"}, {"check", check}, {"at", "2026-01-01T00:00:01.000Z"}}); },
-                    [&](const Json& check) { on_progress(Json{{"type", "ci-result"}, {"check", check}, {"at", "2026-01-01T00:00:02.000Z"}}); });
+                    {[&](const Json& check) { on_progress(Json{{"type", "ci-start"}, {"check", check}, {"at", "2026-01-01T00:00:01.000Z"}}); },
+                    [&](const Json& check) { on_progress(Json{{"type", "ci-result"}, {"check", check}, {"at", "2026-01-01T00:00:02.000Z"}}); }, {}});
             const std::string op = stage == worker::review_work_stage::analyze           ? "analyze"
                                    : stage == worker::review_work_stage::initial_analyze ? "initialAnalyze"
                                    : stage == worker::review_work_stage::review          ? "review"

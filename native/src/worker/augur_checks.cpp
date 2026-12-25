@@ -184,7 +184,7 @@ Json augur_error_row(const std::string& domain, std::string reason) {
 
 } // namespace
 
-Json run_augur_domain_bundles(const CheckOptions& options, const EnvList& env, const EnvList& database_env) {
+Json run_augur_domain_bundles(const CheckOptions& options, const EnvList& env, const EnvList& database_env, TestUnits& chain) {
     const std::string cli_path = node_path::join({options.augur_folder, "bin", "augur.mjs"});
     const std::vector<std::string> domains = target_domain_names(options.target_domains);
     Json rows = Json::array();
@@ -217,11 +217,15 @@ Json run_augur_domain_bundles(const CheckOptions& options, const EnvList& env, c
     std::vector<Unit> units;
     for (const std::string& domain : domains)
         for (const Json& unit : plan_for(domain)) units.push_back({domain, unit});
+    std::vector<std::string> names;
+    for (const Unit& unit : units) names.push_back(augur_block_name(unit.domain, unit.unit));
+    chain.plan(names);
     const std::string node = node_program();
     const EnvList database_unit_env = spread_env(env, database_env);
     std::vector<std::future<Json>> running;
-    for (const Unit& unit : units) {
-        running.push_back(std::async(std::launch::async, [&, unit]() {
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        running.push_back(std::async(std::launch::async, [&, i, unit = units[i]]() {
+            chain.begin(i);
             const double started_at = static_cast<double>(js::now_millis());
             std::vector<std::string> args{cli_path, "tests", "run", "--repo", options.worktree_path, "--bundle",
                                           unit.unit["bundle"].get<std::string>()};
@@ -234,8 +238,10 @@ Json run_augur_domain_bundles(const CheckOptions& options, const EnvList& env, c
             const bool database = unit.unit["database"].get<bool>();
             const ProcessResult result = run(node, args, options.worktree_path, database ? database_unit_env : env,
                                              options.augur_block_timeout_ms);
-            return augur_outcome(augur_block_name(unit.domain, unit.unit), process_result_json(result), elapsed_since(started_at),
-                                 static_cast<double>(options.augur_block_timeout_ms));
+            Json outcome = augur_outcome(names[i], process_result_json(result), elapsed_since(started_at),
+                                         static_cast<double>(options.augur_block_timeout_ms));
+            chain.end(i, outcome);
+            return outcome;
         }));
     }
     Json run_ids = Json::array();

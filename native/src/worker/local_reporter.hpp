@@ -12,6 +12,7 @@
 #include "worker/risk_notice.hpp"
 #include "worker/risk_reassessment.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -27,6 +28,10 @@ struct ReporterOptions {
     std::function<void(const Json& pull_request)> notify_completion;
     std::function<void(const std::string& event, const Json& pull_request)> notify_review_status;
     Clock now;
+    /** Adds a fact to the review's journal (chain/review_journal.hpp). Empty: none is kept. */
+    std::function<void(const std::string& job_id, const Json& fact)> journal;
+    /** How many jobs of its lane are to run before `job`. */
+    std::function<std::int64_t(const Json& job)> jobs_ahead;
 };
 
 class LocalPrReporter {
@@ -47,6 +52,13 @@ public:
     void failed(const Json& job);
     /** The head conflicts with its base: the PR goes back to its submitter without a review. */
     void conflicted(const Json& job, const std::string& reason);
+    /**
+     * { localPrId, jobId, headSha, type: "begun" | "ended", step, result? }: where the review is, for its unit tree
+     * only. The PR's record stays as it is.
+     */
+    void review_step(const Json& checkpoint);
+    /** Another review took the place of `job_id`, or nobody waits for it any more. */
+    void superseded(const Json& job_id) const;
 
 private:
     bool is_current(const Json& job) const;
@@ -54,6 +66,11 @@ private:
     void announce_review_status(const std::string& event, const Json& local_pr_id) const;
     void record_ci_progress(const Json& checkpoint, const char* phase);
     std::string now() const;
+    /** Never throws: a review does not fail because its journal cannot be written. */
+    void tell(const Json* job_id, Json fact, const Json* local_pr_id = nullptr) const;
+    void tell_step(const Json& job, const char* type, const char* step, Json result = nullptr) const;
+    /** Goes on to the auto-merge (options_.after_completed), as a unit of the review when it passed. */
+    void continue_after(const Json& job, const Json& local_pr_id, bool passed) const;
 
     ReporterStore store_;
     ReporterOptions options_;

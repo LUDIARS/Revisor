@@ -180,7 +180,8 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
       coordination_(options_.coordination ? options_.coordination
                                           : std::make_shared<ReviewCoordination>(store_.path() + ".publication")),
       post_(worker::default_notice_post()),
-      outbox_(store_.path(), store::resolve_db_target(options_.env)) {
+      outbox_(store_.path(), store::resolve_db_target(options_.env)),
+      journal_(store_.path(), store::resolve_db_target(options_.env)) {
     reporter_store_.get_pull_request = [this](const Json& id) { return store_.get_pull_request(id); };
     reporter_store_.update_pull_request = [this](const Json& id, const Json& patch) {
         store_.update_pull_request(id, optional_patch(patch));
@@ -218,6 +219,9 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
         reporter_options.after_completed = [](const Json&) {};
         reporter_options.notify_completion = [](const Json&) {};
         reporter_options.notify_review_status = [](const std::string&, const Json&) {};
+    } else {
+        reporter_options.journal = [this](const std::string& job_id, const Json& fact) { journal_.add(job_id, fact); };
+        reporter_options.jobs_ahead = [this](const Json& job) { return jobs_ahead(job); };
     }
     reporter_ = std::make_unique<worker::LocalPrReporter>(reporter_store_, reporter_options);
 
@@ -251,6 +255,9 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
         tell_concordia(pull_request);
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
     };
+    service_options.notify_abandoned = [this](const Json& jobs) {
+        for (const Json& job : jobs) reporter_->superseded(job.value("id", Json()));
+    };
     service_options.notify_review_restart = [this](const Json& pull_request, const std::string& reason) {
         const Json base_url = session_notice_url(options_.env, options_.cwd);
         merge::notify_review_restart(&pull_request, reason, &base_url, [this](const Json& message) {
@@ -269,6 +276,18 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     service_ = std::make_unique<LocalPrService>(std::move(service_options));
 }
 
+std::int64_t ReviewContext::jobs_ahead(const Json& job) {
+    const Json* lane = js::get(&job, "reviewLane");
+    const Json* created = js::get(&job, "createdAt");
+    std::int64_t ahead = 0;
+    for (const Json& other : jobs_.state()["jobs"]) {
+        const bool waits = js::equals(js::get(&other, "status"), "queued") && js::strict_equals(js::get(&other, "reviewLane"), lane);
+        const Json* since = js::get(&other, "createdAt");
+        if (waits && js::is_string(since) && js::is_string(created) && *since < *created) ++ahead;
+    }
+    return ahead;
+}
+
 void ReviewContext::tell_concordia(const Json& pull_request) {
     try {
         if (!cli::config::has_concordia_notice_token(options_.env)) return;
@@ -285,6 +304,7 @@ void ReviewContext::close() {
     if (closed_) return;
     closed_ = true;
     outbox_.close();
+    journal_.close();
     store_.close();
     jobs_.close();
 }

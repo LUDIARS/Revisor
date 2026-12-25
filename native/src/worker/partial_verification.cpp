@@ -14,6 +14,7 @@
 #include "worker/registered_tests.hpp"
 #include "worker/review_gate_result.hpp"
 #include "worker/review_runner_support.hpp"
+#include "worker/review_steps.hpp"
 #include "worker/review_stage_progress.hpp"
 #include "worker/review_strategy.hpp"
 #include "worker/reviewer.hpp"
@@ -141,10 +142,14 @@ Json run_partial_verification(PartialInput input) {
         }
     }
     const bool autofix_failed = has("tests") && !tests_passed(ci) && !autofix_status.is_null();
-    const Json leakage = has("leakage") || autofix_applied
+    if (has("tests")) input.test_steps->end(ci);
+    const bool scans_leakage = has("leakage") || autofix_applied;
+    if (scans_leakage) input.steps->begin(step::leakage);
+    const Json leakage = scans_leakage
                              ? logic::scan_added_diff_for_leaks(str_or_empty(member(&input.submitted, "unifiedDiff")))
                              : opt(member(previous, "leakage"));
     if (!js::truthy(&leakage)) plain_error("Partial verification requires the previous leakage result.");
+    if (scans_leakage) input.steps->end(step::leakage, leakage_counts(leakage));
     if (autofix_applied && !has("anatomia")) {
         add_target("anatomia");
         analysis = nullptr;
@@ -187,11 +192,13 @@ Json run_partial_verification(PartialInput input) {
         payload["baselineFunctionComplexity"] = baseline_function_complexity;
         payload["analysisSource"] = "anatomia-cli";
         input.checkpoint("anatomia", payload);
+        input.steps->end(step::analysis, {{"violations", analysis_counts(analysis)["violations"]}});
     }
     if (!js::truthy(&analysis)) plain_error("Partial verification requires an Anatomia result.");
     const Json security = has("security")
                               ? review_security_scan(input.run_security, worktrees, leakage, ci, settings, plan)
                               : opt(member(previous, "security"));
+    if (has("security")) input.steps->end(step::security, security_outcome(security));
     if (has("security") && security_stage_completed(&security)) {
         Json payload = Json::object();
         payload["security"] = security;

@@ -12,8 +12,11 @@
 #include "worker/process.hpp"
 #include "worker/registered_tests.hpp"
 #include "worker/support.hpp"
+#include "worker/test_units.hpp"
 
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace revisor::worker {
 
@@ -26,9 +29,9 @@ Json report_outcomes(const CheckOptions& options, const Json& outcomes) {
     return outcomes;
 }
 
-} // namespace
+std::string test_name(const Json& test_case) { return js::to_string(member(&test_case, "name")); }
 
-Json run_planned_tests(const CheckOptions& options) {
+Json run_planned_tests(const CheckOptions& options, TestUnits& units) {
     if (!options.test_cases.is_array() || options.test_cases.empty())
         throw std::runtime_error("リポジトリに登録テストがありません");
     const EnvList raw_env = env_of(options);
@@ -46,6 +49,7 @@ Json run_planned_tests(const CheckOptions& options) {
             Json results = run_registered_tests(options, Json::array({test_case}), env, database_env);
             Json result = results[0];
             result["setup"] = true;
+            units.setup_result(result);
             const bool passed = result["status"] == "passed";
             setup_results.push_back(std::move(result));
             if (!passed) {
@@ -54,13 +58,21 @@ Json run_planned_tests(const CheckOptions& options) {
             }
         }
         if (!setup_ok) return setup_results;
-        Json bundles = run_augur_domain_bundles(options, env, database_env);
+        Json bundles = run_augur_domain_bundles(options, env, database_env, units);
         Json all = report_outcomes(options, bundles);
         for (const Json& result : setup_results) all.push_back(result);
         return all;
     }
     const Json selected = logic::selected_test_cases(plan, options.test_cases);
-    const Json executed = selected.empty() ? Json::array() : run_registered_tests(options, selected, env, database_env);
+    std::vector<std::string> names;
+    for (const Json& test_case : selected) names.push_back(test_name(test_case));
+    units.plan(names);
+    Json executed = Json::array();
+    for (std::size_t i = 0; i < selected.size(); ++i) {
+        units.begin(i);
+        executed.push_back(run_registered_tests(options, Json::array({selected[i]}), env, database_env)[0]);
+        units.end(i, executed.back());
+    }
     Json results = executed;
     for (const Json& skipped : logic::skipped_test_outcomes(plan)) results.push_back(skipped);
     if (ledger_present) {
@@ -75,23 +87,25 @@ Json run_planned_tests(const CheckOptions& options) {
     return results;
 }
 
-Json run_cpp_checked_tests(const CheckOptions& options) {
+Json run_cpp_checked_tests(const CheckOptions& options, TestUnits& units) {
     Json results = Json::array();
     const Json code = run_cpp_code_checks(options);
     if (!code.is_null()) {
         reported(options, code);
+        units.setup_result(code);
         results.push_back(code);
     }
     const Json dependencies = run_native_dependency_check(options);
     if (!dependencies.is_null()) {
         reported(options, dependencies);
+        units.setup_result(dependencies);
         results.push_back(dependencies);
     }
-    for (const Json& test : run_planned_tests(options)) results.push_back(test);
+    for (const Json& test : run_planned_tests(options, units)) results.push_back(test);
     return results;
 }
 
-Json run_secure_planned_tests(const CheckOptions& options) {
+Json run_secure_planned_tests(const CheckOptions& options, TestUnits& units) {
     const std::string name = "Praesidium security preflight";
     started(options, name);
     const EnvList env = env_of(options);
@@ -146,10 +160,26 @@ Json run_secure_planned_tests(const CheckOptions& options) {
         result["output"] = limited_output(lapilli::json::stringify(summary), 8000);
     }
     reported(options, result);
+    units.setup_result(result);
     Json results = Json::array({result});
     if (status != "passed") return results;
-    for (const Json& next : run_cpp_checked_tests(options)) results.push_back(next);
+    for (const Json& next : run_cpp_checked_tests(options, units)) results.push_back(next);
     return results;
 }
+
+using Checks = Json (*)(const CheckOptions& options, TestUnits& units);
+
+Json with_units(const CheckOptions& options, Checks checks) {
+    TestUnits units(options);
+    Json results = checks(options, units);
+    units.stop(); // when the setup sent the review back before any test
+    return results;
+}
+
+} // namespace
+
+Json run_planned_tests(const CheckOptions& options) { return with_units(options, run_planned_tests); }
+Json run_cpp_checked_tests(const CheckOptions& options) { return with_units(options, run_cpp_checked_tests); }
+Json run_secure_planned_tests(const CheckOptions& options) { return with_units(options, run_secure_planned_tests); }
 
 } // namespace revisor::worker

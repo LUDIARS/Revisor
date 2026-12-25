@@ -70,7 +70,25 @@ void resolve_anatomia_cli(const std::string& folder) {
     std::cerr << "[anatomia] anatomiaFolder resolved to " << lapilli::json::stringify(Json(resolved)) << "\n";
 }
 
+HttpResponse send_answer(JsonAnswer answer) { return send_serialized_json(answer.status, std::move(answer.body)); }
+
 } // namespace
+
+std::optional<HttpResponse> RequestRouter::handle_chains(const HttpRequest& request, const std::string& pathname,
+                                                         const std::string& search) {
+    constexpr std::string_view prefix = "/api/chains/";
+    constexpr std::string_view cancel = "/cancel";
+    if (!options_.chains.read || !pathname.starts_with(prefix)) return std::nullopt;
+    std::string_view rest = std::string_view(pathname).substr(prefix.size());
+    const bool cancels = request.method == "POST" && rest.ends_with(cancel);
+    if (cancels) rest.remove_suffix(cancel.size());
+    const auto slash = rest.find('/');
+    if (slash == std::string_view::npos || (!cancels && request.method != "GET")) return std::nullopt;
+    const std::string_view chain = rest.substr(0, slash);
+    const std::string_view call = rest.substr(slash + 1);
+    if (cancels) return send_answer(options_.chains.cancel(chain, call, request.body));
+    return send_answer(options_.chains.read(chain, call, std::string_view(search).substr(search.empty() ? 0 : 1)));
+}
 
 HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
     const auto host_header = request.header("host");
@@ -240,8 +258,12 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
             return send_json(200, object_of({{"pullRequest", call("localPrService.closePullRequest",
                                                                   args_of({decode_component(*id), options}))}}));
         }
+        if (auto handled = handle_chains(request, pathname, url->search)) return std::move(*handled);
         if (auto id = segment(pathname, "/api/local-prs/", "/retry"); method == "POST" && id) {
             const Json body = read_json_body(request, true);
+            if (options_.chains.start_review && js::get(&body, "ctx") != nullptr) {
+                return send_answer(options_.chains.start_review(decode_component(*id), request.body));
+            }
             const Json retry_options = logic::validate_review_retry(&body);
             return send_json(202, object_of({{"pullRequest", call("localPrService.retryPullRequest",
                                                                   args_of({decode_component(*id), retry_options}))}}));
@@ -253,6 +275,8 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
         if (auto id = segment(pathname, "/api/local-prs/", ""); method == "GET" && id) {
             Json pull_request = call("localPrService.getPullRequest", args_of({decode_component(*id)}));
             if (!truthy_value(pull_request)) return error_json(404, "Local PR was not found.");
+            if (options_.chains.current)
+                if (const auto chain = options_.chains.current(js::to_string(js::get(&pull_request, "id")))) pull_request["reviewChain"] = *chain;
             return send_json(200, object_of({{"pullRequest", pull_request}}));
         }
         return error_json(404, "Not found.");
