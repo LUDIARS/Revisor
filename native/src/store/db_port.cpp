@@ -46,9 +46,9 @@ const char* const kBaseSchema[] = {
     "  )",
 };
 
-// Files with a transaction open in this process (see the header).
+// Files with a transaction open on this thread (see the header).
 std::set<std::string, std::less<>>& open_transactions() {
-    static std::set<std::string, std::less<>> files;
+    thread_local std::set<std::string, std::less<>> files;
     return files;
 }
 

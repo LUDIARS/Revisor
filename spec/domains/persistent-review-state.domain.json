@@ -23,6 +23,7 @@
     { "pathPattern": "(^|/)scripts/state-dual-write\\.mjs$" },
     { "pathPattern": "^native/src/store/(?:blobs|db_port|retention|revisor_db|state_store)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/tools/retention_tool\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/tests/db_port_test\\.cpp$" },
     { "pathPattern": "^native/src/store/(?:job_store|log_file(?:_posix|_win)?)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^src/(?:job-store|pull-request-blobs|pull-request-review-report)\\.mjs$" },
     { "pathPattern": "^src/(?:retention|state-copy)/[^/]+\\.mjs$" },

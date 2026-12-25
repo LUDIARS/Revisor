@@ -6,10 +6,11 @@
 //   exec(sql, params)           { changes }
 //   transaction(run, mode)      run(tx), committed when it returns and rolled back when it throws
 //
-// The native port is synchronous and single threaded, so the turn queue of the Node port reduces to
-// one rule it keeps: while a transaction is open on a file, no port of that file in this process may
-// run SQL outside the transaction handle (DbPortMisuseError). Between processes SQLite's own write
-// lock (BEGIN IMMEDIATE with a 60 s busy_timeout) serialises writers, as before.
+// A native port is synchronous and used by one thread at a time, so the turn queue of the Node port
+// reduces to one rule it keeps: while a transaction is open on a file, no port of that file may run SQL
+// outside the transaction handle on the same thread (DbPortMisuseError). Between threads (each on a port
+// of its own) and between processes SQLite's own write lock (BEGIN IMMEDIATE with a 60 s busy_timeout)
+// serialises writers, as before.
 #pragma once
 
 #include <chrono>
