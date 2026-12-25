@@ -270,4 +270,14 @@ ProcessResult run_named_cli(const std::string& name, const std::vector<std::stri
     return run_process(request);
 }
 
+lapilli::Json process_result_json(const ProcessResult& result) {
+    lapilli::Json out = lapilli::Json::object();
+    out["ok"] = result.ok;
+    out["stdout"] = result.stdout_text;
+    out["stderr"] = result.stderr_text;
+    out["exitCode"] = result.exit_code ? lapilli::Json(*result.exit_code) : lapilli::Json(nullptr);
+    if (result.timed_out) out["timedOut"] = true;
+    return out;
+}
+
 } // namespace revisor::worker
