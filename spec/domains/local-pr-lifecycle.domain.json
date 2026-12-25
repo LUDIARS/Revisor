@@ -19,7 +19,7 @@
     { "pathPattern": "^native/src/cli/(?:cloud_build(?:_[a-z]+)?|local_pr_commands)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/logic/(?:external_verification|human_decision|local_contracts|pr_disposition)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/server/store_services\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/src/service/local_pr_service\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/service/local_pr_(?:merge|review|service|values)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^src/cloud-build/[^/]+\\.mjs$" },
     { "pathPattern": "^test/cloud-build-exchange\\.test\\.mjs$" },
     { "pathPattern": "^contracts/(?:augur-block-timeout-registration|update-repository-notify)\\.contract\\.mjs$" },
