@@ -256,6 +256,7 @@ local-pr.submit
 
 運び方は AIFormat の [chain-carriage.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/chain-carriage.md) の HTTPS と WebSocket に従う。
 どの口も、画面の印 (`x-revisor-session`) が要る。サービス間の口は、transport ができてから足す。
+チェーンの持ち主は空とする。画面は利用者を区別せず、印を持つ画面はどれも、すべての PR と審査を読める。
 
 | 口 | 内容 |
 |---|---|
@@ -272,6 +273,10 @@ local-pr.submit
 - 審査は別のプロセス (審査ワーカー) が行う。ワーカーは、起きたことを状態 DB の表 `review_facts` へ順に足すだけで、木は持たない。
   サーバーはその記録だけから木を作る。同じ記録からは同じ番号と `seq` の木ができるので、再起動の後も続きを読める。
 - 受け付けたチェーンは表 `review_chains` に置く。終わったチェーンは `retainMs` の間、記録は最後の行から 3 日の間、残す。
+- 一つの状態 DB のチェーンは、一つのサーバーだけが受け持つ。受け持つサーバーは `<状態 DB>.chains` を開いて排他の lock を持ち続け、
+  最後の保存の後で離す。プロセスが落ちれば、OS が外す。このファイルは空のままで、ほかの物は開かない。
+- lock を取れないサーバーは、始める `POST`、読む `GET`、取り消し、`chain.read`、`chain.cancel` を `CHAIN_UNAVAILABLE` (HTTP は 503) で断り、
+  `reviewChain` を返さない。ほかの口は答える。1 秒ごとに試し、取れたら同じ `chain` の続きから受け持つ。審査はその間もワーカーが続ける。
 - 審査の仕事が終わっているのに終わりの記録が無いとき (ワーカーが記録の前に落ちたとき) は、10 秒おきに 3 回確かめてから `failed` にする。
 - 今の `POST …/fast-lane`、`/v1` の口、Node 版は、チェーンを返さない。
 

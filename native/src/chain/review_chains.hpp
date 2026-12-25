@@ -3,11 +3,13 @@
 // spec/interface/local-pr.md). It starts a review, builds the review's tree from the journal the worker writes, and
 // answers with the envelope. A review that nobody started here gets a chain of its own, so that a page can follow it
 // too. The rules of the protocol are Portus' ChainHost.
+// One process has the ledger of a DB: until this one has it, every request is refused as CHAIN_UNAVAILABLE.
 #pragma once
 
 #include "chain/chain_store.hpp"
 #include "chain/review_journal.hpp"
 #include "chain/review_tree.hpp"
+#include "store/exclusive_file.hpp"
 
 #include <portus/chain_host.hpp>
 #include <portus/chain_json.hpp>
@@ -54,7 +56,7 @@ struct ReviewChainsOptions {
  */
 class ReviewChains {
 public:
-    /** Goes on with the chains the last run of the server left. */
+    /** Goes on with the chains the last run of the server left, now or once the process that has them ends. */
     explicit ReviewChains(ReviewChainsOptions options);
     ~ReviewChains() { stop(); }
     ReviewChains(const ReviewChains&) = delete;
@@ -77,7 +79,7 @@ public:
     /** The page is gone; its chains go on. */
     void disconnect(std::uint64_t screen);
 
-    /** Answers the waiting requests and ends the thread. The reviews go on. */
+    /** Answers the waiting requests, ends the thread and leaves the ledger to the next. The reviews go on. */
     void stop();
 
 private:
@@ -101,6 +103,11 @@ private:
     using Lock = std::unique_lock<std::mutex>;
 
     std::int64_t now() const { return options_.now(); }
+    bool serving() const { return host_.has_value() && !stopped_; }
+    /** Takes the ledger and reads it back, unless another process has it. */
+    bool take_over();
+    /** Logs `problem` once for as long as it lasts. */
+    void report(const std::string& problem);
     void resume();
     void resume(const StoredChain& chain);
     std::optional<portus::ChainHttpAnswer> parse(const std::string& local_pr_id, std::string_view body, Request& request) const;
@@ -128,7 +135,9 @@ private:
     std::condition_variable wake_;     // the ledger's thread
     std::condition_variable answered_; // the request threads
     ChainStore store_;
-    portus::ChainHost host_;
+    std::string owner_path_;
+    std::unique_ptr<store::ExclusiveFile> owner_; // held from before the first read to after the last write
+    std::optional<portus::ChainHost> host_;       // while owner_ is held and the chains are read back
     std::set<portus::ChainKey> known_;    // in store_
     std::set<portus::ChainKey> starting_; // start_review is running for them
     std::vector<Follower> followers_;

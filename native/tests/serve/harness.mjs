@@ -93,9 +93,10 @@ export async function serve(name, sources, seed, configure) {
     const value = await response.json();
     return { status: response.status, value, ms: performance.now() - started };
   };
-  const stop = async () => {
+  const stop = async (signal = "SIGTERM") => {
     child.removeAllListeners("exit");
-    await new Promise((done) => { child.once("exit", done); child.kill("SIGTERM"); });
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((done) => { child.once("exit", done); child.kill(signal); });
   };
   const submit = (head_ref) => send("POST", "/v1/local-prs", { repository: "Example/Free", title: `${head_ref} の提出`,
     body: "## 実装内容\n- 変更\n\n## 受け入れ条件\n- 動く", head_ref, author: "author" });

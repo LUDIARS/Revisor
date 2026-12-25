@@ -64,6 +64,10 @@ struct Bench {
     /** The server starts (again) on the same DB. */
     void serve() {
         chains.reset();
+        chains = make();
+    }
+    /** One more server on the same DB. */
+    std::unique_ptr<chain::ReviewChains> make() {
         chain::ReviewChainsOptions options;
         options.state_path = path;
         options.now = [this] { return now(); };
@@ -74,7 +78,7 @@ struct Bench {
             on_start(job);
             return Json{{"id", id}, {"jobId", job}};
         };
-        chains = std::make_unique<chain::ReviewChains>(std::move(options));
+        return std::make_unique<chain::ReviewChains>(std::move(options));
     }
     void fact(const std::string& job, const Json& body) { worker.add(job, body); }
     void step(const std::string& job, const char* type, const char* name) { fact(job, {{"type", type}, {"step", name}}); }
@@ -323,4 +327,49 @@ LAPILLI_TEST("a running review cannot be cancelled") {
     (void)bench.start(kChain);
     const Answer answer = Bench::read_answer(bench.chains->cancel(kChain, "1", R"({"cancelId":"c1","reason":"not-needed"})"));
     LAPILLI_CHECK(answer.status == 409 && answer.code() == "CHAIN_CANCEL_UNSUPPORTED");
+}
+
+LAPILLI_TEST("a second server on the same DB refuses the chains until the first one ends") {
+    Bench bench;
+    (void)bench.start(kChain);
+    bench.step("job_1", "ended", "queue");
+    bench.step("job_1", "begun", "workspace");
+    const Answer before = bench.read_until(kChain, [](const Answer& a) { return a.unit("workspace").value("status", "") == "running"; });
+
+    auto second = bench.make();
+    const Answer again = Bench::read_answer(second->start("lpr_1", Bench::request(kChain)));
+    LAPILLI_CHECK(again.status == 503 && again.code() == "CHAIN_UNAVAILABLE" && again.body["error"].value("retryable", false));
+    LAPILLI_CHECK(Bench::read_answer(second->read(kChain, "1", "afterSeq=0")).status == 503);
+    LAPILLI_CHECK(Bench::read_answer(second->cancel(kChain, "1", R"({"cancelId":"c1","reason":"not-needed"})")).status == 503);
+    LAPILLI_CHECK(!second->current("lpr_1") && bench.started == 1);
+    Page page(*second);
+    second->message(page.id, chain_read(kChain, 1));
+    LAPILLI_CHECK(page.wait([](const Json& m) { return m.value("type", "") == "chain.error"; }).value("code", "") == "CHAIN_UNAVAILABLE");
+    LAPILLI_CHECK(bench.read(kChain).body == before.body);
+
+    // The page that connected before gets the rest from the server that took over.
+    bench.chains = std::move(second);
+    const Answer after = bench.read_until(kChain, [](const Answer& a) { return a.status == 200; });
+    LAPILLI_CHECK(after.body == before.body && bench.chains->current("lpr_1") == kChain);
+    bench.chains->message(page.id, chain_read(kChain, 1, after.body["seq"].get<int>()));
+    bench.pass_review("job_1");
+    LAPILLI_CHECK(page.wait([](const Json& m) { return m.value("type", "") == "chain.push" && m["envelope"].value("chainState", "") == "succeeded"; }).is_object());
+    LAPILLI_CHECK(!page.ended && bench.started == 1);
+}
+
+LAPILLI_TEST("a review that is being started when the server stops is in the ledger of the next one") {
+    Bench bench;
+    std::atomic<bool> begun = false;
+    bench.on_start = [&](const std::string&) {
+        begun = true;
+        std::this_thread::sleep_for(300ms);
+    };
+    int status = 0;
+    std::thread request([&] { status = bench.start(kChain).status; });
+    while (!begun) std::this_thread::sleep_for(5ms);
+    bench.chains->stop();
+    request.join();
+    LAPILLI_CHECK(status == 200); // its wait was over: the answer is that the review goes on
+    bench.serve();
+    LAPILLI_CHECK(bench.read(kChain).state() == "pending" && bench.started == 1);
 }
