@@ -12,9 +12,9 @@
 cmake_minimum_required(VERSION 3.24)
 project(RevisorNative VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+# The C++ standard and the warnings of every LUDIARS C++ repository (AIFormat RULE_CODE_CPP C4.1-C4.3).
+# A synced copy: change it in AIFormat, not here. It comes before every target.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LudiarsCxxBaseline.cmake")
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
@@ -33,14 +33,13 @@ endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RevisorNativeDependencies.cmake")
 
 function(revisor_configure_target target)
-  target_compile_features(${target} PUBLIC cxx_std_23)
+  target_link_libraries(${target} PUBLIC ludiars_cxx_usage PRIVATE ludiars_cxx_warnings)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   if(MSVC)
-    target_compile_options(${target} PRIVATE /utf-8 /W4 /permissive- /bigobj)
-    target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
-  else()
-    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(${target} PRIVATE /bigobj)
+    target_compile_definitions(${target} PRIVATE _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
   endif()
+  ludiars_cxx_mark_warnings_compliant(${target})
   lorica_harden_target(${target})
 endfunction()
 
@@ -61,7 +60,7 @@ add_library(revisor_native_common STATIC
   src/common/node_process_${REVISOR_PLATFORM}.cpp
   $<$<PLATFORM_ID:Windows>:src/common/win32_text.cpp>)
 target_include_directories(revisor_native_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE revisor_boost_regex)
+target_link_libraries(revisor_native_common PUBLIC Lapilli::core PRIVATE vendor_boost_regex)
 revisor_configure_target(revisor_native_common)
 
 # Stage 1: pure decision logic (no I/O). Each file names the Node module it ports.
@@ -110,7 +109,7 @@ target_link_libraries(revisor_native_cli PUBLIC revisor_native_logic Lapilli::ne
 revisor_configure_target(revisor_native_cli)
 
 add_executable(revisor src/cli/main.cpp)
-target_link_libraries(revisor PRIVATE revisor_native_cli revisor_boost_regex)
+target_link_libraries(revisor PRIVATE revisor_native_cli vendor_boost_regex)
 revisor_configure_target(revisor)
 
 # Stage 5a: the review worker's process boundary and Git workspace (process.mjs, workspace.mjs,
@@ -134,7 +133,7 @@ add_library(revisor_native_worker STATIC
   src/worker/merge_repository.cpp
   src/worker/plan_scheduler.cpp
   src/worker/plan_executor.cpp)
-target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE revisor_boost_regex)
+target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE vendor_boost_regex)
 revisor_configure_target(revisor_native_worker)
 
 # Stage 5e: the merge path (merge-repository.mjs is in the worker library; base-relanding.mjs,
@@ -152,7 +151,7 @@ add_library(revisor_native_merge STATIC
   src/merge/publish_pending.cpp
   src/merge/manual_release.cpp
   src/merge/release_service.cpp)
-target_link_libraries(revisor_native_merge PUBLIC revisor_native_worker PRIVATE revisor_boost_regex)
+target_link_libraries(revisor_native_merge PUBLIC revisor_native_worker PRIVATE vendor_boost_regex)
 revisor_configure_target(revisor_native_merge)
 
 # Stage 4: the HTTP server (Boost.Beast, since Lapilli's server has no Upgrade), the routing of
@@ -162,7 +161,7 @@ add_library(revisor_native_server STATIC
   src/server/contracts.cpp
   src/server/request_handler.cpp
   src/server/ui_pages.cpp)
-target_link_libraries(revisor_native_server PUBLIC revisor_native_cli PRIVATE lapilli_boost revisor_boost_regex OpenSSL::Crypto)
+target_link_libraries(revisor_native_server PUBLIC revisor_native_cli PRIVATE lapilli_boost vendor_boost_regex OpenSSL::Crypto)
 if(WIN32)
   target_link_libraries(revisor_native_server PRIVATE ws2_32 mswsock)
 endif()
@@ -184,7 +183,7 @@ if(REVISOR_NATIVE_SQLITE)
     src/store/handoff_store.cpp
     src/store/retention.cpp
     src/store/log_file_${REVISOR_PLATFORM}.cpp)
-  target_link_libraries(revisor_native_store PUBLIC revisor_native_cli revisor_sqlite PRIVATE revisor_zlib)
+  target_link_libraries(revisor_native_store PUBLIC revisor_native_cli vendor_sqlite PRIVATE vendor_zlib)
   revisor_configure_target(revisor_native_store)
 
   # Stage 4d: the server's services answered from the state DB.
@@ -216,7 +215,7 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/reporter_calls.cpp
   src/tools/notice_calls.cpp
   src/tools/plan_runner.cpp)
-target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge revisor_boost_regex)
+target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge vendor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
     src/tools/worker_command.cpp
@@ -267,3 +266,5 @@ endif()
 
 # Fuzz entries: the corpus runs under ctest, and the libFuzzer executables with REVISOR_NATIVE_FUZZ.
 add_subdirectory(fuzz)
+
+ludiars_cxx_check_targets(PREFIX revisor MODE FATAL_ERROR)

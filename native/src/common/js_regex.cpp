@@ -444,8 +444,8 @@ std::optional<RegexMatch> exec_units(const std::wstring& units, std::size_t from
     RegexMatch result;
     result.index = static_cast<std::size_t>(match[0].first - units.cbegin());
     result.end = static_cast<std::size_t>(match[0].second - units.cbegin());
-    for (std::size_t k = 0; k < match.size(); ++k) {
-        if (match[k].matched) result.groups.emplace_back(from_units(std::wstring(match[k].first, match[k].second)));
+    for (const auto& group : match) {
+        if (group.matched) result.groups.emplace_back(from_units(std::wstring(group.first, group.second)));
         else result.groups.emplace_back(std::nullopt);
     }
     return result;
