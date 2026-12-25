@@ -21,7 +21,8 @@
     { "pathPattern": "^test/(?:native-host-reports|native-process-result|risk-reassessment|setup-test-cases|submodule-retry|ci|ci-database-env)\\.test\\.mjs$" },
     { "pathPattern": "^src/ci\\.mjs$" },
     { "pathPattern": "^native/node-bridge/native-deps-check\\.mjs$" },
-    { "pathPattern": "^contracts/(?:analyze-native-changed-scope|augur-block-timeout-outcome|changed-source-paths|confidential-terms-outcome-by-kind|contains-local-path|contains-private-ip|excluded-host-finding|gate-outcome-japanese-messages|native-package-includes|native-platform-probe|praesidium-input-reasons|run-planned-tests-augur-domain-bundles|submodule-resolver-retry)\\.contract\\.mjs$" }
+    { "pathPattern": "^contracts/(?:analyze-native-changed-scope|augur-block-timeout-outcome|changed-source-paths|confidential-terms-outcome-by-kind|contains-local-path|contains-private-ip|excluded-host-finding|gate-outcome-japanese-messages|native-package-includes|native-platform-probe|praesidium-input-reasons|run-planned-tests-augur-domain-bundles|submodule-resolver-retry)\\.contract\\.mjs$" },
+    { "pathPattern": "^native/fuzz/logic/fuzz_diff_text\\.cpp$" }
   ],
   "cardTemplate": "Summarise the \"review-gate\" domain: ローカル PR のマージ可否判定ポリシー (gate/advisory 判定・非コード変更の application domain 除外・セキュリティスキャン結果の扱い)。",
   "mechanics": [

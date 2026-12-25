@@ -1,0 +1,5 @@
+POST
+/api/local-prs/pr-1/merge
+Content-Type: application/json
+
+{"bypass":true}
