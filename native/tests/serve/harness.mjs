@@ -68,7 +68,7 @@ export async function serve(name, sources, seed, configure) {
   writeWorkflowToken(WORKFLOW_TOKEN, environment);
   const store = new LocalPrStore({ path: join(directory, "revisor.db"), database: resolveDbTarget({}), legacyPath: join(directory, "revisor.state.json") });
   for (const [repository, source] of Object.entries(sources)) {
-    await store.registerRepository({ repository, rootPath: source.path, baseRef: "main", testCases: [{ name: "unit", command: "true" }] });
+    await store.registerRepository({ repository, rootPath: source.path, baseRef: "main", testCases: source.testCases ?? [{ name: "unit", command: "true" }] });
   }
   const seeded = seed ? await seed(store) : null;
   await store.close();

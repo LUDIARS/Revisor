@@ -19,8 +19,6 @@ using lapilli::Json;
 
 /** A callback that takes one JS object (a checkpoint, a progress record, a narrative). */
 using RecordCall = std::function<void(const Json& record)>;
-/** runTests(options) with onCheckStarted / onCheckResult. */
-using TestsCall = std::function<Json(const Json& options, const RecordCall& on_started, const RecordCall& on_result)>;
 /** scheduleWork(work, { priority, reviewLane, onProgress }). */
 using ScheduleCall = std::function<Json(const Json& work, const Json& options, const ProgressCall& on_progress)>;
 

@@ -127,6 +127,7 @@ add_library(revisor_native_worker STATIC
   src/worker/review_checkout.cpp
   src/worker/registered_checks.cpp
   src/worker/check_options.cpp
+  src/worker/test_units.cpp
   src/worker/db_credentials.cpp
   src/worker/node_tools.cpp
   src/worker/registered_tests.cpp
@@ -292,6 +293,7 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(worker/review_scheduler DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker)
   set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   revisor_add_test(worker/review_runner DOMAIN review-plan LIBRARIES revisor_native_worker)
+  revisor_add_test(worker/test_units DOMAIN review-gate LIBRARIES revisor_native_worker)
   revisor_add_test(worker/plan_scheduler DOMAIN runtime-execution LIBRARIES revisor_native_worker)
   revisor_add_test(worker/plan_executor DOMAIN runtime-execution LIBRARIES revisor_native_worker)
   add_test(NAME revisor.native.version COMMAND revisor-native version)

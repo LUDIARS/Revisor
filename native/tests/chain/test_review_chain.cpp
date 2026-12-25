@@ -78,7 +78,7 @@ struct Bench {
     static Json job(const std::string& id, const std::string& head = kHead) {
         return {{"id", id}, {"request", {{"localPrId", "lpr_1"}, {"headSha", head}, {"reviewLane", "standard"}}}};
     }
-    void step(const std::string& job_id, const char* type, const char* name, const Json& result = nullptr) {
+    void step(const std::string& job_id, const char* type, const std::string& name, const Json& result = nullptr) {
         Json checkpoint = {{"localPrId", "lpr_1"}, {"jobId", job_id}, {"headSha", kHead}, {"type", type}, {"step", name}};
         if (!result.is_null()) checkpoint["result"] = result;
         reporter->review_step(checkpoint);
@@ -206,6 +206,27 @@ LAPILLI_TEST("a new review of the same PR ends the one before") {
     bench.step("job_1", "ended", "checks/tests");
     LAPILLI_CHECK(bench.view("job_1").tree.envelope() == before);
     LAPILLI_CHECK(bench.view("job_2").states().size() == 3);
+}
+
+LAPILLI_TEST("the bundles of the tests are units after the setup, and forty of them fit") {
+    Bench bench;
+    bench.review_until_tests("job_1");
+    bench.step("job_1", "begun", "checks/tests/setup");
+    bench.step("job_1", "ended", "checks/tests/setup", {{"total", 1}, {"passed", 1}, {"failed", 0}, {"skipped", 0}});
+    for (int i = 1; i <= 40; ++i) bench.step("job_1", "begun", "checks/tests/bundle:t" + std::to_string(i));
+    bench.step("job_1", "ended", "checks/tests/bundle:t1", {{"status", "failed"}});
+    View half = bench.view("job_1");
+    LAPILLI_CHECK(half.states()["bundle:t1"] == UnitStatus::succeeded);
+    LAPILLI_CHECK(half.states()["bundle:t40"] == UnitStatus::running);
+    LAPILLI_CHECK(half.unit("bundle").after == half.unit("setup").unit);
+    LAPILLI_CHECK(half.tree.unit_count() <= 55);
+
+    // The process that runs the tests is gone.
+    bench.reporter->failed(Bench::job("job_1"));
+    View over = bench.view("job_1");
+    LAPILLI_CHECK(over.tree.state() == ChainState::failed);
+    LAPILLI_CHECK(over.states()["bundle:t1"] == UnitStatus::succeeded);
+    LAPILLI_CHECK(over.states()["bundle:t40"] == UnitStatus::failed && over.states()["tests"] == UnitStatus::failed);
 }
 
 LAPILLI_TEST("a head that conflicts with its base gets its verdict without checks") {

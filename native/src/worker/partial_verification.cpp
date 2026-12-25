@@ -142,7 +142,7 @@ Json run_partial_verification(PartialInput input) {
         }
     }
     const bool autofix_failed = has("tests") && !tests_passed(ci) && !autofix_status.is_null();
-    if (has("tests")) input.steps->end(step::tests, test_counts(ci));
+    if (has("tests")) input.test_steps->end(ci);
     const bool scans_leakage = has("leakage") || autofix_applied;
     if (scans_leakage) input.steps->begin(step::leakage);
     const Json leakage = scans_leakage

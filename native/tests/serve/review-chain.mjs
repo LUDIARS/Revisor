@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { checkout, cleanUp, expect, finish, load, root, serve, waitFor } from "./harness.mjs";
 
 const { readSettings, writeSettings } = await load("src/config.mjs");
-const free = checkout("Free");
+const free = { ...checkout("Free"), testCases: [{ name: "unit", command: "true" }, { name: "結合テスト", command: "true" }] };
 const hold = join(root, "anatomia-waits");
 const broken = join(root, "anatomia-is-broken");
 mkdirSync(join(root, "Excubitor", "catalog"), { recursive: true });
@@ -30,9 +30,16 @@ const answers = { "pr-review": analysis, review: {}, project: sub === "list" ? {
 console.log(JSON.stringify(answers[command] ?? {}));
 `);
 
+// The Praesidium scan and the dependency row are Node's: stand-ins that pass, so that the registered tests run.
+const nodeRoot = join(root, "node-root");
+mkdirSync(join(nodeRoot, "src", "praesidium"), { recursive: true });
+writeFileSync(join(nodeRoot, "src", "praesidium", "cli.mjs"), `console.log(JSON.stringify({ status: "passed", durationMs: 1 }));`);
+mkdirSync(join(nodeRoot, "native", "node-bridge"), { recursive: true });
+writeFileSync(join(nodeRoot, "native", "node-bridge", "native-deps-check.mjs"), `console.log(JSON.stringify({ row: null }));`);
+
 const configure = (environment) => writeSettings({ ...readSettings(environment), anatomiaFolder: join(root, "Anatomia"),
   securityScanEnabled: false, costValidationSkipReview: true, costValidationSkipGenius: true, costValidationSkipAnatomiaDomain: true,
-  concordiaContextEnabled: false }, environment);
+  concordiaContextEnabled: false }, Object.assign(environment, { REVISOR_NODE_ROOT: nodeRoot }));
 
 /** The page's calls: its session token is in the page. */
 async function open() {
@@ -53,6 +60,17 @@ async function readUntil(api, chain, done) {
   }, 10_000);
   return answer;
 }
+
+/** Commits `text` as `file` on feat/ready. */
+function move(text, file = "file.txt") {
+  free.git("switch", "-q", "feat/ready");
+  writeFileSync(join(free.path, file), text);
+  free.git("add", file);
+  free.git("commit", "-q", "-m", "さらに変更");
+  free.git("switch", "-q", "main");
+}
+// Code, not only text: the registered tests run.
+move("export const answer = 42;\n", "answer.mjs");
 
 let server = await open();
 try {
@@ -91,13 +109,13 @@ try {
   expect("every stage is named", ["queue", "workspace", "checks", "leakage", "analysis", "head", "tests", "verdict"]
     .every((name) => unit(over, name)?.status === "succeeded"), over.value.trace);
 
+  const bundles = over.value.trace.filter((row) => row.name === "bundle");
+  expect("every registered test is a unit with its result", JSON.stringify(bundles.map((row) => [row.key, row.status, row.result?.status]))
+    === JSON.stringify([["unit", "succeeded", "passed"], ["test-2", "succeeded", "passed"]]), over.value.trace);
+  expect("the setup says which tests follow", JSON.stringify(unit(over, "setup")?.result?.bundles?.map((row) => row.names))
+    === JSON.stringify([["unit"], ["結合テスト"]]), unit(over, "setup"));
+
   // The head moves while the review runs: the review of the new head takes the place of the older one.
-  const move = (text) => {
-    free.git("switch", "-q", "feat/ready");
-    writeFileSync(join(free.path, "file.txt"), text);
-    free.git("commit", "-q", "-am", "さらに変更");
-    free.git("switch", "-q", "main");
-  };
   move("ready again\n");
   writeFileSync(hold, "");
   const outrun = randomUUID();

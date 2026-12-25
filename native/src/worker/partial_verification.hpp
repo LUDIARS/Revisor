@@ -35,6 +35,7 @@ struct PartialInput {
     std::string repo_path;
     /** Never null; it outlives the call. */
     const StepReport* steps = nullptr;
+    TestSteps* test_steps = nullptr;
 };
 
 /** runPartialVerification(input): the gate result, with the stages that did not run taken from before. */

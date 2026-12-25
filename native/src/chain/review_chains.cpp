@@ -43,8 +43,9 @@ portus::ChainOperation review_operation() {
     operation.timeout_ms = 35'160'000;
     operation.retain_ms = 86'400'000;
     operation.durable = true;
-    operation.required_units = 5; // the root, queue, workspace, checks and verdict
-    operation.required_depth = 3;
+    // Every unit a review may have: a chain that runs into its limit in the middle would fail a sound review.
+    operation.required_units = 55;
+    operation.required_depth = 4; // the root, checks, tests, bundle
     return operation;
 }
 

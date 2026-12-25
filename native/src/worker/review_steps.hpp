@@ -7,6 +7,9 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
+#include <set>
+#include <string>
 
 namespace revisor::worker {
 
@@ -36,15 +39,35 @@ public:
 
     StepReport(const Report& report, const Json& request) : report_(report), request_(request) {}
 
-    void begin(const char* name) const { send("begun", name, nullptr); }
-    void end(const char* name, const Json& result) const { send("ended", name, &result); }
+    void begin(const std::string& name) const { send("begun", name, nullptr); }
+    void end(const std::string& name, const Json& result) const { send("ended", name, &result); }
 
 private:
     /** A failure is written to stderr, never thrown. */
-    void send(const char* type, const char* name, const Json* result) const;
+    void send(const char* type, const std::string& name, const Json* result) const;
 
     const Report& report_;
     const Json& request_;
+};
+
+/** The registered tests of one review, over every run of them. Not thread-safe; it must not outlive `steps`. */
+class TestSteps {
+public:
+    explicit TestSteps(const StepReport& steps) : steps_(steps) {}
+
+    /** The tests run (again). `repairs`: a bundle that fails may be repaired and run again, so it stays open until end(). */
+    void begin(bool repairs);
+    /** What TestUnits tells (test_units.hpp). */
+    void unit(const Json& event);
+    void end(const Json& ci);
+
+private:
+    const StepReport& steps_;
+    bool repairs_ = false;
+    /** The units told so far. A later run may bundle other tests; past the limit its new bundles are not shown. */
+    std::set<std::string> known_;
+    /** The last result of each bundle that is held open. */
+    std::map<std::string, Json> open_;
 };
 
 /** The length of an array, 0 for anything else. */

@@ -115,6 +115,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
         if (worktree_matches_head) report_stage(stage, payload);
     };
     const StepReport steps(deps.on_review_step, request);
+    TestSteps test_steps(steps);
     Worktrees worktrees;
     deps.mutate_worktrees(repo_path, [&] { worktrees = prepare_local_worktrees(request, settings); });
     auto cleanup = [&] {
@@ -131,6 +132,10 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
                                                                                               : stage_name;
             const ProgressCall on_progress = [&, report_name](const Json& event) {
                 const Json* type = member(&event, "type");
+                if (const Json* unit = member(&event, "unit"); unit != nullptr && js::equals(type, "test-unit")) {
+                    test_steps.unit(*unit);
+                    return;
+                }
                 const RecordCall* report = js::equals(type, "stage-start")  ? &deps.on_review_stage_started
                                            : js::equals(type, "ci-start")  ? &deps.on_review_ci_started
                                            : js::equals(type, "ci-result") ? &deps.on_review_ci_result
@@ -150,22 +155,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
                 start["type"] = "stage-start";
                 on_progress(start);
                 if (stage_name == review_work_stage::review) return deps.run_review(options);
-                if (stage_name == review_work_stage::test) {
-                    return deps.run_tests(
-                        options,
-                        [&](const Json& check) {
-                            Json event = Json::object();
-                            event["type"] = "ci-start";
-                            event["check"] = check;
-                            on_progress(event);
-                        },
-                        [&](const Json& check) {
-                            Json event = Json::object();
-                            event["type"] = "ci-result";
-                            event["check"] = check;
-                            on_progress(event);
-                        });
-                }
+                if (stage_name == review_work_stage::test) return deps.run_tests(options, test_progress(on_progress));
                 if (stage_name == review_work_stage::analyze) return deps.analyze(options);
                 if (stage_name == review_work_stage::initial_analyze) return deps.initial_analyze(options);
                 if (stage_name == review_work_stage::security) return deps.run_security(options);
@@ -186,7 +176,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             return run_stage(review_work_stage::review, options, 0);
         };
         const std::function<Json(const Json&)> run_test_stage = [&](const Json& options) {
-            steps.begin(step::tests);
+            test_steps.begin(is_test_autofix_enabled(member(&options, "plan")));
             return run_stage(review_work_stage::test, options, 1);
         };
         const std::function<Json(const Json&)> execute_tests = [&](const Json& options) {
@@ -253,6 +243,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             partial.reviewer_timeout_ms = deps.reviewer_timeout_ms;
             partial.repo_path = repo_path;
             partial.steps = &steps;
+            partial.test_steps = &test_steps;
             result = run_partial_verification(std::move(partial));
             return result;
         }
@@ -416,7 +407,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
         Json initial_ci = execute_tests(test_options(plan, true));
         if (tests_passed(initial_ci)) {
             checkpoint("tests", Json::object({{"ci", initial_ci}}));
-            steps.end(step::tests, test_counts(initial_ci));
+            test_steps.end(initial_ci);
         }
         const auto scan_security = [&] {
             Json security = review_security_scan(execute_security, worktrees, initial_leakage, initial_ci, settings, plan);
@@ -464,7 +455,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
         }
         if (!tests_passed(initial_ci)) {
             if (!is_test_autofix_enabled(&plan)) {
-                steps.end(step::tests, test_counts(initial_ci));
+                test_steps.end(initial_ci);
                 Json input = js::spread_copy(gate_input);
                 input["finalAnalysis"] = initial;
                 input["reviewer"] = "skipped";
@@ -495,7 +486,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             external_reviewer = opt(member(&autofix, "reviewer"));
             initial_ci = opt(member(&autofix, "ci"));
             if (!tests_passed(initial_ci)) {
-                steps.end(step::tests, test_counts(initial_ci));
+                test_steps.end(initial_ci);
                 Json input = js::spread_copy(gate_input);
                 input["finalAnalysis"] = initial;
                 if (!external_reviewer.is_discarded()) input["reviewer"] = external_reviewer;
@@ -518,7 +509,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
                 plan = logic::apply_cost_validation_mode(logic::plan_review(classification, test_cases), &settings);
                 initial_ci = verify_autofix_plan(test_options(plan, false), execute_tests);
             }
-            steps.end(step::tests, test_counts(initial_ci));
+            test_steps.end(initial_ci);
             code_domain_required = js::truthy(member(&classification, "codeDomainRequired"))
                                        ? Json(logic::stage_enabled(&plan, "anatomia_domain_review"))
                                        : opt(member(&classification, "codeDomainRequired"));

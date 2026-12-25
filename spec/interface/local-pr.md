@@ -114,8 +114,8 @@ local-pr.submit
 | `analysis` の子 `head`、`baseline` | - (並列) | 必須 | `functions:整数, violations:整数` | `analysis-unavailable` (再試行可)。`none` | `anatomia` (今は CLI の子プロセス) | 1 分、上限 600 秒 |
 | `narrative` | `workspace` | 任意 | `present:真偽` | `generation-unavailable` (再試行可)。`none` | 自分 (LLM) | 30 秒、上限 180 秒 |
 | `checks` の子 `tests` | `leakage` | 必須 | `total:整数, passed:整数, failed:整数, skipped:整数`。数えるのは登録テストの件数 | 子の失敗 | 自分 | 子の合計 |
-| `tests` の子 `setup` | - | 必須 | `cases:整数` | `test-aborted` (再試行可)。`none` | 自分 (登録テストの子プロセス) | 1 分、上限は登録値 (最長 60 分) |
-| `tests` の子 `bundle` × テストの束の数 (上限 40)。`key` は束の名前 | `setup` | 必須 | `total, passed, failed, skipped:整数` | `test-aborted` (再試行可)。`none` | 自分 (登録テストか `augur` の CLI) | 10 分、上限は登録値 (最長 4 時間) |
+| `tests` の子 `setup` | - | 必須 | `total, passed, failed, skipped:整数`、`bundles?:配列` (これから走る束。`key`、テストの数 `count`、名前の先頭 5 件 `names`) | `test-aborted` (再試行可)。`none` | 自分 (Praesidium、C++ の規約と依存の検査、準備のテスト) | 1 分、上限は登録値 (最長 60 分) |
+| `tests` の子 `bundle` × テストの束の数 (上限 40) | `setup` | 必須 | `status:文字列, total, passed, failed, skipped:整数`。`status` は `passed`、`failed`、`error` (時間切れや、起動できないとき)、`skipped` | `test-aborted` (再試行可)。`none` | 自分 (登録テストか `augur` の CLI) | 10 分、上限は登録値 (最長 4 時間) |
 | `checks` の子 `security` | `analysis` | 必須 | `findings:整数, status:文字列` | `scan-failed` (再試行可)。`none`。走査が誤りで終わったときは `status` が `error` の結果で、審査は差し戻す | 自分 (`codex-security` の子プロセス) | 10 分、上限 30 分 |
 | `checks` の子 `reviewer` | `tests` | 必須 | `reviewer:文字列, changed:真偽`。`changed` は、直した物が残ったか | `generation-unavailable` (再試行可)。`none` | 自分 (LLM。`review-plan.md` で要るときだけ足す) | 10 分、上限 60 分 |
 | `verdict` | `checks` | 必須 | `checkStatus:文字列, reasons:整数` | `superseded` (再試行不可)、`store-failed` (再試行可)。`none` | 自分 (今の head との照合と保存) | 1 秒、上限 60 秒 |
@@ -123,11 +123,18 @@ local-pr.submit
 
 - 深さは 5。単位の数は最大 59 (根 1、提出 4、審査の直下 6、`checks` の子 5、解析の子 2、テストの子 41)。
   自動マージの中の段は子として足さず、`auto-merge` の `result` にまとめる。
-- テストの束が 40 を超えるときは、束をまとめてから単位を作る。件数は `result` に書く。
+- 束は、登録テスト 1 件か、`augur` の動作ブロック 1 つである。40 を超えるときは、隣どうしを同じ単位にまとめて 40 にする。
+  一つの単位の件数は、多くても 1 しか違わない。
+- 束の `key` は、登録テストの名前が Id の形 (`[A-Za-z0-9][A-Za-z0-9._-]{0,95}`) ならその名前、そうでなければ `test-<番目>`、
+  まとめた単位は `tests-<始め>-<終わり>` とする。どのテストが入っているかは、`setup` の `bundles` で読む。
+- Praesidium か準備のテストが不合格なら、そこで差し戻し、束を足さない。
+- テストの不合格と時間切れは、束の `succeeded` で `status` が `failed` か `error` になる。`test-aborted` は、テストを走らせている
+  プロセスそのものが落ちたときだけである。
 - `checks` の子のどれかが失敗しても、並列の兄弟は最後まで進める。差し戻しの理由を一度に返すためである。
 - `verdict` より前の必須の単位が失敗したら `verdict` は `skipped` になる。このときは、根を終える前に、PR の `checkStatus` を
   `failed` として保存する。
-- 自動修正 (テストの失敗を直して走らせ直す) は、`tests` の試行として数える。失敗した試行を木の終わりにしない。
+- 自動修正 (テストの失敗を直して走らせ直す) があるときは、失敗した束を終わりにせず、直して走らせ直した後の結果で終える。
+  もう合格で終わった束は、走らせ直しても変えない。`tests` の結果は、最後の試行の件数である。
 - `probe` で衝突が見つかったら、`review` を足さず、根は `succeeded`、`data.checkStatus` は `action_required` で終わる。
 - **単位は、始まった時に木へ足す。** 審査がどの段を通るか (説明文、LLM のレビュー、自動マージ、一部だけの審査) は、進むまで決まらない。
   先に見えるのは、待っている `workspace` と、`checks` が始まった後の `verdict` だけである。
@@ -178,7 +185,8 @@ local-pr.submit
 | 提出済みの、審査が終わった同じ head | 1 秒以内に、保存済みの判定で `succeeded`。push は無い |
 | 審査に 40 分かかる | 1 秒で `pending`。`accept` が `succeeded` で、`localPrId` と `number` が読める。残りは push で届く |
 | テストの束が一つ失敗する (テストの不合格) | その束は `succeeded` で `failed` が 1 以上。根は `succeeded`、`checkStatus` は `action_required` |
-| テストの子プロセスが途中で落ちる | その束は `test-aborted` で `failed`。兄弟は最後まで進む。根は `failed`、`checkStatus` は `failed` |
+| テストを走らせているプロセスが途中で落ちる | 動いていた束は `test-aborted` で `failed`。根は `failed`、`checkStatus` は `failed` |
+| 登録テストが 95 件ある | 束の単位は 40。`setup` の `bundles` に、どの単位に何件入るかが出る |
 | 審査の途中で head が進む | 根は `superseded` で `failed`。PR の `checkStatus` は `test_ok` にならない |
 | 別の PR のマージが進行中に提出する | `accept` は 1 秒以内に終わる。マージの錠を待つのは `base-sync` だけ |
 | Revisor が審査の途中で再起動する | ワーカーが続けられれば続き、できなければ `interrupted` で `failed`。`ReadChain` で読める |
@@ -206,6 +214,7 @@ local-pr.submit
 | 認証と認可 | `local-pr.submit` と同じ。`force` は `cli` だけ |
 | 副作用 | 審査の結果を保存する。自動マージの条件を満たせばマージする |
 | 使う相手 | `concordia`、`browser`、`cli` |
+| `ctx` の上限 | `unitLimit` は 55 以上 (足りなければ `CHAIN_LIMIT_EXCEEDED`)。この定義の木がいちばん大きいときの数で、途中で足りなくなって、合格の審査を失敗にしないため |
 | `waitMs` / `timeoutMs` / `retainMs` | 1000 / 35160000 / 86400000。期限は提出から `accept`、`base-sync`、`probe` の分を引いた |
 | `durable`、`cancel` | `durable` は `true`。`cancel` は、今は受け付けない (`CHAIN_CANCEL_UNSUPPORTED`)。動いている審査を止める仕組みがワーカーに無いためで、足した時に `local-pr.submit` と同じにする |
 | 同時に進める数 | 一つの PR に一つ。審査中なら `REVISOR_REVIEW_IN_PROGRESS`。`force` を付けたときだけ、今の審査を打ち切って始める |

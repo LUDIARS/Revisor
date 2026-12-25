@@ -22,8 +22,19 @@ Json analyze_pr_from_options(const Json& options) {
     return analyze_pr(run);
 }
 
-Json run_planned_tests_from_options(const Json& options, const std::function<void(const Json&)>& on_check_started,
-                                    const std::function<void(const Json&)>& on_check_result) {
+TestCalls test_progress(const ProgressCall& on_progress) {
+    const auto as = [&on_progress](const char* type, const char* field) {
+        return [&on_progress, type, field](const Json& value) {
+            Json event = Json::object();
+            event["type"] = type;
+            event[field] = value;
+            on_progress(event);
+        };
+    };
+    return {as("ci-start", "check"), as("ci-result", "check"), as("test-unit", "unit")};
+}
+
+Json run_planned_tests_from_options(const Json& options, const TestCalls& calls) {
     CheckOptions run;
     run.worktree_path = str_or_empty(member(&options, "worktreePath"));
     run.merge_base = str_or_empty(member(&options, "mergeBase"));
@@ -41,8 +52,9 @@ Json run_planned_tests_from_options(const Json& options, const std::function<voi
             if (value.is_string()) list.emplace_back(name, value.get<std::string>());
         run.env = list;
     }
-    run.on_check_started = on_check_started;
-    run.on_check_result = on_check_result;
+    run.on_check_started = calls.on_check_started;
+    run.on_check_result = calls.on_check_result;
+    run.on_unit = calls.on_unit;
     return run_secure_planned_tests(run);
 }
 
@@ -95,22 +107,7 @@ Json run_review_work(const Json& work, const StageOperations& operations, const 
     const Json* stage = member(&work, "stage");
     if (js::equals(stage, review_work_stage::analyze)) return operations.analyze(*options);
     if (js::equals(stage, review_work_stage::initial_analyze)) return operations.initial_analyze(*options);
-    if (js::equals(stage, review_work_stage::test)) {
-        return operations.run_tests(
-            *options,
-            [&on_progress](const Json& check) {
-                Json event = Json::object();
-                event["type"] = "ci-start";
-                event["check"] = check;
-                on_progress(event);
-            },
-            [&on_progress](const Json& check) {
-                Json event = Json::object();
-                event["type"] = "ci-result";
-                event["check"] = check;
-                on_progress(event);
-            });
-    }
+    if (js::equals(stage, review_work_stage::test)) return operations.run_tests(*options, test_progress(on_progress));
     if (js::equals(stage, review_work_stage::review)) {
         Json merged = Json::object();
         merged["forcedModel"] = forced_model();
