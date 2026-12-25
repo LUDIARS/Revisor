@@ -37,6 +37,8 @@ public:
     void add(const StoredChain& chain);
     void finish(const portus::ChainRecord& record);
     void forget(const portus::ChainKey& key);
+    /** Whether a chain of the job is or was here. */
+    bool has_job(const std::string& job_id);
     /** Deletes the rows that cannot be read. */
     std::vector<StoredChain> load();
 

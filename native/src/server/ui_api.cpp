@@ -275,6 +275,8 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
         if (auto id = segment(pathname, "/api/local-prs/", ""); method == "GET" && id) {
             Json pull_request = call("localPrService.getPullRequest", args_of({decode_component(*id)}));
             if (!truthy_value(pull_request)) return error_json(404, "Local PR was not found.");
+            if (options_.chains.current)
+                if (const auto chain = options_.chains.current(js::to_string(js::get(&pull_request, "id")))) pull_request["reviewChain"] = *chain;
             return send_json(200, object_of({{"pullRequest", pull_request}}));
         }
         return error_json(404, "Not found.");

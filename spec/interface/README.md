@@ -21,7 +21,7 @@ updated: 2026-12-25
 書式は AIFormat の [FORMAT_API.md](https://github.com/LUDIARS/AIFormat/blob/main/FORMAT_API.md) に従う。対象は C++ 版 (`native/`) とし、
 Node 版に新しい口は足さない。
 
-- **定義は次の形、「今の口」は動いている形**である。transport はまだ実装していない。チェーンで動くのは、C++ 版の画面の
+- **定義は次の形、「今の口」は動いている形**である。transport はまだ実装していない。チェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
   [`local-pr.review`](./local-pr.md#今の実装-c-版の画面の口) だけである。どの定義も、切り替えが済むまで
   今の口を残す。消すのは、使う相手が全部移ったことを確かめ、K.M. の了承を得た後とする。
 - `/v1/…` は CLI とほかのサービス、`/api/…` は画面の口で、同じ仕事が二つに分かれている物が多い。定義は一つにまとめた。

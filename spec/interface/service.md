@@ -176,7 +176,7 @@ Concordia の C++ 版は、この口を使っていない。
 | 項目 | 内容 |
 |---|---|
 | 目的 | 画面が、PR の変化をすぐに知る |
-| 口 | WebSocket `GET /v1/pr-events`。種別は `pull_request.created`、`pull_request.updated`、`review_work.updated` |
+| 口 | WebSocket `GET /v1/pr-events`。種別は `pull_request.created`、`pull_request.updated`、`review_work.updated`。同じ接続で、チェーンの `chain.…` ([local-pr.review](./local-pr.md#今の実装-c-版の画面の口)) も運ぶ |
 | 版 | 1 |
 | 認証と認可 | 画面の共通の決まり、loopback だけ |
 | 副作用 | なし |
@@ -197,7 +197,8 @@ Concordia の C++ 版は、この口を使っていない。
 | 入力・状況 | 期待結果 |
 |---|---|
 | PR が変わる | すべての画面へ種別が届き、画面は一覧を読み直す |
-| ワーカーが書いた変化 | **今は届かない。** 書いたのが別のプロセスだからで、届けるには [kvs-signals.md](../feature/kvs-signals.md) の道が要る |
+| ワーカーが書いた変化 | C++ 版では届く。ワーカーが状態 DB の表 `state_events` へ PR の番号と状態を足し、サーバーが 250 ミリ秒おきに読んで配る。Node 版には届かない |
+| 知らない種別や、JSON でない文が画面から来る | 無視する。知らない `chain.…`、マスクの無いフレーム、1 MiB を超える文は、接続を閉じる |
 
 ## ui.page.read
 

@@ -1,6 +1,7 @@
 // Domain: review-chain
 #include "chain/review_chains.hpp"
 
+#include "cli/file_lock.hpp"
 #include "common/failure_code.hpp"
 #include "common/js_date.hpp"
 #include "common/js_ops.hpp"
@@ -9,7 +10,9 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <ranges>
 #include <utility>
+#include <variant>
 
 namespace revisor::chain {
 
@@ -97,6 +100,8 @@ void ReviewChains::stop() {
 // ---- after a restart ----
 
 void ReviewChains::resume() {
+    // What was queued before is followed by a stored chain, or by none.
+    journal_seq_ = journal_.last();
     for (const StoredChain& chain : store_.load()) resume(chain);
     carry({});
 }
@@ -119,7 +124,7 @@ void ReviewChains::resume(const StoredChain& chain) {
         return;
     }
     carry(std::move(out));
-    follow({chain.key, chain.job_id, {}}, now());
+    follow({chain.key, chain.job_id, {}, {}}, now());
 }
 
 // ---- the requests ----
@@ -194,6 +199,7 @@ ChainHttpAnswer ReviewChains::begin(Lock& lock, Request& request) {
     lock.lock();
     starting_.erase(request.key);
     answered_.notify_all();
+    wake_.notify_all(); // for the reviews that waited unclaimed
     if (refusal) return *refusal;
 
     // The review runs from here on, whether the caller learns of it or not.
@@ -208,7 +214,7 @@ ChainHttpAnswer ReviewChains::begin(Lock& lock, Request& request) {
     known_.insert(request.key);
     store_.add({request.key, job_id, request.digest, request.context, accepted_at, std::nullopt});
     carry(std::move(out));
-    follow({request.key, job_id, {}}, now());
+    follow({request.key, job_id, {}, {}}, now());
     wake_.notify_all();
     return wait(lock, to);
 }
@@ -238,6 +244,72 @@ ChainHttpAnswer ReviewChains::cancel(std::string_view chain, std::string_view ca
     return result.error ? portus::chain_http_refusal(*result.error) : portus::chain_http_cancel_answer(result.reply);
 }
 
+std::optional<std::string> ReviewChains::current(const std::string& local_pr_id) {
+    const std::lock_guard lock(mutex_);
+    for (const Follower& follower : followers_ | std::views::reverse)
+        if (follower.local_pr_id == local_pr_id) return follower.key.chain;
+    return std::nullopt;
+}
+
+// ---- the pages' WebSockets ----
+
+std::uint64_t ReviewChains::connect(ScreenPort port) {
+    const std::lock_guard lock(mutex_);
+    const std::uint64_t id = next_slot_++;
+    screens_.emplace(id, Screen{std::move(port), {}});
+    return id;
+}
+
+void ReviewChains::disconnect(std::uint64_t screen) {
+    const std::lock_guard lock(mutex_);
+    if (screens_.erase(screen) != 0) host_.drop_connection(screen);
+}
+
+void ReviewChains::end_screen(std::uint64_t id) {
+    const auto screen = screens_.find(id);
+    screen->second.port.end();
+    screens_.erase(screen);
+    host_.drop_connection(id);
+}
+
+void ReviewChains::message(std::uint64_t screen, std::string_view text) {
+    const portus::ChainScreenMessage message = portus::parse_chain_screen_message(text);
+    if (message.kind == portus::ChainScreenMessage::Kind::other) return;
+    const std::lock_guard lock(mutex_);
+    const auto found = screens_.find(screen);
+    if (stopped_ || found == screens_.end()) return;
+    if (message.kind == portus::ChainScreenMessage::Kind::broken || found->second.requests.contains(message.request_id)) {
+        end_screen(screen);
+        return;
+    }
+    if (message.kind == portus::ChainScreenMessage::Kind::refused) {
+        portus::ChainNotice notice = portus::chain_notice(ChainError::invalid_argument);
+        notice.message = message.problem;
+        found->second.port.send(portus::chain_screen_error(message.request_id, notice));
+        return;
+    }
+    screen_request(screen, found->second, message);
+}
+
+void ReviewChains::screen_request(std::uint64_t id, Screen& screen, const portus::ChainScreenMessage& message) {
+    ChainHostOutput out;
+    if (const auto* cancel = std::get_if<portus::CancelChainRequest>(&message.request)) {
+        const portus::ChainHost::CancelResult result = host_.cancel(kScreen, *cancel, now(), out);
+        screen.port.send(result.error ? portus::chain_screen_error(message.request_id, portus::chain_notice(*result.error))
+                                      : portus::chain_screen_cancel_answer(message.request_id, result.reply));
+        carry(std::move(out));
+        return;
+    }
+    const portus::ChainDestination to{id, message.request_id, portus::ChainEncoding::json, false};
+    screen.requests.insert(message.request_id);
+    if (const auto error = host_.read(kScreen, std::get<portus::ReadChainRequest>(message.request), to, now(), out)) {
+        screen.requests.erase(message.request_id);
+        screen.port.send(portus::chain_screen_error(message.request_id, portus::chain_notice(*error)));
+    }
+    carry(std::move(out));
+    wake_.notify_all(); // a push may be due before the thread would look again
+}
+
 portus::ChainDestination ReviewChains::open_slot() {
     const std::uint64_t slot = next_slot_++;
     slots_.emplace(slot, std::nullopt);
@@ -259,12 +331,9 @@ ChainHttpAnswer ReviewChains::wait(Lock& lock, const portus::ChainDestination& t
 
 void ReviewChains::carry(ChainHostOutput out) {
     for (;;) {
-        for (const portus::ChainOutgoing& frame : out.frames) {
-            const auto slot = slots_.find(frame.to.connection);
-            if (slot == slots_.end() || slot->second) continue;
-            slot->second = portus::chain_http_answer(frame);
-            answered_.notify_all();
-        }
+        for (const portus::ChainOutgoing& frame : out.frames) deliver(frame);
+        for (const portus::ChainDestination& to : out.released)
+            if (const auto screen = screens_.find(to.connection); screen != screens_.end()) screen->second.requests.erase(to.request_id);
         for (const ChainKey& key : out.forget) {
             store_.forget(key);
             known_.erase(key);
@@ -274,6 +343,17 @@ void ReviewChains::carry(ChainHostOutput out) {
         for (const ChainKey& key : out.save) save(key, next);
         out = std::move(next);
     }
+}
+
+void ReviewChains::deliver(const portus::ChainOutgoing& frame) {
+    if (const auto screen = screens_.find(frame.to.connection); screen != screens_.end()) {
+        screen->second.port.send(portus::chain_screen_message(frame));
+        return;
+    }
+    const auto slot = slots_.find(frame.to.connection);
+    if (slot == slots_.end() || slot->second) return;
+    slot->second = portus::chain_http_answer(frame);
+    answered_.notify_all();
 }
 
 void ReviewChains::save(const ChainKey& key, ChainHostOutput& out) {
@@ -290,8 +370,8 @@ void ReviewChains::follow(Follower follower, std::int64_t up_to_ms) {
     for (const ReviewFact& fact : journal_.of_job(follower.job_id)) {
         follower.review.apply(*tree, fact);
         follower.seq = fact.seq;
+        if (const Json* id = js::get(js::get(&fact.body, "data"), "localPrId"); js::is_string(id)) follower.local_pr_id = id->get<std::string>();
     }
-    if (followers_.empty()) journal_seq_ = follower.seq;
     ChainHostOutput out;
     host_.flush(follower.key, up_to_ms, out);
     followers_.push_back(std::move(follower));
@@ -300,7 +380,6 @@ void ReviewChains::follow(Follower follower, std::int64_t up_to_ms) {
 }
 
 void ReviewChains::read_journal() {
-    if (followers_.empty()) return;
     const std::vector<ReviewFact> facts = journal_.after(journal_seq_);
     for (Follower& follower : followers_) {
         bool changed = false;
@@ -317,6 +396,38 @@ void ReviewChains::read_journal() {
         carry(std::move(out));
     }
     if (!facts.empty()) journal_seq_ = facts.back().seq;
+    adopt_new_reviews(facts);
+}
+
+void ReviewChains::adopt_new_reviews(const std::vector<ReviewFact>& facts) {
+    for (const ReviewFact& fact : facts)
+        if (js::equals(js::get(&fact.body, "type"), fact_type::queued)) unclaimed_.push_back(fact.job_id);
+    if (!starting_.empty()) return;
+    for (const std::string& job_id : std::exchange(unclaimed_, {})) {
+        // As many as a page could start: one that is not followed is still in the PR's record.
+        if (host_.active() >= portus::ChainHostOptions{}.max_active_per_service) return;
+        adopt(job_id);
+    }
+}
+
+void ReviewChains::adopt(const std::string& job_id) {
+    if (std::ranges::any_of(followers_, [&](const Follower& follower) { return follower.job_id == job_id; })) return;
+    if (store_.has_job(job_id)) return; // its chain is already over
+    StoredChain chain;
+    chain.key = {kScreen.service, cli::new_random_uuid(), "1"};
+    chain.job_id = job_id;
+    chain.context.chain = chain.key.chain;
+    chain.context.call = chain.key.call;
+    chain.accepted_at = now();
+    chain.digest = portus::chain_request_digest(kReviewOperation, 1, portus::Json::object());
+    ChainHostOutput out;
+    const portus::ChainAdmission admission =
+        host_.accept(kScreen, review_operation(), chain.context, chain.digest, {0, 0, portus::ChainEncoding::json, true}, chain.accepted_at, out);
+    if (admission.kind != portus::ChainAdmission::Kind::started) return;
+    known_.insert(chain.key);
+    store_.add(chain);
+    carry(std::move(out));
+    follow({chain.key, job_id, {}, {}}, now());
 }
 
 void ReviewChains::drop_finished() {
@@ -362,8 +473,7 @@ void ReviewChains::run() {
             if (problem_ != error.what()) options_.log(std::string("Revisor could not follow the reviews: ") + error.what());
             problem_ = error.what();
         }
-        auto pause = std::chrono::milliseconds(kSweepMs);
-        if (!followers_.empty() || !problem_.empty()) pause = kJournalInterval;
+        std::chrono::milliseconds pause = kJournalInterval;
         if (const auto due = host_.next_due()) pause = std::clamp(std::chrono::milliseconds(*due - now()), std::chrono::milliseconds(1), pause);
         wake_.wait_for(lock, pause);
     }

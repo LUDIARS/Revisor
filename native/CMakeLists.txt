@@ -184,7 +184,7 @@ revisor_configure_target(revisor_native_merge)
 # Stage 4: the HTTP server (Boost.Beast, since Lapilli's server has no Upgrade), the routing of
 # server.mjs / ui-server.mjs / server-cli-api.mjs / quiz-http.mjs and the /v1/pr-events WebSocket.
 add_library(revisor_native_server STATIC
-  src/server/http_server.cpp
+  src/server/http_server.cpp src/server/websocket_reader.cpp
   src/server/contracts.cpp
   src/server/cli_api.cpp src/server/json_values.cpp src/server/pull_request_list.cpp
   src/server/request_handler.cpp src/server/request_routes.cpp src/server/responses.cpp src/server/ui_api.cpp
@@ -209,13 +209,14 @@ if(REVISOR_NATIVE_SQLITE)
     src/store/state_store.cpp
     src/store/job_store.cpp
     src/store/handoff_store.cpp
+    src/store/event_feed.cpp
     src/store/retention.cpp
     src/store/log_file_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_store PUBLIC revisor_native_cli vendor_sqlite PRIVATE vendor_zlib)
   revisor_configure_target(revisor_native_store)
 
   # Stage 4d: the server's services answered from the state DB.
-  add_library(revisor_native_server_store STATIC src/server/store_services.cpp)
+  add_library(revisor_native_server_store STATIC src/server/store_services.cpp src/server/worker_event_relay.cpp)
   target_link_libraries(revisor_native_server_store PUBLIC revisor_native_server revisor_native_store)
   revisor_configure_target(revisor_native_server_store)
 
@@ -290,6 +291,7 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(logic/confidential_terms DOMAIN review-gate)
   revisor_add_test(logic/decision DOMAIN review-gate)
   revisor_add_test(server/ui_pages DOMAIN review-ui LIBRARIES revisor_native_server)
+  revisor_add_test(server/websocket_reader DOMAIN ui-http-boundary LIBRARIES revisor_native_server)
   revisor_add_test(worker/review_scheduler DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker)
   set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   revisor_add_test(worker/review_runner DOMAIN review-plan LIBRARIES revisor_native_worker)
@@ -303,6 +305,7 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(worker/worker_spawn DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker_store)
     revisor_add_test(store/db_port DOMAIN persistent-review-state LIBRARIES revisor_native_store)
     revisor_add_test(worker/concordia_notices DOMAIN pr-notification LIBRARIES revisor_native_worker_store)
+    revisor_add_test(server/worker_event_relay DOMAIN ui-http-boundary LIBRARIES revisor_native_server_store)
     revisor_add_test(chain/review_chain DOMAIN review-chain LIBRARIES revisor_native_chain)
     revisor_add_test(chain/review_chains DOMAIN review-chain LIBRARIES revisor_native_chain)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")

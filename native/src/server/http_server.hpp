@@ -9,8 +9,8 @@
 //   - a request with `Connection: upgrade` and an `Upgrade` header goes to the upgrade handler,
 //     exactly where node:http raises "upgrade"; its answer is written raw (Revisor writes its 101
 //     and its rejections by hand) and an accepted socket joins the broadcast set;
-//   - WebSocket sockets read chunks and answer the way pr-websocket.mjs does (close on a close
-//     frame, pong on a ping, drop a chunk over 64 KiB).
+//   - WebSocket sockets answer a close with a close and a ping with a pong, as pr-websocket.mjs does.
+//     Text goes to WebSocketHandler, which Node has not (its pages only listen).
 // Responses carry Content-Length (node:http sends `Transfer-Encoding: chunked` for the same
 // writeHead + end; clients see the same body).
 #pragma once
@@ -66,6 +66,16 @@ struct UpgradeAnswer {
 using RequestHandler = std::function<HttpResponse(HttpRequest& request)>;
 using UpgradeHandler = std::function<UpgradeAnswer(const HttpRequest& request)>;
 
+/**
+ * What the pages say over their sockets. For one socket the calls come one after the other, on the handler threads:
+ * on_open, any number of on_text, on_close. `id` is not used again while the server lives.
+ */
+struct WebSocketHandler {
+    std::function<void(std::uint64_t id)> on_open;
+    std::function<void(std::uint64_t id, std::string text)> on_text;
+    std::function<void(std::uint64_t id)> on_close;
+};
+
 struct HttpServerOptions {
     std::string host = "127.0.0.1";
     std::uint16_t port = 0;
@@ -79,6 +89,11 @@ struct HttpServerOptions {
     std::chrono::milliseconds keep_alive_timeout{5000};
     /** A merge, a release or a quiz keeps its thread for minutes; the short requests need threads left over. */
     unsigned handler_threads = 16;
+    WebSocketHandler sockets;
+    /** One message of a page (AIFormat protocol/chain-carriage.md). */
+    std::size_t websocket_message_bytes = 1024 * 1024;
+    /** A page that does not read is let go once this much waits for it. */
+    std::size_t websocket_backlog_bytes = 16 * 1024 * 1024;
 };
 
 class HttpServer {
@@ -98,6 +113,10 @@ public:
     void wait();
     /** Sends one text frame to every open WebSocket (thread safe). */
     void broadcast(const std::string& text);
+    /** Sends one text frame to one WebSocket; nothing when it is gone (thread safe). */
+    void send(std::uint64_t id, const std::string& text);
+    /** Ends one WebSocket with a close frame (thread safe). */
+    void end(std::uint64_t id);
     [[nodiscard]] std::uint16_t port() const noexcept;
     [[nodiscard]] std::size_t websocket_count() const noexcept;
 

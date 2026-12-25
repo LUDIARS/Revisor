@@ -254,7 +254,7 @@ local-pr.submit
 
 ### 今の実装 (C++ 版の画面の口)
 
-運び方は AIFormat の [chain-carriage.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/chain-carriage.md) の HTTPS に従う。
+運び方は AIFormat の [chain-carriage.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/chain-carriage.md) の HTTPS と WebSocket に従う。
 どの口も、画面の印 (`x-revisor-session`) が要る。サービス間の口は、transport ができてから足す。
 
 | 口 | 内容 |
@@ -262,7 +262,11 @@ local-pr.submit
 | `POST /api/local-prs/:id/retry` | 本文に `ctx` があれば、チェーンとして始める。`ctx` が無ければ、これまでどおり 202 で `{pullRequest}` を返す |
 | `GET /api/chains/:chain/:call?afterSeq=` | 今の封筒を読む |
 | `POST /api/chains/:chain/:call/cancel` | 取り消す。今は 409 で `CHAIN_CANCEL_UNSUPPORTED` |
+| WebSocket `/v1/pr-events` | `chain.read` に `chain.response` で答え、続きを `chain.push` で送る。`chain.cancel` は `chain.error` (`CHAIN_CANCEL_UNSUPPORTED`)。PR の知らせ ([local-pr.events](./service.md#local-prevents)) と同じ接続を使う |
+| `GET /api/local-prs/:id` | `pullRequest.reviewChain` に、動いている審査の `chain` を入れる |
 
+- 画面が始めた審査だけでなく、提出や CLI で始まった審査も、サーバーがチェーンにする。始めていない画面も `reviewChain` から追える。
+- 一つのチェーンの push は、最後に `chain.read` を送った画面だけへ届く。ほかの画面は、PR の知らせが来たときに GET で読み直す。
 - `force` は画面から使えない (`CHAIN_FORBIDDEN`)。始められないときの HTTP の状態は、`REVISOR_LOCAL_PR_NOT_FOUND` が 404、
   `REVISOR_INVALID_ARGUMENT` が 400、ほかの `REVISOR_…` が 409 とする。
 - 審査は別のプロセス (審査ワーカー) が行う。ワーカーは、起きたことを状態 DB の表 `review_facts` へ順に足すだけで、木は持たない。
@@ -515,7 +519,7 @@ local-pr.publish-pending
 
 応答: PR の記録。`status`、`checkStatus`、`headSha`、`decision`、`reviewStages`、`reviewChain` (動いている審査の `chain`、無ければ省く)。
 
-解析の結果 (1 件で数 MB) と審査の本文は入れない。前者は `local-pr.report.read` の `part=anatomia` で読む。`reviewChain` は今の口に無い。
+解析の結果 (1 件で数 MB) と審査の本文は入れない。前者は `local-pr.report.read` の `part=anatomia` で読む。`reviewChain` は、今は C++ 版の `GET /api/local-prs/:id` だけが返す。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|

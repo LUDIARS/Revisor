@@ -52,6 +52,11 @@ std::vector<ReviewFact> ReviewJournal::after(std::int64_t seq, std::size_t limit
     return read("seq > ? ORDER BY seq LIMIT ?", {seq, static_cast<std::int64_t>(limit)});
 }
 
+std::int64_t ReviewJournal::last() {
+    std::lock_guard lock(mutex_);
+    return db().query("SELECT COALESCE(MAX(seq), 0) AS seq FROM review_facts").front().integer("seq");
+}
+
 std::vector<ReviewFact> ReviewJournal::of_job(const std::string& job_id) {
     std::lock_guard lock(mutex_);
     return read("job_id = ? ORDER BY seq", {job_id});

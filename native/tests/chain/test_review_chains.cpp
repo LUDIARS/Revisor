@@ -14,6 +14,8 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -211,6 +213,109 @@ LAPILLI_TEST("a chain can be read for a day after its end") {
     bench.serve();
     LAPILLI_CHECK(bench.read(kChain).status != 200);
     LAPILLI_CHECK(bench.start(kOther, Json::object(), 5000).state() == "succeeded");
+}
+
+namespace {
+
+/** A page's WebSocket: the messages it got. */
+struct Page {
+    std::mutex mutex;
+    std::vector<Json> messages;
+    bool ended = false;
+    std::uint64_t id = 0;
+
+    explicit Page(chain::ReviewChains& chains) {
+        id = chains.connect({[this](const std::string& text) {
+                                 const std::lock_guard lock(mutex);
+                                 messages.push_back(lapilli::json::parse(text));
+                             },
+                             [this] { ended = true; }});
+    }
+    /** The first message `found` takes, or null after five seconds. */
+    Json wait(const std::function<bool(const Json&)>& found) {
+        for (int i = 0; i < 100; ++i) {
+            {
+                const std::lock_guard lock(mutex);
+                for (const Json& message : messages)
+                    if (found(message)) return message;
+            }
+            std::this_thread::sleep_for(50ms);
+        }
+        return nullptr;
+    }
+};
+
+std::string chain_read(const std::string& chain_id, int request_id, int after_seq = 0) {
+    return lapilli::json::stringify(
+        {{"type", "chain.read"}, {"requestId", request_id}, {"chain", chain_id}, {"call", "1"}, {"afterSeq", after_seq}});
+}
+
+} // namespace
+
+LAPILLI_TEST("a page reads a chain over its WebSocket and gets the rest pushed") {
+    Bench bench;
+    const Answer first = bench.start(kChain);
+    Page page(*bench.chains);
+    bench.chains->message(page.id, R"({"type":"something.else"})");
+    bench.chains->message(page.id, chain_read(kChain, 7, first.body["seq"].get<int>()));
+    const Json response = page.wait([](const Json& m) { return m.value("type", "") == "chain.response"; });
+    LAPILLI_CHECK(response.value("requestId", 0) == 7 && response["envelope"]["trace"].empty());
+    bench.pass_review("job_1");
+    const Json last = page.wait([](const Json& m) { return m.value("type", "") == "chain.push" && m["envelope"].value("chainState", "") != "pending"; });
+    LAPILLI_CHECK(last.value("requestId", 0) == 7 && last["envelope"].value("chainState", "") == "succeeded");
+    // The number is free again once the chain is over.
+    bench.chains->message(page.id, chain_read(kChain, 7));
+    LAPILLI_CHECK(!page.ended);
+}
+
+LAPILLI_TEST("what a page may not say over its WebSocket") {
+    Bench bench;
+    (void)bench.start(kChain);
+    Page page(*bench.chains);
+    bench.chains->message(page.id, chain_read(kOther, 1));
+    LAPILLI_CHECK(page.wait([](const Json& m) { return m.value("type", "") == "chain.error"; }).value("code", "") == "CHAIN_NOT_FOUND");
+    bench.chains->message(page.id, R"({"type":"chain.read","requestId":2,"chain":"a b","call":"1","afterSeq":0})");
+    LAPILLI_CHECK(page.wait([](const Json& m) { return m.value("requestId", 0) == 2; }).value("code", "") == "CHAIN_INVALID_ARGUMENT");
+    LAPILLI_CHECK(!page.ended);
+    bench.chains->message(page.id, chain_read(kChain, 3));
+    bench.chains->message(page.id, chain_read(kChain, 3)); // the first still waits for pushes
+    LAPILLI_CHECK(page.ended);
+
+    Page other(*bench.chains);
+    bench.chains->message(other.id, R"({"type":"chain.start","requestId":1})");
+    LAPILLI_CHECK(other.ended);
+    // Once it has ended, nothing it says is heard.
+    bench.chains->message(other.id, chain_read(kChain, 4));
+    bench.chains->disconnect(other.id);
+    LAPILLI_CHECK(other.messages.empty());
+}
+
+LAPILLI_TEST("a review that nobody started here can be followed too") {
+    Bench bench;
+    bench.fact("job_9", {{"type", "queued"}, {"lane", "standard"}, {"ahead", 0}, {"data", {{"localPrId", "lpr_9"}, {"checkStatus", "queued"}}}});
+    std::optional<std::string> found;
+    for (int i = 0; i < 100 && !found; ++i) {
+        std::this_thread::sleep_for(50ms);
+        found = bench.chains->current("lpr_9");
+    }
+    LAPILLI_CHECK(found.has_value() && !bench.chains->current("lpr_1"));
+    LAPILLI_CHECK(bench.read(*found).state() == "pending" && bench.read(*found).unit("queue").value("status", "") == "running");
+    bench.serve(); // the same chain after a restart
+    LAPILLI_CHECK(bench.chains->current("lpr_9") == found);
+    bench.pass_review("job_9");
+    LAPILLI_CHECK(bench.read_until(*found, [](const Answer& a) { return a.state() != "pending"; }).state() == "succeeded");
+    LAPILLI_CHECK(!bench.chains->current("lpr_9"));
+}
+
+LAPILLI_TEST("a review started here has one chain, however long the start takes") {
+    Bench bench;
+    bench.on_start = [](const std::string&) { std::this_thread::sleep_for(500ms); }; // its first fact is already written
+    (void)bench.start(kChain);
+    std::this_thread::sleep_for(500ms);
+    LAPILLI_CHECK(bench.chains->current("lpr_1") == kChain);
+    bench.pass_review("job_1");
+    (void)bench.read_until(kChain, [](const Answer& a) { return a.state() != "pending"; });
+    LAPILLI_CHECK(!bench.chains->current("lpr_1"));
 }
 
 LAPILLI_TEST("a running review cannot be cancelled") {

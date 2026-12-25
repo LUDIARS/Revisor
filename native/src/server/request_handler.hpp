@@ -87,6 +87,8 @@ struct ChainPort {
     std::function<JsonAnswer(std::string_view chain, std::string_view call, std::string_view query)> read;
     /** POST /api/chains/:chain/:call/cancel */
     std::function<JsonAnswer(std::string_view chain, std::string_view call, const std::string& body)> cancel;
+    /** The chain of the PR's review that is under way: `reviewChain` of GET /api/local-prs/:id. */
+    std::function<std::optional<std::string>(const std::string& local_pr_id)> current;
 };
 
 struct RequestHandlerOptions {

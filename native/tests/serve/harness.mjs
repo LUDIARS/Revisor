@@ -100,7 +100,7 @@ export async function serve(name, sources, seed, configure) {
   const submit = (head_ref) => send("POST", "/v1/local-prs", { repository: "Example/Free", title: `${head_ref} の提出`,
     body: "## 実装内容\n- 変更\n\n## 受け入れ条件\n- 動く", head_ref, author: "author" });
   const page = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
-  return { directory, seeded, send, submit, stop, page };
+  return { directory, port, seeded, send, submit, stop, page };
 }
 
 export const waitFor = async (check, ms) => {

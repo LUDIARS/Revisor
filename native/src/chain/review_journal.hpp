@@ -51,6 +51,8 @@ public:
     void add(const std::string& job_id, const Json& body);
     /** The facts of every job after `seq`, oldest first, at most `limit`. */
     std::vector<ReviewFact> after(std::int64_t seq, std::size_t limit = 1000);
+    /** The newest seq; 0 when there is none. */
+    std::int64_t last();
     std::vector<ReviewFact> of_job(const std::string& job_id);
     /** Deletes the jobs whose last fact is older than `ts`. */
     void forget_quiet_since(std::int64_t ts);

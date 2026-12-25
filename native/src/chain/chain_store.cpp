@@ -66,6 +66,10 @@ void ChainStore::forget(const portus::ChainKey& key) {
     db_->exec("DELETE FROM review_chains WHERE service = ? AND chain = ? AND call = ?", key_values(key));
 }
 
+bool ChainStore::has_job(const std::string& job_id) {
+    return !db_->query("SELECT 1 AS found FROM review_chains WHERE job_id = ? LIMIT 1", {job_id}).empty();
+}
+
 std::vector<StoredChain> ChainStore::load() {
     std::vector<StoredChain> out;
     for (const store::Row& row : db_->query("SELECT * FROM review_chains ORDER BY accepted_at, chain")) {

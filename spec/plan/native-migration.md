@@ -294,6 +294,9 @@ C++ の CLI はまだ移していないコマンド (`run-worker`、 `serve`) �
 | 審査とマージの結果を、 C++ は Concordia の `POST /v1/revisor/notices` へも送り、 届くまで送り直す (`worker/concordia_notices.*`、 表 `concordia_notices`)。 鍵 (`revisor config concordia-notice-token set --stdin`) が無ければ溜めも送りもしない。 Node はこの口へ送らず、 表も読まない | Concordia の C++ 版は、 これまでの送り先 (`/v1/sessions/:id/inject`・`/v1/chat`) を持たない |
 | Augur の保証を、 C++ は `POST /v1/local-prs/:id/verification` でも workflow token で受ける。 `/api` の口と同じ検証と応答 | `/api` の口は画面の印 (起動ごとに変わる) が要り、 ほかのサービスからは呼べない |
 | `POST /api/local-prs/:id/retry` の本文に `ctx` があると、 C++ は審査をステートフルプロセスチェーンとして返し、 `GET /api/chains/…` で続きを読める (`native/src/chain/`、 表 `review_facts` と `review_chains`)。 Node は `ctx` を読まず、 2 つの表も使わない | 新しい口は C++ 版だけに足す (`spec/interface/local-pr.md`)。 `ctx` の無い要求の答えは同じ |
+| 審査ワーカーが書いた PR の変化も、 C++ は `/v1/pr-events` へ流す (`store/event_feed.*` の表 `state_events` を、 `server/worker_event_relay.*` が 250 ミリ秒おきに読む)。 Node は、 サーバが自分で書いた変化だけを流す | 審査の開始と判定はワーカーが書くので、 開いたままの画面には届いていなかった |
+| `GET /api/local-prs/:id` は、 C++ では動いている審査のチェーン (`reviewChain`) を足し、 `/v1/pr-events` は `chain.read`・`chain.cancel` にも答える。 画面 (`src/ui-pr-chains.mjs`) は両方の版で同じで、 `reviewChain` の無い Node 版ではこれまでの表示になる | 新しい口は C++ 版だけに足す (`spec/interface/local-pr.md`) |
+| 画面からの WebSocket のフレームは、 C++ ではマスクの無いもの・予約ビット・1 MiB 超を断って接続を閉じる (`server/websocket_reader.*`)。 Node は画面からの文を読まない | 画面の文を読むようになったので、 RFC 6455 の形に限る |
 | 段の開始と検査ごとの進み具合を、 C++ は PR の記録と報告へ書く。 Node は書かない | Node のワーカーは審査の要求に `jobId` を入れないので、 今の審査かどうかの照合 (`isCurrent`) が必ず外れ、 進み具合だけが捨てられていた。 C++ は要求に `jobId` を入れる (`worker/review_worker.cpp`) |
 | 状態 DB を開くとき、 C++ は同じプロセスがもう開いているファイルを SQLite の外から読まない (`store/db_port.cpp` の `read_header_unless_open`)。 Node は毎回、 旧 JSON かどうかを見るために開いて閉じる | POSIX では、 同じプロセスがそのファイルを閉じると SQLite の錠まで外れ、 ほかのプロセスが WAL を消せてしまう (「file is not a database」)。 Windows では起きない |
 | サーバを止めるとき生成が走っていると、 C++ はストアを閉じずにプロセスを終える (SQLite の journal がコミット済みの書き込みを守る)。 その生成は次の起動の後始末で interrupted になる | Node でもプロセスの終わりで生成は消え、 同じ後始末になる |

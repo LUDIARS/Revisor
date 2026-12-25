@@ -13,12 +13,13 @@
     { "pathPattern": "(^|/)test/(?:server-cli-api|revisor-api-client)\\.test\\.mjs$" },
     { "pathPattern": "(^|/)test/helpers/fake-revisor-api\\.mjs$" },
     { "pathPattern": "^native/src/cli/api_client\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/src/server/(?:cli_api|contracts|http_server|json_values|pull_request_list|request_handler|request_routes|responses|ui_api)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/server/(?:cli_api|contracts|http_server|json_values|pull_request_list|request_handler|request_routes|responses|ui_api|websocket_reader|worker_event_relay)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/logic/host_policy\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/tests/logic/test_host_policy\\.cpp$" },
     { "pathPattern": "^src/workflow-authorization\\.mjs$" },
     { "pathPattern": "^contracts/(?:workflow-authorization-headers)\\.contract\\.mjs$" },
-    { "pathPattern": "^native/fuzz/(?:logic/fuzz_host_policy|server/fuzz_request_handler)\\.cpp$" }
+    { "pathPattern": "^native/fuzz/(?:logic/fuzz_host_policy|server/fuzz_(?:request_handler|websocket_reader))\\.cpp$" },
+    { "pathPattern": "^native/tests/server/test_(?:websocket_reader|worker_event_relay)\\.cpp$" }
   ],
   "cardTemplate": "Summarise the \"ui-http-boundary\" domain: ローカル UI の HTTP 受口 (Host 認可・UI セッション認可・設定/許可Host 登録)。許可Host 登録は初期設定と独立し、同一プロセスへ即時反映する。",
   "mechanics": [

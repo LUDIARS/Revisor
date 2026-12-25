@@ -3,6 +3,7 @@
 
 #include "common/bytes.hpp"
 #include "common/js_date.hpp"
+#include "server/websocket_reader.hpp"
 
 #include "lapilli/crypto.hpp"
 
@@ -17,6 +18,7 @@
 #include <cctype>
 #include <deque>
 #include <future>
+#include <iostream>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -48,7 +50,7 @@ std::string latin1_to_utf8(std::string_view bytes) {
 }
 
 
-constexpr std::size_t kWebSocketChunkLimit = 64 * 1024;
+constexpr std::size_t kWebSocketChunkBytes = 16 * 1024;
 constexpr const char* kBadRequest = "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n";
 constexpr const char* kHeadersTooLarge = "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n";
 constexpr const char* kPayloadTooLarge = "HTTP/1.1 413 Payload Too Large\r\nConnection: close\r\n\r\n";
@@ -153,6 +155,7 @@ struct Shared {
     std::vector<std::weak_ptr<Connection>> connections;
     std::atomic<bool> stopping{false};
     std::atomic<std::size_t> websockets{0};
+    std::atomic<std::uint64_t> next_socket{1};
 };
 
 class Connection : public std::enable_shared_from_this<Connection> {
@@ -172,11 +175,20 @@ public:
     void start() { read_header(true); }
 
     [[nodiscard]] bool websocket() const noexcept { return websocket_; }
+    /** 0 for a connection that is no WebSocket. */
+    [[nodiscard]] std::uint64_t socket_id() const noexcept { return socket_id_; }
 
     /** On the I/O thread. */
     void send_frame(std::string frame) {
         if (!websocket_ || closed_) return;
         queue(std::move(frame));
+    }
+
+    /** On the I/O thread: a close frame after what is already queued. */
+    void end() {
+        if (!websocket_ || closed_ || ending_) return;
+        ending_ = true;
+        queue(websocket_frame("", 0x8));
     }
 
     /** On the I/O thread: pr-websocket's close() (end with a close frame, then destroy). */
@@ -197,7 +209,11 @@ public:
         beast::error_code ignored;
         socket_.shutdown(tcp::socket::shutdown_both, ignored);
         socket_.close(ignored);
-        if (websocket_) shared_->websockets.fetch_sub(1);
+        if (!websocket_) return;
+        shared_->websockets.fetch_sub(1);
+        tell([id = socket_id_](const WebSocketHandler& handler) {
+            if (handler.on_close) handler.on_close(id);
+        });
     }
 
 private:
@@ -319,7 +335,13 @@ private:
             return;
         }
         websocket_ = true;
+        socket_id_ = shared_->next_socket.fetch_add(1);
+        messages_.emplace(asio::make_strand(shared_->pool->get_executor()));
+        reader_.emplace(shared_->options.websocket_message_bytes);
         shared_->websockets.fetch_add(1);
+        tell([id = socket_id_](const WebSocketHandler& handler) {
+            if (handler.on_open) handler.on_open(id);
+        });
         beast::error_code ignored;
         socket_.set_option(tcp::no_delay(true), ignored);
         // Bytes the client sent after the handshake are the `head` pr-websocket.mjs ignores.
@@ -341,21 +363,41 @@ private:
             close();
             return;
         }
-        if (size > kWebSocketChunkLimit) {
-            close();
-            return;
+        reader_->append(std::string_view(chunk_.data(), size));
+        while (auto message = reader_->next()) {
+            if (message->opcode == 0x8) {
+                end();
+                return;
+            }
+            if (message->opcode == 0x9) queue(websocket_frame("", 0xA));
+            if (message->opcode != 0x1) continue;
+            tell([id = socket_id_, text = std::move(message->payload)](const WebSocketHandler& handler) mutable {
+                if (handler.on_text) handler.on_text(id, std::move(text));
+            });
         }
-        const unsigned opcode = static_cast<unsigned char>(chunk_[0]) & 0x0fu;
-        if (opcode == 0x8) {
-            ending_ = true;
-            queue(websocket_frame("", 0x8));
-            return;
-        }
-        if (opcode == 0x9) queue(websocket_frame("", 0xA));
-        read_chunk();
+        if (reader_->failed()) end();
+        else read_chunk();
+    }
+
+    /** Calls the handler of the pages' messages, in order for this socket and off the I/O thread. */
+    template <class Call>
+    void tell(Call call) {
+        asio::post(*messages_, [shared = shared_, call = std::move(call)]() mutable {
+            try {
+                call(shared->options.sockets);
+            } catch (const std::exception& error) {
+                std::cerr << "Revisor could not handle a page's message: " << error.what() << "\n" << std::flush;
+            }
+        });
     }
 
     void queue(std::string data) {
+        if (closed_) return;
+        outbox_bytes_ += data.size();
+        if (websocket_ && outbox_bytes_ > shared_->options.websocket_backlog_bytes) {
+            close();
+            return;
+        }
         outbox_.push_back(std::move(data));
         if (outbox_.size() == 1) write_next();
     }
@@ -367,6 +409,7 @@ private:
                                   self->close();
                                   return;
                               }
+                              self->outbox_bytes_ -= self->outbox_.front().size();
                               self->outbox_.pop_front();
                               if (!self->outbox_.empty()) {
                                   self->write_next();
@@ -409,8 +452,12 @@ private:
     bool websocket_ = false;
     bool ending_ = false;
     bool closed_ = false;
-    std::array<char, kWebSocketChunkLimit + 1> chunk_{};
+    std::array<char, kWebSocketChunkBytes> chunk_{};
     std::deque<std::string> outbox_;
+    std::size_t outbox_bytes_ = 0;
+    std::uint64_t socket_id_ = 0;
+    std::optional<WebSocketReader> reader_;
+    std::optional<asio::strand<asio::thread_pool::executor_type>> messages_;
 };
 
 } // namespace http_server_detail
@@ -534,6 +581,23 @@ void HttpServer::broadcast(const std::string& text) {
         for (const auto& connection : impl->live()) {
             if (connection->websocket()) connection->send_frame(*frame);
         }
+    });
+}
+
+void HttpServer::send(std::uint64_t id, const std::string& text) {
+    asio::post(impl_->shared->io, [impl = impl_, id, frame = websocket_frame(text, 0x1)]() mutable {
+        for (const auto& connection : impl->live()) {
+            if (connection->socket_id() != id) continue;
+            connection->send_frame(std::move(frame));
+            return;
+        }
+    });
+}
+
+void HttpServer::end(std::uint64_t id) {
+    asio::post(impl_->shared->io, [impl = impl_, id]() {
+        for (const auto& connection : impl->live())
+            if (connection->socket_id() == id) connection->end();
     });
 }
 

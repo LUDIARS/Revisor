@@ -1,7 +1,8 @@
 // Domain: review-chain
 // The ledger of the reviews a screen follows (AIFormat protocol/stateful-process-chain.md and chain-carriage.md,
 // spec/interface/local-pr.md). It starts a review, builds the review's tree from the journal the worker writes, and
-// answers with the envelope. The rules of the protocol are Portus' ChainHost.
+// answers with the envelope. A review that nobody started here gets a chain of its own, so that a page can follow it
+// too. The rules of the protocol are Portus' ChainHost.
 #pragma once
 
 #include "chain/chain_store.hpp"
@@ -25,6 +26,12 @@
 #include <vector>
 
 namespace revisor::chain {
+
+/** A page's WebSocket. Both are called under the ledger's lock: they must return at once and not call the ledger. */
+struct ScreenPort {
+    std::function<void(const std::string& message)> send;
+    std::function<void()> end;
+};
 
 struct ReviewChainsOptions {
     std::string state_path;
@@ -60,6 +67,16 @@ public:
     /** POST /api/chains/{chain}/{call}/cancel */
     portus::ChainHttpAnswer cancel(std::string_view chain, std::string_view call, std::string_view body);
 
+    /** The chain of the PR's review that is under way, to read with the call "1". */
+    std::optional<std::string> current(const std::string& local_pr_id);
+
+    /** A page has connected. Returns its number for the next two. */
+    std::uint64_t connect(ScreenPort port);
+    /** One text message of the page. What is not about a chain is ignored. */
+    void message(std::uint64_t screen, std::string_view text);
+    /** The page is gone; its chains go on. */
+    void disconnect(std::uint64_t screen);
+
     /** Answers the waiting requests and ends the thread. The reviews go on. */
     void stop();
 
@@ -68,11 +85,17 @@ private:
     struct Follower {
         portus::ChainKey key;
         std::string job_id;
+        std::string local_pr_id;
         ReviewTree review;
         /** The last fact that was applied. */
         std::int64_t seq = 0;
         /** Checks in a row that found the job over without a last fact. */
         int silent_checks = 0;
+    };
+    struct Screen {
+        ScreenPort port;
+        /** The requests that wait for an answer or a push. */
+        std::set<std::uint32_t> requests;
     };
     struct Request; // what start() was asked for
     using Lock = std::unique_lock<std::mutex>;
@@ -87,6 +110,11 @@ private:
     void follow(Follower follower, std::int64_t up_to_ms);
     /** Delivers the answers and saves what has to be saved, until nothing is left to do. */
     void carry(portus::ChainHostOutput out);
+    void deliver(const portus::ChainOutgoing& frame);
+    void screen_request(std::uint64_t id, Screen& screen, const portus::ChainScreenMessage& message);
+    void end_screen(std::uint64_t id);
+    void adopt(const std::string& job_id);
+    void adopt_new_reviews(const std::vector<ReviewFact>& facts);
     void save(const portus::ChainKey& key, portus::ChainHostOutput& out);
     void read_journal();
     void drop_finished();
@@ -105,7 +133,11 @@ private:
     std::set<portus::ChainKey> starting_; // start_review is running for them
     std::vector<Follower> followers_;
     std::map<std::uint64_t, std::optional<portus::ChainHttpAnswer>> slots_;
+    std::map<std::uint64_t, Screen> screens_;
+    /** Numbers the slots and the screens: both are connections to the host. */
     std::uint64_t next_slot_ = 1;
+    /** Jobs that were queued while a request was starting a review: one of them may be its own. */
+    std::vector<std::string> unclaimed_;
     std::int64_t journal_seq_ = 0;
     std::int64_t next_check_ = 0;
     std::int64_t next_sweep_ = 0;
