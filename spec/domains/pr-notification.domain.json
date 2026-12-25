@@ -11,7 +11,7 @@
     { "pathPattern": "(^|/)test/(?:concordia\\-context|discord\\-webhook|local\\-reporter|pr\\-event\\-stream|pr\\-websocket)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
     { "pathPattern": "(^|/)test/(?:cli-discord-webhook|pr-events|pr-lifecycle-notice|review-completion-notice)\\.test\\.mjs$" },
     { "pathPattern": "^native/src/worker/(?:concordia_notices|local_reporter|notices)\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/concordia_notices_test\\.cpp$" },
+    { "pathPattern": "^native/tests/worker/test_concordia_notices\\.cpp$" },
     { "pathPattern": "^src/(?:completion-notice-delivery|review-failure-detail|review-restart-notice|risk-notice)\\.mjs$" },
     { "pathPattern": "^test/(?:completion-notice-delivery|review-failure-detail|review-restart-notice)\\.test\\.mjs$" },
     { "pathPattern": "^contracts/(?:post-slack-webhook)\\.contract\\.mjs$" }

@@ -50,7 +50,7 @@ its `KNOWN_DIFFERENCES` list.
 | `src/logic/*` | Ported pure functions; each file names the Node module it ports |
 | `src/tools/eval.*` | The `eval` command |
 | `src/tools/revisor_native_main.cpp` | `revisor-native` |
-| `tests/*_test.cpp` | Unit tests (Lapilli's test harness) |
+| `tests/<module>/test_<unit>.cpp` | Unit tests (Lapilli's test harness), registered with `revisor_add_test` under the label of their domain (`ctest -L review-gate`) |
 | `tests/parity/*.mjs` | Node-vs-C++ checks |
 
 ## Domains

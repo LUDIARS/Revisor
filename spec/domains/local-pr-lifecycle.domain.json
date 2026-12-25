@@ -17,6 +17,7 @@
     { "pathPattern": "(^|/)src/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)\\.mjs$" },
     { "pathPattern": "(^|/)test/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
     { "pathPattern": "^native/src/cli/(?:cloud_build(?:_[a-z]+)?|local_pr_commands)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/fuzz/cli/fuzz_cloud_build_result\\.cpp$" },
     { "pathPattern": "^native/src/logic/(?:external_verification|human_decision|local_contracts|pr_disposition)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/server/store_services\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/service/local_pr_service\\.(?:cpp|hpp)$" },

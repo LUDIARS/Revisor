@@ -15,7 +15,7 @@
     { "pathPattern": "^native/src/cli/api_client\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/server/(?:cli_api|contracts|http_server|json_values|pull_request_list|request_handler|request_routes|responses|ui_api)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/logic/host_policy\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/host_policy_test\\.cpp$" },
+    { "pathPattern": "^native/tests/logic/test_host_policy\\.cpp$" },
     { "pathPattern": "^src/workflow-authorization\\.mjs$" },
     { "pathPattern": "^contracts/(?:workflow-authorization-headers)\\.contract\\.mjs$" },
     { "pathPattern": "^native/fuzz/(?:logic/fuzz_host_policy|server/fuzz_request_handler)\\.cpp$" }
