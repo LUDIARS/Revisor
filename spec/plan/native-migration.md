@@ -39,7 +39,8 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    native 経路・Claude の容量判定)。 偽の実行ファイル (偽 claude / codex / anatomia / augur) を PATH に
    置き、 渡した引数・標準入力と結果の読み方を突き合わせる。 Praesidium の前段検査は段 6 の判断まで
    Node の `praesidium` を別プロセスで呼ぶ (推奨。 C++ にするかは段 6 で決める)。
-   前半は済: `native/src/worker/registered_checks` と `revisor-native checks`。 登録テストの実行
+   前半は済: `native/src/worker/registered_checks` (一連の流れ。 各検査は `registered_tests`・
+   `augur_checks`・`cpp_code_checks`、 環境変数は `db_credentials`) と `revisor-native checks`。 登録テストの実行
    (cwd の外への脱出・データベースの資格情報の出し入れ・本番用の環境変数の除去・失敗出力の 12 KiB の
    末尾と秘密の行の伏せ字・Windows の submodule の再試行)、 setup の判定、 Augur のバスと台帳・実行の
    証拠・時間切れ、 Praesidium の前段検査、 Anatomia の C++ コード検査 (書いた行の判定)、 依存の行の
@@ -50,7 +51,8 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    `@ludiars/revisor` の package.json を探す)。 既知の違い: 依存の行の橋渡しそのものが動かないとき、
    C++ は「the C++ dependency check could not be run」のエラー行を出す (Node 版は同じ過程の中で動くので
    この失敗がない)。
-   後半も済: `native/src/worker/review_tools` と `revisor-native review-tools`。 Anatomia (初回の
+   後半も済: `native/src/worker/review_tools.hpp` がまとめる各ファイル (`anatomia_review`・`security_scan`・
+   `codex_runtime`・`reviewer`・`review_prompt`・`review_report`) と `revisor-native review-tools`。 Anatomia (初回の
    プロジェクト解析、 PR 解析と二層ドメインの強制時の判定の保持、 プロジェクト全体の孤立数、 審査の
    前段ゲートと解析できなかったときの止め方)、 codex-security (引数・専用の状態フォルダと綴り違いの
    変数の除去・所見の取り出しと 200 文字の切り詰め・閾値の順位・終了コードの読み方・作業フォルダの
@@ -62,7 +64,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
 3. **5c 審査の流れ**: `runner.mjs` (通常の審査と部分検証)、 `review-work.mjs` の各段、 plan-advisor、
    pr-narrative、 Concordia からの作者の情報、 review-strategy、 Elegantia の反パターン、 test autofix。
    偽の道具一式で runner 全体を Node と突き合わせる。
-   済: `native/src/worker/review_flow` (審査の構成の選び方・段ごとの進み具合・検証用テストの領域・
+   済: `native/src/worker/review_flow.hpp` がまとめる各ファイル (審査の構成の選び方・段ごとの進み具合・検証用テストの領域・
    test autofix の繰り返し・管制プランナー (審査モデル / Augur)・PR の解説の作り直し・Elegantia の
    反パターンの取得と 10 分のキャッシュ・Concordia の作者セッション) と `native/src/worker/review_runner`
    (`runner.mjs` の全体: 使い捨て worktree・情報流出の前段検査・Anatomia の前段ゲートと解析できない
@@ -178,7 +180,7 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
   回答、 一覧) と保存された記録・補助モデルへの指示文を Node と比べ、 互いのファイルを読み合う。
   `serve-parity.mjs` は生成を起こさない範囲のクイズの要求 (一覧・拒否・巡回) を比べる。
 - **cloud-build: CLI (`revisor cloud-build request / ingest / status`) を C++ に移す (済)**。 使うのは CLI だけ。
-  `native/src/cli/cloud_build.cpp` に依頼の組み立て (入力の検査と Git の head との照合、 依頼の digest)、
+  `native/src/cli/cloud_build*.cpp` に依頼の組み立て (入力の検査と Git の head との照合、 依頼の digest)、
   受渡しのディレクトリ (outbox・requests・results・ledger.jsonl)、 結果の形の検査と分類、 run の集計を置いた。
   `cloud-build-parity.mjs` が同じコマンドを Node と C++ に流し、 出力・終了コード・受渡しディレクトリに残る
   ファイルを比べる。

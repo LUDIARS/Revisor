@@ -104,7 +104,11 @@ add_library(revisor_native_cli STATIC
   src/cli/file_lock.cpp
   src/cli/push_command.cpp
   src/cli/service_versions.cpp
-  src/cli/cloud_build.cpp)
+  src/cli/cloud_build.cpp
+  src/cli/cloud_build_exchange.cpp
+  src/cli/cloud_build_request.cpp
+  src/cli/cloud_build_result.cpp
+  src/cli/cloud_build_support.cpp)
 target_link_libraries(revisor_native_cli PUBLIC revisor_native_logic Lapilli::net Lapilli::crypto OpenSSL::Crypto)
 revisor_configure_target(revisor_native_cli)
 
@@ -122,9 +126,29 @@ add_library(revisor_native_worker STATIC
   src/worker/workspace.cpp
   src/worker/review_checkout.cpp
   src/worker/registered_checks.cpp
-  src/worker/review_tools.cpp
+  src/worker/check_options.cpp
+  src/worker/db_credentials.cpp
+  src/worker/node_tools.cpp
+  src/worker/registered_tests.cpp
+  src/worker/augur_checks.cpp
+  src/worker/cpp_code_checks.cpp
+  src/worker/anatomia_review.cpp
+  src/worker/security_scan.cpp
+  src/worker/codex_runtime.cpp
+  src/worker/reviewer.cpp
+  src/worker/review_prompt.cpp
+  src/worker/review_report.cpp
+  src/worker/support.cpp
   src/worker/notices.cpp
-  src/worker/review_flow.cpp
+  src/worker/loopback_http.cpp
+  src/worker/review_strategy.cpp
+  src/worker/review_stage_progress.cpp
+  src/worker/test_autofix.cpp
+  src/worker/plan_advisor.cpp
+  src/worker/pr_narrative.cpp
+  src/worker/elegantia_antipatterns.cpp
+  src/worker/concordia_context.cpp
+  src/worker/review_work.cpp
   src/worker/review_runner.cpp
   src/worker/local_reporter.cpp
   src/worker/review_scheduler.cpp

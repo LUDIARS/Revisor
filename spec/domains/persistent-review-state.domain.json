@@ -21,6 +21,7 @@
     { "pathPattern": "(^|/)src/dual-write/[^/]+\\.mjs$" },
     { "pathPattern": "(^|/)test/(?:dual-write-[a-z-]+|revisor-db-contract-dual)\\.test\\.mjs$" },
     { "pathPattern": "(^|/)scripts/state-dual-write\\.mjs$" },
+    { "pathPattern": "^native/src/worker/db_credentials\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/store/(?:blobs|db_port|retention|revisor_db|state_store)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/tools/retention_tool\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/tests/db_port_test\\.cpp$" },
