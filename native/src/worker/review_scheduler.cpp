@@ -695,6 +695,8 @@ void ReviewStageWorkers::close() {
 
 void ReviewStageWorkers::notify_state() {
     if (constructing_) return;
+    // The pools release their own lock before calling here, so this lock is always taken first.
+    std::lock_guard<std::mutex> guard(notify_mutex_);
     try {
         on_state_change_(state());
     } catch (...) {
