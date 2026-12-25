@@ -989,4 +989,28 @@ void LocalPrReporter::failed(const Json& job) {
     announce(id);
 }
 
+void LocalPrReporter::conflicted(const Json& job, const std::string& reason) {
+    if (!is_current(job)) return;
+    const Json* request = member(&job, "request");
+    const Json id = value_or(member(request, "localPrId"), Json());
+    const Json pull_request = store_.get_pull_request(id);
+    Json result = Json::object();
+    result["conclusion"] = "action_required";
+    result["reasons"] = Json::array({reason});
+    Json patch = Json::object();
+    patch["checkStatus"] = "action_required";
+    patch["reasons"] = result["reasons"];
+    Json final_entry = Json::object();
+    final_entry["id"] = "final";
+    js::spread_into(final_entry, final_review_report_entry(&result, nullptr));
+    final_entry["at"] = now();
+    const Json options = attempt_options(member(&job, "id"), member(request, "headSha"));
+    const Json updated = update_review_report(member(&pull_request, "reviewReport"), &final_entry, &options);
+    const Json finished = finish_unrun_stages(ptr(updated), job, "Not run because the head conflicts with its base.", now());
+    put(patch, "reviewReport", ptr(finished));
+    store_.update_pull_request(id, patch);
+    announce_review_status("review_failed", id);
+    announce(id);
+}
+
 } // namespace revisor::worker

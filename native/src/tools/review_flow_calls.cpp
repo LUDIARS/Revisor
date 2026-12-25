@@ -178,6 +178,11 @@ worker::RunnerDeps scripted_runner_deps(Script& script, const Json& input) {
             return script.perform(op, options_value);
         };
     }
+    // The script answers in one order.
+    deps.run_both = [](const std::function<void()>& first, const std::function<void()>& second) {
+        first();
+        second();
+    };
     deps.mutate_worktrees = [](const std::string&, const std::function<void()>& fn) { fn(); };
     deps.transport = scripted_transport(script);
     const auto event = [&script](const char* name) {

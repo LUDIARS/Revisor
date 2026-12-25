@@ -43,7 +43,7 @@ Node 版に新しい口は足さない。
 | [`local-pr.promote`](./local-pr.md#local-prpromote) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.bypass-review.record`](./local-pr.md#local-prbypass-reviewrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/bypass-reviewed` | 単発 | 1000 / - | あり | `cli` |
-| [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (未割り当て)。今は `POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
+| [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
 | [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (運び方は未確定) | 1000 / 120000 | なし | `browser` |
 | [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (運び方は未確定) | 1000 / 120000 | なし | `browser` |
 
@@ -103,6 +103,7 @@ Node 版に新しい口は足さない。
 
 | 相手 | 今の口 | 期限 | 送り直し | これから |
 |---|---|---|---|---|
+| `concordia` | `POST /v1/revisor/notices` (審査とマージの結果。`event`・`repository`・`prNumber` 付き。鍵を設定した C++ 版だけ) | 5 秒 | 届くまで、2 秒から 60 秒まで間を空けて。7 日で捨てる | チェーンの push に置き換えて、やめる |
 | `concordia` | `POST /v1/sessions/:id/inject` (審査の完了) | 3 秒 | 無し | チェーンの push に置き換えて、やめる。Concordia の C++ 版は、この口に 404 を返す |
 | `concordia` | `POST /v1/chat` (PR の作成、マージ、取り下げなど) | 3 秒 | 無し | 同じ |
 | `concordia` | `POST /v1/events/release-published` | 3 秒 | 無し | `release.publish` の `announce` に残す |
@@ -128,11 +129,28 @@ Node 版に新しい口は足さない。
 |---|---|---|
 | 要求の本文 | 64 KiB (`push-guard` は 1 MiB、`push-handoff` は 256 KiB) | 同じ値を、定義ごとの上限にする |
 | 応答 | 上限なし。一覧は全件、詳細は数 MB になりうる | 一つの `data` と `result` は 256 KiB まで。超える物は件数で区切るか、分けて読む |
-| 同時に進める数 | 応答の糸が 4 本。提出、マージ、取り下げ、リリースは、さらに一つの錠で一つずつ | 単発は 64 本まで受け、超えたら `REVISOR_BUSY`。重い仕事は受け付けた後に別の列で進める |
+| 同時に進める数 | C++ 版は応答の糸が 16 本。書き込みとリリースは、提出、取り下げ、読取、マージとリリースの 4 つの列に分け、列ごとに一つずつ | 単発は 64 本まで受け、超えたら `REVISOR_BUSY`。重い仕事は受け付けた後に別の列で進める |
 
 ### エラー
 
-今の口は、どの失敗も `{"error": "文章"}` で返し、多くは 400 になる。これからは次の `code` で分ける。`error` に秘密の値、
+今の口は、どの失敗も `{"error": "文章"}` で返し、多くは 400 になる。C++ 版は、次の失敗に `code` を足す
+(`native/src/common/failure_code.hpp`。`error` の文は Node 版と同じ)。呼ぶ側は `code` を先に見て、無ければ `error` を読む。
+
+| 今の応答の `code` | 条件 |
+|---|---|
+| `REVISOR_INVALID_ARGUMENT` | 取り下げ・bypass の理由が無い、値の型が違う |
+| `REVISOR_FORBIDDEN` | 提出したセッションでない |
+| `REVISOR_REPOSITORY_NOT_FOUND`、`REVISOR_LOCAL_PR_NOT_FOUND` | 登録されていない、PR が無い |
+| `REVISOR_BASE_MISMATCH` | 登録された base と違う |
+| `REVISOR_PR_NOT_OPEN`、`REVISOR_PR_ALREADY_MERGED` | もう終わっている。後のほうは、マージ済みの PR をマージしようとしたとき |
+| `REVISOR_NOT_QUEUED`、`REVISOR_FAST_LANE_UNAVAILABLE` | 優先に移せない |
+| `REVISOR_REVIEW_IN_PROGRESS`、`REVISOR_MERGE_IN_PROGRESS` | 審査かマージの途中 |
+| `REVISOR_GATE_NOT_PASSED` | 審査を通っていない |
+| `REVISOR_MERGE_CONFLICT`、`REVISOR_STALE_REVIEW` | base と衝突する、審査した後に中身か base が変わった |
+| `REVISOR_SECURITY_BLOCKED`、`REVISOR_SCAN_FAILED` | マージ前の安全の走査に所見がある、走査が終わらない |
+| `REVISOR_BASE_MOVED`、`REVISOR_PUSH_REJECTED` | GitHub の base が別に進んだ、push が断られた |
+
+これからは次の `code` で分ける。`error` に秘密の値、
 絶対パス、子プロセスの出力を入れない。
 
 | `code` | `retryable` | 条件 | 復旧 |

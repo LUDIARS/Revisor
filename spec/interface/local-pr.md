@@ -183,7 +183,7 @@ local-pr.submit
 
 | 項目 | 内容 |
 |---|---|
-| 今の口 | `POST /v1/local-prs`、`POST /api/local-prs`。git と待ち行列を済ませてから 202 で `{pullRequest}` を返す。判定は `GET /v1/local-prs` を繰り返して読む |
+| 今の口 | `POST /v1/local-prs`、`POST /api/local-prs`。C++ 版は、head の確認と待ち行列への記録だけを済ませて 202 で `{pullRequest}` を返す。複製の用意と衝突の確認は審査ワーカーが先に行い、衝突なら `action_required` になる (Node 版は、どちらも済ませてから返す)。判定は `GET /v1/local-prs` を繰り返して読む |
 | 今の相手 | Concordia (`native/src/pr/revisor_write.cpp`、待ちは 15 秒)、画面、CLI (`pr submit`)。Lictor は Concordia 経由で、「15 秒で時間切れ」の文を読んでいる (`cpp/src/pr_submit.cpp`) |
 | 変わること | 受け付けた番号が 1 秒で返る。「結果不明、再送禁止」が無くなる (同じ `chain` で読み直せる)。判定は push で届く。完了の知らせ (`/v1/sessions/:id/inject`、`/v1/chat`) は要らなくなる |
 | 並べて動かす間 | Concordia、画面、CLI の三つが移るまで今の口を残す。呼び出しが 14 日間無いことを確かめ、K.M. の了承を得て消す |
@@ -564,7 +564,7 @@ local-pr.publish-pending
 
 応答: `prStatus:文字列`。通知の結果は待たない。
 
-今の口は、ほかの PR のマージの錠を待ち、通知 (3 秒) を待ってから答える。README は理由を任意と書いているが、実装は必須である。
+今の口は、ほかの PR のマージの錠を待ち、通知 (3 秒) を待ってから答える。理由は必須で、無ければ `REVISOR_INVALID_ARGUMENT` で断る。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
@@ -610,7 +610,7 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | Augur が、受理したテスト実行を PR に付ける |
-| 口 | サービス間 transport (番号は未割り当て)。今は `POST /api/local-prs/:id/verification` |
+| 口 | サービス間 transport (番号は未割り当て)。今は `POST /v1/local-prs/:id/verification` (workflow token。C++ 版だけ)、`POST /api/local-prs/:id/verification` (画面の印) |
 | 版 | 1 |
 | 認証と認可 | `augur` のサービスの資格だけ |
 | 副作用 | `externalVerification` を上書きする |
@@ -622,7 +622,7 @@ local-pr.publish-pending
 
 応答: `recordedAt:Time, current:真偽`。
 
-今の口は、起動のたびに変わる画面用の印 (`x-revisor-session`) を求める。Augur はそれを送れないので、**今は必ず 403 になる** (Augur `native/src/ledger/flag.cpp`、Revisor `native/src/server/request_handler.cpp` の `handle_ui`)。`number` を受けるのは、Augur が番号から Id を引くために一覧を読まなくて済むようにするため。
+`/api` の口は、起動のたびに変わる画面用の印 (`x-revisor-session`) を求めるので、Augur からは呼べない。Augur は `/v1` の口を workflow token で呼ぶ。番号から Id を引く一覧も `GET /v1/local-prs` で読む (Augur `native/src/ledger/flag.cpp` は、まだ `/api` の口を呼んでいる)。`number` を受けるのは、Augur が番号から Id を引くために一覧を読まなくて済むようにするため。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|

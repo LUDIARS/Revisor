@@ -105,6 +105,10 @@ int drain_review_queue(const cli::Env& env, bool quiet) {
             out["exhausted"] = outcome.exhausted;
             return out;
         };
+        deps.preparer.load = [&context](const Json& request) { return context.service().queued_review_source(request); };
+        deps.preparer.prepare = [&context](const Json& request, const Json& source) {
+            return context.service().prepare_queued_review(request, source).conflict;
+        };
         const Json* worker_count = js::get(&settings, "workerCount");
         deps.worker_count = worker_count != nullptr && worker_count->is_number() ? worker_count->get<int>() : 1;
         const Json* fast = js::get(&settings, "fastLaneSlots");

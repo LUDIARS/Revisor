@@ -4,6 +4,7 @@
 // parity protocols report them unchanged.
 #pragma once
 
+#include "common/failure_code.hpp"
 #include "worker/workspace.hpp"
 
 #include <optional>
@@ -23,7 +24,7 @@ using worker::WorkspaceError;
 class MergeConflictError : public WorkspaceError {
 public:
     MergeConflictError(const std::string& message, std::vector<std::string> conflicted_paths)
-        : WorkspaceError(message, std::nullopt, "MergeConflictError"), conflicted_paths_(std::move(conflicted_paths)) {}
+        : WorkspaceError(message, std::nullopt, "MergeConflictError", failure_code::merge_conflict), conflicted_paths_(std::move(conflicted_paths)) {}
     [[nodiscard]] const std::vector<std::string>& conflicted_paths() const noexcept { return conflicted_paths_; }
 
 private:
@@ -34,7 +35,7 @@ private:
 class StaleReviewError : public WorkspaceError {
 public:
     StaleReviewError(const std::string& message, std::optional<std::string> head_sha)
-        : WorkspaceError(message, std::nullopt, "StaleReviewError"), head_sha_(std::move(head_sha)) {}
+        : WorkspaceError(message, std::nullopt, "StaleReviewError", failure_code::stale_review), head_sha_(std::move(head_sha)) {}
     [[nodiscard]] const std::optional<std::string>& head_sha() const noexcept { return head_sha_; }
 
 private:
@@ -44,7 +45,7 @@ private:
 /** BaseMovedError: GitHub's base moved independently of the local one. */
 class BaseMovedError : public WorkspaceError {
 public:
-    explicit BaseMovedError(const std::string& message) : WorkspaceError(message, std::nullopt, "BaseMovedError") {}
+    explicit BaseMovedError(const std::string& message) : WorkspaceError(message, std::nullopt, "BaseMovedError", failure_code::base_moved) {}
 };
 
 } // namespace revisor::merge

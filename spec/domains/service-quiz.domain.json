@@ -11,6 +11,7 @@
       "pathPattern": "(^|/)test/(?:quiz-model|quiz-selection|quiz-material|quiz-service|quiz-http)\\.test\\.mjs$|(^|/)test/quiz-fixtures\\.mjs$"
     },
     { "pathPattern": "^native/src/quiz/quiz(?:_service|_store)?\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/tests/quiz_service_test\\.cpp$" },
     { "pathPattern": "^native/fuzz/quiz/fuzz_quiz_reply\\.cpp$" }
   ],
   "cardTemplate": "Summarise the service-quiz domain: choose the day's repository or a merged PR whose effective merge risk is 100, read committed material through git, ask the auxiliary model for ten four-choice design/implementation questions, reject malformed or leaking output, store quizzes and attempts in their own database, and score attempts deterministically without affecting merges.",

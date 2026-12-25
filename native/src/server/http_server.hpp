@@ -77,7 +77,8 @@ struct HttpServerOptions {
     std::chrono::milliseconds headers_timeout{60000};
     std::chrono::milliseconds request_timeout{300000};
     std::chrono::milliseconds keep_alive_timeout{5000};
-    unsigned handler_threads = 4;
+    /** A merge, a release or a quiz keeps its thread for minutes; the short requests need threads left over. */
+    unsigned handler_threads = 16;
 };
 
 class HttpServer {

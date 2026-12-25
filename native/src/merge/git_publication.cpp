@@ -186,7 +186,11 @@ void push_published_commit(const PushRequest& request) {
         if (!remote_tag) remote_tag = lookup("refs/tags/" + *request.tag);
     }
     const auto push = [&](const std::vector<std::string>& refspecs) {
-        request.remote_git(request.root_path, push_args(url, refspecs), request.token, request.env, true);
+        try {
+            request.remote_git(request.root_path, push_args(url, refspecs), request.token, request.env, true);
+        } catch (const WorkspaceError& error) {
+            throw WorkspaceError(error.what(), error.exit_code(), error.name(), failure_code::push_rejected);
+        }
     };
     // An empty SHA in the listing reads as missing, as `?? null` keeps "" but `!remote.baseSha` rejects it.
     if (!remote_base || remote_base->empty()) {

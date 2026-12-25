@@ -14,6 +14,7 @@
 
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace revisor::worker {
@@ -27,6 +28,16 @@ struct ReviewWorkerJobs {
     std::function<Json()> reclaim_abandoned;
 };
 
+/**
+ * The preparation a submission left to the worker (LocalPrService::prepare_queued_review). `load` reads the
+ * stores and runs under the worker's store lock; `prepare` runs git outside it.
+ */
+struct ReviewPreparer {
+    std::function<Json(const Json& request)> load;
+    /** The conflict's reason when the head cannot be merged into its base; the review is not run then. */
+    std::function<std::optional<std::string>(const Json& request, const Json& source)> prepare;
+};
+
 struct ReviewWorkerDeps {
     ReviewWorkerJobs jobs;
     LocalPrReporter* reporter = nullptr;
@@ -34,6 +45,8 @@ struct ReviewWorkerDeps {
     RunnerDeps runner;
     /** createPrReviewRunner(deps)(request) (tests replace it). */
     std::function<Json(const RunnerDeps& deps, const Json& request)> run_pr = run_pr_review;
+    /** Empty members: the requests come prepared. */
+    ReviewPreparer preparer;
     int worker_count = 1;
     Json fast_lane_slots;
     /** The stage launcher of each pool (the child process by default). */

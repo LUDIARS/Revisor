@@ -18,6 +18,7 @@
 #include "worker/review_tools.hpp"
 #include "worker/workspace.hpp"
 
+#include <future>
 #include <iostream>
 #include <optional>
 
@@ -706,6 +707,13 @@ RunnerDeps default_runner_deps(const std::string& cwd) {
     return deps;
 }
 
+void run_side_by_side(const std::function<void()>& first, const std::function<void()>& second) {
+    // The future waits in its destructor, so an error of `first` leaves only after `second` ended.
+    std::future<void> other = std::async(std::launch::async, second);
+    first();
+    other.get();
+}
+
 // ---- createPrReviewRunner ----
 
 Json run_pr_review(const RunnerDeps& deps, const Json& request) {
@@ -962,12 +970,14 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             initial_options["cliPath"] = anatomia_cli_path;
             initial_options["repoPath"] = repo_path;
             put(initial_options, "repository", member(&request, "repository"));
-            first_analysis = execute_initial_analysis(initial_options);
             Json base_options = Json::object();
             base_options["cliPath"] = anatomia_cli_path;
             base_options["cwd"] = worktrees.base;
             base_options["base"] = "HEAD";
-            baseline = execute_analysis(base_options);
+            // The project-wide analysis and the base one do not depend on each other.
+            const auto run_both = deps.run_both ? deps.run_both : run_side_by_side;
+            run_both([&] { first_analysis = execute_initial_analysis(initial_options); },
+                     [&] { baseline = execute_analysis(base_options); });
         }
         if (!anatomia_unavailable) {
             const Json* complexity = member(member(&baseline, "quality"), "complexity");

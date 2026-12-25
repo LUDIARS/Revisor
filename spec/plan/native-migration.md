@@ -287,6 +287,12 @@ C++ の CLI はまだ移していないコマンド (`run-worker`、 `serve`) �
 | C++ のサーバは KVS (Redis など) を読まない。 ワーカーの状態はワーカーの状態ファイルだけから読み (ワーカーのロックが握られているときだけ)、 審査の進み具合 (`reviewWorkers.progress`) は空で返す | KVS は後回し (「移さないもの」)。 1 台のホストで動く今の構成ではワーカーの状態ファイルが同じ内容を持つ |
 | 同じミリ秒に作られたクイズ同士の一覧の順は、 Node も C++ も SQLite の実行計画で決まり、 決まった順はない。 CI の Node 24 の SQLite は kind 付きの一覧で C++ と逆の順を返した | `ORDER BY created_at DESC` だけで並べる点は同じ。 突き合わせはマージクイズの作成時刻をずらして比べる |
 | クイズの生成は、 Node では同じプロセスの非同期処理、 C++ では 1 件ずつの別スレッドで走る。 C++ は要求への応答が記録を読み終えてから生成を始めるので、 応答の status は Node と同じく generating になる。 1 回の掃引で始まる 2 件の生成が補助モデルを呼ぶ順は、 C++ では決まっていない | Node の await の位置と同じ見え方に合わせた。 突き合わせは同時に走る生成に同じ返答を渡し、 呼び出しとログを順不同で比べる |
+| クイズの生成は、 C++ では同時に 2 件までで、 残りは始めた順に待つ。 Node は始めた数だけ同時に補助モデルを呼ぶ | 掃引を続けて呼ぶと、 補助モデルの呼び出しが重なり続ける |
+| 提出・再審査は、 C++ では head の確認と待ち行列への記録だけで答える。 マージ用の複製の用意・審査のベースの更新・衝突の確認は、 ワーカーが審査の前に行う (`LocalPrService::prepare_queued_review`)。 Node は、 どれも済ませてから答える。 衝突した提出は、 Node では応答がすでに `action_required`、 C++ では `queued` で答えた後に `action_required` になり、 完了の知らせが届く | clone と fetch は 300 秒まで待つ。 その間、 提出した側は結果が分からないまま時間切れになる |
+| 書き込みとリリースの呼び出しは、 C++ では 4 つの列 (提出、 取り下げ、 読取、 マージとリリース) に分け、 列ごとに別の DB 接続で 1 件ずつ進める (`service/review_lanes.*`) | Node は 1 本のイベントループの上で待ち時間が重なる。 C++ で 1 つの錠にまとめると、 マージの間、 提出も止まる |
+| 失敗の応答に、 C++ は種類の `code` を足す (`common/failure_code.hpp`)。 `error` の文と 400 は Node と同じ | 呼ぶ側が文章で分けずに済む。 文を直しても分類が変わらない |
+| 審査とマージの結果を、 C++ は Concordia の `POST /v1/revisor/notices` へも送り、 届くまで送り直す (`worker/concordia_notices.*`、 表 `concordia_notices`)。 鍵 (`revisor config concordia-notice-token set --stdin`) が無ければ溜めも送りもしない。 Node はこの口へ送らず、 表も読まない | Concordia の C++ 版は、 これまでの送り先 (`/v1/sessions/:id/inject`・`/v1/chat`) を持たない |
+| Augur の保証を、 C++ は `POST /v1/local-prs/:id/verification` でも workflow token で受ける。 `/api` の口と同じ検証と応答 | `/api` の口は画面の印 (起動ごとに変わる) が要り、 ほかのサービスからは呼べない |
 | サーバを止めるとき生成が走っていると、 C++ はストアを閉じずにプロセスを終える (SQLite の journal がコミット済みの書き込みを守る)。 その生成は次の起動の後始末で interrupted になる | Node でもプロセスの終わりで生成は消え、 同じ後始末になる |
 | cloud-build の結果の日時 (`startedAt`・`finishedAt`) を、 C++ は ISO の書き方 (`YYYY[-MM[-DD]][THH:mm[:ss[.s…]]][Z|±HH:mm]`、 ±6 桁の年) だけ読み、 時差の無い日時は Node と同じく地方時とする。 V8 の `Date.parse` が ISO の外で受ける書き方 (`Dec 14 2026` など) は C++ では形の不正 (invalid_shape) になる | 実行側には ISO で書くよう求めている。 読めない側に倒れる |
 | cloud-build の結果の取り込みで、 保存された依頼か ledger の行が手で壊されている (環境が無い、 行が `null`) と、 Node は TypeError で止まり、 C++ は欠けた値として比べ続ける | 両方とも Revisor が書いたファイルで、 壊れていれば digest で先に弾かれる |

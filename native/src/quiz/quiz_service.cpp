@@ -313,8 +313,10 @@ std::shared_ptr<void> QuizService::start(const std::string& id, Loader load_mate
     auto release = std::make_shared<std::promise<void>>();
     std::shared_future<void> go = release->get_future().share();
     std::lock_guard lock(mutex_);
+    waiting_.push_back(id);
     in_flight_[id] = std::thread([this, id, go, load_material = std::move(load_material)] {
         go.wait();
+        take_turn(id);
         try {
             generate(id, load_material);
         } catch (const std::exception& error) {
@@ -329,6 +331,8 @@ std::shared_ptr<void> QuizService::start(const std::string& id, Loader load_mate
             }
         }
         std::lock_guard done(mutex_);
+        --generating_;
+        turn_.notify_all();
         const auto found = in_flight_.find(id);
         if (found != in_flight_.end()) {
             finished_.push_back(std::move(found->second));
@@ -337,6 +341,15 @@ std::shared_ptr<void> QuizService::start(const std::string& id, Loader load_mate
         settled_.notify_all();
     });
     return std::shared_ptr<void>(nullptr, [release](void*) { release->set_value(); });
+}
+
+void QuizService::take_turn(const std::string& id) {
+    std::unique_lock lock(mutex_);
+    turn_.wait(lock, [&] { return generating_ < options_.max_generations && waiting_.front() == id; });
+    waiting_.pop_front();
+    ++generating_;
+    // The next one in line may start too while there is room.
+    turn_.notify_all();
 }
 
 Json QuizService::fail(const std::string& id, const std::string& code, const std::optional<std::string>& detail) {

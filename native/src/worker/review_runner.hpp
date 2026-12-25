@@ -23,6 +23,12 @@ using TestsCall = std::function<Json(const Json& options, const RecordCall& on_s
 /** scheduleWork(work, { priority, reviewLane, onProgress }). */
 using ScheduleCall = std::function<Json(const Json& work, const Json& options, const ProgressCall& on_progress)>;
 
+/**
+ * Runs two independent pieces of work at the same time and returns when both have ended. The first one's
+ * error comes out before the second one's.
+ */
+void run_side_by_side(const std::function<void()>& first, const std::function<void()>& second);
+
 struct RunnerDeps {
     std::string cwd;
     cli::Env env;
@@ -33,6 +39,8 @@ struct RunnerDeps {
     TestsCall run_tests;
     std::function<Json(const Json& options)> analyze;
     std::function<Json(const Json& options)> initial_analyze;
+    /** Runs the initial analysis and the base's; empty: run_side_by_side. */
+    std::function<void(const std::function<void()>& first, const std::function<void()>& second)> run_both;
     /** Empty: no worker pool (the stages run in this process). */
     ScheduleCall schedule_work;
     std::function<void(const std::string& repo_path, const std::function<void()>& operation)> mutate_worktrees;

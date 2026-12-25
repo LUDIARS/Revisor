@@ -68,6 +68,9 @@ void print_help(std::ostream& out) {
         "  revisor config discord-webhook status",
         "  revisor config discord-webhook set --stdin",
         "  revisor config discord-webhook remove",
+        "  revisor config concordia-notice-token status",
+        "  revisor config concordia-notice-token set --stdin   # Concordia 側と同じ鍵。審査とマージの結果の知らせに使う",
+        "  revisor config concordia-notice-token remove",
         "  revisor secret set webhook.<name> <url>",
         "  revisor version services <service...> [--json]  # 走っている版 / ディスクの版 / リリース版",
         "  revisor version show --repo <path>",
@@ -153,6 +156,23 @@ int run(const Args& args, const Io& io) {
         config::remove_discord_webhook_url(env);
         io.out << "Discord webhook URL removed.\n";
         return 0;
+    }
+    if (at(0) == "config" && at(1) == "concordia-notice-token" && args.size() >= 3) {
+        if (at(2) == "status") {
+            io.out << (config::has_concordia_notice_token(env) ? "configured\n" : "not configured\n");
+            return 0;
+        }
+        if (at(2) == "set") {
+            if (!has(args, "--stdin")) throw CliError("concordia-notice-token set requires --stdin.");
+            config::write_concordia_notice_token(io.read_stdin(), env);
+            io.out << "Concordia notice token saved.\n";
+            return 0;
+        }
+        if (at(2) == "remove" && args.size() == 3) {
+            config::remove_concordia_notice_token(env);
+            io.out << "Concordia notice token removed.\n";
+            return 0;
+        }
     }
     if (at(0) == "config" && at(1) == "github-app" && at(2) == "set") {
         const auto app_id = option(args, "--app-id");

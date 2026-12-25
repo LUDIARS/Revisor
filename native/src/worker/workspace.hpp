@@ -20,15 +20,18 @@ using Args = std::vector<std::string>;
 class WorkspaceError : public std::runtime_error {
 public:
     explicit WorkspaceError(const std::string& message, std::optional<int> exit_code = std::nullopt,
-                            std::string name = "Error")
-        : std::runtime_error(message), exit_code_(exit_code), name_(std::move(name)) {}
+                            std::string name = "Error", std::string code = {})
+        : std::runtime_error(message), exit_code_(exit_code), name_(std::move(name)), code_(std::move(code)) {}
     [[nodiscard]] std::optional<int> exit_code() const noexcept { return exit_code_; }
     /** The JS error class Node throws (Error, TypeError, RevisorError). */
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
+    /** One of common/failure_code.hpp, or empty. */
+    [[nodiscard]] const std::string& code() const noexcept { return code_; }
 
 private:
     std::optional<int> exit_code_;
     std::string name_;
+    std::string code_;
 };
 
 /** git(cwd, args, timeoutMs): trimmed stdout, or WorkspaceError("git <sub> failed: ...", exitCode). */
