@@ -13,7 +13,7 @@
     { "pathPattern": "(^|/)test/(?:pr\\-list\\-cache|source\\-links|ui\\-client\\-request|ui\\-layout|ui\\-pr\\-diff\\-view\\-script|ui\\-pr\\-events|ui\\-release\\-page|ui\\-settings\\-page)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
     { "pathPattern": "(^|/)src/(?:ui-pr-actions|ui-pr-filters|ui-dashboard-controller)\\.mjs$" },
     { "pathPattern": "^native/src/server/ui_pages\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/ui_pages_test\\.cpp$" },
+    { "pathPattern": "^native/tests/server/test_ui_pages\\.cpp$" },
     { "pathPattern": "^native/scripts/gen-ui-pages\\.mjs$" },
     { "pathPattern": "^native/src/server/ui_pages\\.inc$" },
     { "pathPattern": "^contracts/(?:list-response-body-without-review-report)\\.contract\\.mjs$" }

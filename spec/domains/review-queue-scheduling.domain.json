@@ -14,7 +14,7 @@
     { "pathPattern": "(^|/)test/helpers/(?:barrier-children|review-queue-harness)\\.mjs$" },
     { "pathPattern": "^native/src/tools/worker_command\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/worker/(?:review_scheduler|review_worker|stage_child|worker_spawn(?:_posix|_win)?)\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/(?:review_scheduler|worker_spawn)_test\\.cpp$" }
+    { "pathPattern": "^native/tests/worker/test_(?:review_scheduler|worker_spawn)\\.cpp$" }
   ],
   "cardTemplate": "Summarise the review-queue-scheduling domain: durable lane assignment, independent FIFO order, explicit promotion, and fixed standard/fast capacity partitions.",
   "mechanics": [
