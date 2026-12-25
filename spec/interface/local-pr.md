@@ -113,13 +113,13 @@ local-pr.submit
 | `checks` の子 `analysis` | `leakage` | 必須 | `gate:文字列, violations:整数` | 子の失敗 | 自分 | 子のうち長い方 |
 | `analysis` の子 `head`、`baseline` | - (並列) | 必須 | `functions:整数, violations:整数` | `analysis-unavailable` (再試行可)。`none` | `anatomia` (今は CLI の子プロセス) | 1 分、上限 600 秒 |
 | `narrative` | `workspace` | 任意 | `present:真偽` | `generation-unavailable` (再試行可)。`none` | 自分 (LLM) | 30 秒、上限 180 秒 |
-| `checks` の子 `tests` | `leakage` | 必須 | `total:整数, passed:整数, failed:整数, skipped:整数` | 子の失敗 | 自分 | 子の合計 |
+| `checks` の子 `tests` | `leakage` | 必須 | `total:整数, passed:整数, failed:整数, skipped:整数`。数えるのは登録テストの件数 | 子の失敗 | 自分 | 子の合計 |
 | `tests` の子 `setup` | - | 必須 | `cases:整数` | `test-aborted` (再試行可)。`none` | 自分 (登録テストの子プロセス) | 1 分、上限は登録値 (最長 60 分) |
 | `tests` の子 `bundle` × テストの束の数 (上限 40)。`key` は束の名前 | `setup` | 必須 | `total, passed, failed, skipped:整数` | `test-aborted` (再試行可)。`none` | 自分 (登録テストか `augur` の CLI) | 10 分、上限は登録値 (最長 4 時間) |
-| `checks` の子 `security` | `analysis` | 必須 | `findings:整数, blocking:整数` | `scan-failed` (再試行可)。`none` | 自分 (`codex-security` の子プロセス) | 10 分、上限 30 分 |
-| `checks` の子 `reviewer` | `tests` | 必須 | `findings:整数, blocking:整数` | `generation-unavailable` (再試行可)。`none` | 自分 (LLM。`review-plan.md` で要るときだけ足す) | 10 分、上限 60 分 |
-| `verdict` | `checks` | 必須 | `checkStatus:文字列, reasons:整数` | `superseded` (再試行不可)。`none` | 自分 (今の head との照合と保存) | 1 秒、上限 60 秒 |
-| `auto-merge` | `verdict` | 任意 | `merged:真偽, reason:文字列` | `local-pr.merge` の根の失敗 | 自分 ([local-pr.merge](#local-prmerge)。自動マージの条件を満たしたときだけ足す) | マージと同じ、上限 75 分 |
+| `checks` の子 `security` | `analysis` | 必須 | `findings:整数, status:文字列` | `scan-failed` (再試行可)。`none`。走査が誤りで終わったときは `status` が `error` の結果で、審査は差し戻す | 自分 (`codex-security` の子プロセス) | 10 分、上限 30 分 |
+| `checks` の子 `reviewer` | `tests` | 必須 | `reviewer:文字列, changed:真偽`。`changed` は、直した物が残ったか | `generation-unavailable` (再試行可)。`none` | 自分 (LLM。`review-plan.md` で要るときだけ足す) | 10 分、上限 60 分 |
+| `verdict` | `checks` | 必須 | `checkStatus:文字列, reasons:整数` | `superseded` (再試行不可)、`store-failed` (再試行可)。`none` | 自分 (今の head との照合と保存) | 1 秒、上限 60 秒 |
+| `auto-merge` | `verdict` | 任意 | `merged:真偽, reason?:文字列` | `merge-failed` (再試行可)。`none` | 自分 ([local-pr.merge](#local-prmerge)。自動マージの条件を満たしたときだけ足す) | マージと同じ、上限 75 分 |
 
 - 深さは 5。単位の数は最大 59 (根 1、提出 4、審査の直下 6、`checks` の子 5、解析の子 2、テストの子 41)。
   自動マージの中の段は子として足さず、`auto-merge` の `result` にまとめる。
@@ -129,6 +129,11 @@ local-pr.submit
   `failed` として保存する。
 - 自動修正 (テストの失敗を直して走らせ直す) は、`tests` の試行として数える。失敗した試行を木の終わりにしない。
 - `probe` で衝突が見つかったら、`review` を足さず、根は `succeeded`、`data.checkStatus` は `action_required` で終わる。
+- **単位は、始まった時に木へ足す。** 審査がどの段を通るか (説明文、LLM のレビュー、自動マージ、一部だけの審査) は、進むまで決まらない。
+  先に見えるのは、待っている `workspace` と、`checks` が始まった後の `verdict` だけである。
+- 表の `after` は、一度に全部を審査するときの順である。一部だけの審査は順が違うので、始まる時に終わっていない兄弟は `after` に書かない。
+- どの単位の失敗でもない所で審査が止まったら、`checks` か根を `review-aborted` で `failed` にする。`queue` のまま
+  ワーカーが居なくなったら `interrupted` とする。
 - 途中の結果は案である。呼び出し元は表示にだけ使い、合格や差し戻しとして記録しない。
 - **古い head の結果:** 単位の結果は、受け付けた head のものである。審査の間に head が進むか、審査をやり直したら、
   残りの単位と `verdict` を `superseded` で `failed` にし、PR の記録へ何も書かない。今の照合 (`jobId` と `headSha` の一致。
@@ -191,7 +196,7 @@ local-pr.submit
 ## local-pr.review
 
 すでにある PR の審査をやり直す。形、単位、`data`、エラー、古い head の扱いは [local-pr.submit](#local-prsubmit) の `review` と同じで、
-根が `local-pr.review`、直下が `queue`〜`auto-merge` になる (深さ 4、最大 55)。違う所だけを書く。
+根が `local-pr-review` (単位の名前に点は使えない)、直下が `queue`〜`auto-merge` になる (深さ 4、最大 55)。違う所だけを書く。
 
 | 項目 | 内容 |
 |---|---|
@@ -202,7 +207,7 @@ local-pr.submit
 | 副作用 | 審査の結果を保存する。自動マージの条件を満たせばマージする |
 | 使う相手 | `concordia`、`browser`、`cli` |
 | `waitMs` / `timeoutMs` / `retainMs` | 1000 / 35160000 / 86400000。期限は提出から `accept`、`base-sync`、`probe` の分を引いた |
-| `durable`、`cancel` | `local-pr.submit` と同じ |
+| `durable`、`cancel` | `durable` は `true`。`cancel` は、今は受け付けない (`CHAIN_CANCEL_UNSUPPORTED`)。動いている審査を止める仕組みがワーカーに無いためで、足した時に `local-pr.submit` と同じにする |
 | 同時に進める数 | 一つの PR に一つ。審査中なら `REVISOR_REVIEW_IN_PROGRESS`。`force` を付けたときだけ、今の審査を打ち切って始める |
 
 | 要求の項目 | 型 | 必須 | 値域 |
@@ -219,12 +224,16 @@ local-pr.submit
 | `REVISOR_PR_NOT_OPEN` | 0 | マージ済みか、取り下げ済み | 詳細を読む |
 | `REVISOR_REVIEW_IN_PROGRESS` | 0 | 同じ PR の審査が動いている | 今の `chain` を読む。応答に `chain` は入らないので、`local-pr.read` の `reviewChain` を使う |
 | `REVISOR_FAST_LANE_UNAVAILABLE` | 0 | 優先の枠が無い | `fastLane` を外す |
+| `REVISOR_REVIEW_NOT_STARTED` | 0 | ほかの理由で始められない (git が読めないなど)。`message` に理由 | 理由を直して、新しい `chain` で出し直す |
 
 | 入力・状況 | 期待結果 |
 |---|---|
 | 変更の無い段の結果を使い回せて、1 秒以内に終わる | `succeeded` の応答一つ |
 | ふつうの審査 | 1 秒で `pending`。`queue` の `ahead` で順番が読める。残りは push |
-| 安全の走査が失敗する | `security` は `scan-failed` で `failed`。`tests` の結果は残り、根は `failed` |
+| 安全の走査が誤りで終わる | `security` は `succeeded` で `status` が `error`。`tests` の結果は残り、根は `succeeded`、`checkStatus` は `action_required` |
+| ワーカーが審査の途中で落ちる | 動いていた単位は、その単位の失敗の理由で `failed`。`verdict` は `skipped`、根は `failed`、`checkStatus` は `failed` |
+| head が base と衝突している | `checks` を足さず、`workspace` の後に `verdict`。根は `succeeded`、`checkStatus` は `action_required` |
+| サーバーが審査の途中で再起動する | 同じ `chain` を、同じ単位の番号と `seq` のまま読める。審査はワーカーが続ける |
 | `force` で打ち切る | 古い `chain` は `superseded`。新しい `chain` が始まる |
 
 | 切り替え | 内容 |
@@ -233,6 +242,25 @@ local-pr.submit
 | 今の相手 | Concordia、画面、CLI (`pr retry`、`pr retry --force`) |
 | 変わること | 202 の後の巡回が無くなる。`/force-retry` は `force` に、応答は封筒になる |
 | 並べて動かす間 | `local-pr.submit` と同じ |
+
+### 今の実装 (C++ 版の画面の口)
+
+運び方は AIFormat の [chain-carriage.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/chain-carriage.md) の HTTPS に従う。
+どの口も、画面の印 (`x-revisor-session`) が要る。サービス間の口は、transport ができてから足す。
+
+| 口 | 内容 |
+|---|---|
+| `POST /api/local-prs/:id/retry` | 本文に `ctx` があれば、チェーンとして始める。`ctx` が無ければ、これまでどおり 202 で `{pullRequest}` を返す |
+| `GET /api/chains/:chain/:call?afterSeq=` | 今の封筒を読む |
+| `POST /api/chains/:chain/:call/cancel` | 取り消す。今は 409 で `CHAIN_CANCEL_UNSUPPORTED` |
+
+- `force` は画面から使えない (`CHAIN_FORBIDDEN`)。始められないときの HTTP の状態は、`REVISOR_LOCAL_PR_NOT_FOUND` が 404、
+  `REVISOR_INVALID_ARGUMENT` が 400、ほかの `REVISOR_…` が 409 とする。
+- 審査は別のプロセス (審査ワーカー) が行う。ワーカーは、起きたことを状態 DB の表 `review_facts` へ順に足すだけで、木は持たない。
+  サーバーはその記録だけから木を作る。同じ記録からは同じ番号と `seq` の木ができるので、再起動の後も続きを読める。
+- 受け付けたチェーンは表 `review_chains` に置く。終わったチェーンは `retainMs` の間、記録は最後の行から 3 日の間、残す。
+- 審査の仕事が終わっているのに終わりの記録が無いとき (ワーカーが記録の前に落ちたとき) は、10 秒おきに 3 回確かめてから `failed` にする。
+- 今の `POST …/fast-lane`、`/v1` の口、Node 版は、チェーンを返さない。
 
 ## local-pr.merge
 
@@ -642,7 +670,7 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | 画面が、変わったファイルの一覧を見せる |
-| 口 | HTTPS (画面)。今は `GET /api/local-prs/:id/files`。チェーン (運び方は未確定) |
+| 口 | HTTPS (画面)。今は `GET /api/local-prs/:id/files`。チェーン (HTTPS と WebSocket) |
 | 版 | 1 |
 | 認証と認可 | 画面の共通の決まり |
 | 副作用 | なし |
@@ -670,7 +698,7 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | 画面が、一つのファイルの差分を見せる |
-| 口 | HTTPS (画面)。今は `GET /api/local-prs/:id/diff?path=`。チェーン (運び方は未確定) |
+| 口 | HTTPS (画面)。今は `GET /api/local-prs/:id/diff?path=`。チェーン (HTTPS と WebSocket) |
 | 版 | 1 |
 | 認証と認可 | 画面の共通の決まり |
 | 副作用 | なし |

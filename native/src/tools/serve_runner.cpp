@@ -5,6 +5,7 @@
 #include "common/js_ops.hpp"
 #include "common/numbers.hpp"
 
+#include "chain/review_chains.hpp"
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
@@ -23,6 +24,7 @@
 #include "store/revisor_db.hpp"
 #include "store/state_store.hpp"
 #include "worker/concordia_notices.hpp"
+#include "worker/review_worker.hpp"
 #include "worker/workspace.hpp"
 #include "worker/worker_spawn.hpp"
 
@@ -163,6 +165,8 @@ Json argument(const Json& args, std::size_t index) {
     return args.is_array() && index < args.size() ? args[index] : Json(Json::value_t::discarded);
 }
 
+server::JsonAnswer answer_of(portus::ChainHttpAnswer answer) { return {answer.status, std::move(answer.body)}; }
+
 /** GET /v1/service-versions: { services, cwd, repositories } with the release state of this server. */
 Json collect_versions(service::ReviewLanes& context, const Json& args) {
     const Json input = argument(args, 0);
@@ -267,7 +271,31 @@ int run_serve(const std::vector<std::string>& args) {
         server::StoreServices services(state, jobs, std::move(services_options));
         services_ref = &services;
 
+        // The reviews the pages follow as chains. The worker writes how they go; its presence lock tells whether one is left.
+        store::JobStore chain_jobs(env);
+        chain::ReviewChainsOptions chain_options;
+        chain_options.state_path = state.path();
+        chain_options.target = store::resolve_db_target(env);
+        chain_options.start_review = [&context](const std::string& id, const Json& retry_options) {
+            return context.call("localPrService.retryPullRequest", Json::array({id, retry_options})).value_or(Json());
+        };
+        chain_options.is_over = [&chain_jobs](const std::string& job_id) {
+            if (cli::is_lock_held(worker::worker_presence_path(chain_jobs.path()))) return false;
+            const Json job = chain_jobs.get(job_id);
+            const Json* status = js::get(&job, "status");
+            return !js::equals(status, "queued") && !js::equals(status, "running");
+        };
+        chain_options.log = log_line;
+        chain::ReviewChains chains(std::move(chain_options));
+
         server::RequestHandlerOptions options;
+        options.chains.start_review = [&chains](const std::string& id, const std::string& body) { return answer_of(chains.start(id, body)); };
+        options.chains.read = [&chains](std::string_view chain, std::string_view call, std::string_view query) {
+            return answer_of(chains.read(chain, call, query));
+        };
+        options.chains.cancel = [&chains](std::string_view chain, std::string_view call, const std::string& body) {
+            return answer_of(chains.cancel(chain, call, body));
+        };
         options.env = env;
         options.cwd = cwd;
         options.session_token = lapilli::crypto::base64url_encode(lapilli::crypto::random_bytes(24));
@@ -337,6 +365,7 @@ int run_serve(const std::vector<std::string>& args) {
         notices.stop();
         retention.stop();
         events.attach(nullptr);
+        chains.stop();
         http.stop();
         http.wait();
         // A generation still running ends with the process, as Node's does; its quiz is settled as

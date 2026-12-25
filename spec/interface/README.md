@@ -21,10 +21,12 @@ updated: 2026-12-25
 書式は AIFormat の [FORMAT_API.md](https://github.com/LUDIARS/AIFormat/blob/main/FORMAT_API.md) に従う。対象は C++ 版 (`native/`) とし、
 Node 版に新しい口は足さない。
 
-- **定義は次の形、「今の口」は動いている形**である。transport とチェーンはまだ実装していない。どの定義も、切り替えが済むまで
+- **定義は次の形、「今の口」は動いている形**である。transport はまだ実装していない。チェーンで動くのは、C++ 版の画面の
+  [`local-pr.review`](./local-pr.md#今の実装-c-版の画面の口) だけである。どの定義も、切り替えが済むまで
   今の口を残す。消すのは、使う相手が全部移ったことを確かめ、K.M. の了承を得た後とする。
 - `/v1/…` は CLI とほかのサービス、`/api/…` は画面の口で、同じ仕事が二つに分かれている物が多い。定義は一つにまとめた。
-- 画面の口は HTTPS と WebSocket のまま使う。チェーンの封筒を載せる形は AIFormat で決まっていないので、`チェーン (運び方は未確定)` と読む。
+- 画面の口は HTTPS と WebSocket のまま使う。チェーンの封筒は AIFormat の
+  [chain-carriage.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/chain-carriage.md) の形で運ぶ。
 
 ## 一覧
 
@@ -33,7 +35,7 @@ Node 版に新しい口は足さない。
 | 名前 | 口 | 答え方 | `waitMs` / `timeoutMs` | 副作用 | 使う相手 |
 |---|---|---|---|---|---|
 | [`local-pr.submit`](./local-pr.md#local-prsubmit) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs`、`POST /api/local-prs` | チェーン | 1000 / 36000000 | あり | `concordia`、`browser`、`cli` |
-| [`local-pr.review`](./local-pr.md#local-prreview) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/retry`、`POST /v1/local-prs/:id/force-retry`、`POST /api/local-prs/:id/retry` | チェーン | 1000 / 35160000 | あり | `concordia`、`browser`、`cli` |
+| [`local-pr.review`](./local-pr.md#local-prreview) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/retry`、`POST /v1/local-prs/:id/force-retry`、`POST /api/local-prs/:id/retry` (C++ 版は、本文に `ctx` があればチェーンで返す) | チェーン | 1000 / 35160000 | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.merge`](./local-pr.md#local-prmerge) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/merge`、`POST /v1/local-prs/:id/bypass-merge`、`POST /api/local-prs/:id/merge` | チェーン | 1000 / 4500000 | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.sweep`](./local-pr.md#local-prsweep) | サービス間 transport (未割り当て)。今は `POST /v1/sweep` | チェーン | 1000 / 14400000 | あり | `cli` |
 | [`local-pr.publish-pending`](./local-pr.md#local-prpublish-pending) | サービス間 transport (未割り当て)。今は `POST /v1/publish-pending` | チェーン | 1000 / 3600000 | あり | `cli` |
@@ -44,8 +46,8 @@ Node 版に新しい口は足さない。
 | [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.bypass-review.record`](./local-pr.md#local-prbypass-reviewrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/bypass-reviewed` | 単発 | 1000 / - | あり | `cli` |
 | [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
-| [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (運び方は未確定) | 1000 / 120000 | なし | `browser` |
-| [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (運び方は未確定) | 1000 / 120000 | なし | `browser` |
+| [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
+| [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 
 ### リポジトリと公開
 
@@ -58,7 +60,7 @@ Node 版に新しい口は足さない。
 | [`repository.push-guard.record`](./repository.md#repositorypush-guardrecord) | サービス間 transport (未割り当て)。今は `POST /v1/repositories/:id/push-guard` | 単発 | 1000 / - | あり | `cli` |
 | [`repository.changes.read`](./repository.md#repositorychangesread) | サービス間 transport (未割り当て)。今は `GET /v1/repositories/:id/changes` | チェーン | 1000 / 120000 | なし | 見つかっていない |
 | [`release.state.read`](./repository.md#releasestateread) | サービス間 transport (未割り当て)。今は `GET /v1/repositories/:id/release-state`、`GET /api/releases` | チェーン | 1000 / 300000 | なし | `browser`、`cli` |
-| [`release.version.initialize`](./repository.md#releaseversioninitialize) | `POST /api/releases/:id/initialize` | チェーン (運び方は未確定) | 1000 / 900000 | あり | `browser` |
+| [`release.version.initialize`](./repository.md#releaseversioninitialize) | `POST /api/releases/:id/initialize` | チェーン (HTTPS と WebSocket) | 1000 / 900000 | あり | `browser` |
 | [`release.publish`](./repository.md#releasepublish) | サービス間 transport (未割り当て)。今は `POST /v1/repositories/:id/releases`、`POST /api/releases/:id/publish` | チェーン | 1000 / 1800000 | あり | `browser`、`cli` |
 | [`service.version.read`](./repository.md#serviceversionread) | サービス間 transport (未割り当て)。今は `GET /v1/service-versions` | チェーン | 1000 / 30000 | なし | `concordia` |
 

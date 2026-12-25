@@ -217,9 +217,15 @@ if(REVISOR_NATIVE_SQLITE)
 
   # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
   add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp src/worker/concordia_notices.cpp
+    src/chain/review_journal.cpp
     src/worker/worker_spawn_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
   revisor_configure_target(revisor_native_worker_store)
+
+  # The chains (AIFormat protocol/stateful-process-chain.md): the units of a review.
+  add_library(revisor_native_chain STATIC src/chain/review_tree.cpp src/chain/chain_store.cpp src/chain/review_chains.cpp)
+  target_link_libraries(revisor_native_chain PUBLIC revisor_native_worker_store portus::portus)
+  revisor_configure_target(revisor_native_chain)
 
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
   add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp src/service/review_lanes.cpp
@@ -244,7 +250,8 @@ if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
     src/tools/worker_command.cpp
     src/tools/shadow_command.cpp src/tools/quiz_runner.cpp)
-  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service revisor_native_quiz)
+  target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service revisor_native_quiz
+    revisor_native_chain)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"
@@ -282,6 +289,8 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(worker_spawn revisor_native_worker_store)
     revisor_add_test(db_port revisor_native_store)
     revisor_add_test(concordia_notices revisor_native_worker_store)
+    revisor_add_test(review_chain revisor_native_chain)
+    revisor_add_test(review_chains revisor_native_chain)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   endif()
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)

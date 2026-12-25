@@ -166,6 +166,7 @@ ReviewWorkerOutcome run_review_worker(ReviewWorkerDeps deps) {
         runner.on_review_ci_result = [&](const Json& checkpoint) {
             locked([&] { reporter.review_ci_result(checkpoint); });
         };
+        runner.on_review_step = [&](const Json& checkpoint) { locked([&] { reporter.review_step(checkpoint); }); };
         runner.on_narrative_reconciled = [&](const Json& record) {
             Json narrative = js::spread_copy(record);
             const Json local_pr_id = record.is_object() && record.contains("localPrId") ? record["localPrId"] : Json();
@@ -199,7 +200,9 @@ ReviewWorkerOutcome run_review_worker(ReviewWorkerDeps deps) {
             const Json id = job.contains("id") ? job["id"] : Json();
             try {
                 locked([&] { reporter.running(job); });
-                const Json request = job.contains("request") ? job["request"] : Json();
+                Json request = job.contains("request") ? job["request"] : Json();
+                // Every checkpoint names its job: the reporter drops what another review of the same PR says.
+                if (request.is_object()) request["jobId"] = id;
                 if (deps.preparer.load && deps.preparer.prepare) {
                     const Json source = locked([&] { return deps.preparer.load(request); });
                     if (const std::optional<std::string> conflict = deps.preparer.prepare(request, source)) {

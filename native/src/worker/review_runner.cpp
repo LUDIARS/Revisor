@@ -18,6 +18,7 @@
 #include "worker/review_tools.hpp"
 #include "worker/workspace.hpp"
 
+#include <cstdint>
 #include <future>
 #include <iostream>
 #include <optional>
@@ -387,6 +388,80 @@ void report_stage_completed(const RecordCall& report, const Json& checkpoint) {
 
 using Checkpoint = std::function<void(const std::string& stage, const Json& payload)>;
 
+// ---- the units of the review's chain (spec/interface/local-pr.md, 「審査の単位」) ----
+
+/** LocalPrReporter::review_step's `step` names. */
+namespace step {
+constexpr const char* workspace = "workspace";
+constexpr const char* narrative = "narrative";
+constexpr const char* checks = "checks";
+constexpr const char* leakage = "checks/leakage";
+constexpr const char* analysis = "checks/analysis";
+constexpr const char* analysis_head = "checks/analysis/head";
+constexpr const char* analysis_baseline = "checks/analysis/baseline";
+constexpr const char* tests = "checks/tests";
+constexpr const char* security = "checks/security";
+constexpr const char* reviewer = "checks/reviewer";
+} // namespace step
+
+/** Says where one review is. A step that is not begun, or has ended, is not ended (again): the tree drops it. */
+class StepReport {
+public:
+    StepReport(const RecordCall& report, const Json& request) : report_(report), request_(request) {}
+
+    void begin(const char* name) const { send("begun", name, nullptr); }
+    void end(const char* name, const Json& result) const { send("ended", name, &result); }
+
+private:
+    void send(const char* type, const char* name, const Json* result) const {
+        if (!report_) return;
+        Json record = Json::object();
+        for (const char* key : {"localPrId", "jobId", "headSha"}) put(record, key, member(&request_, key));
+        record["type"] = type;
+        record["step"] = name;
+        put(record, "result", result);
+        report_stage_completed(report_, record);
+    }
+
+    const RecordCall& report_;
+    const Json& request_;
+};
+
+std::size_t size_of(const Json* value) { return js::is_array(value) ? value->size() : 0; }
+
+Json analysis_counts(const Json& analysis) {
+    Json out = Json::object();
+    const Json* functions = member(member(member(&analysis, "quality"), "complexity"), "functions");
+    if (functions != nullptr && functions->is_number()) out["functions"] = static_cast<std::int64_t>(functions->get<double>());
+    out["violations"] = size_of(member(member(&analysis, "architecture"), "changedViolations"));
+    return out;
+}
+
+/** The registered checks by their status. */
+Json test_counts(const Json& ci) {
+    std::size_t passed = 0;
+    std::size_t skipped = 0;
+    if (ci.is_array()) {
+        for (const Json& check : ci) {
+            if (js::equals(member(&check, "status"), "passed")) ++passed;
+            if (js::equals(member(&check, "status"), "skipped")) ++skipped;
+        }
+    }
+    const std::size_t total = size_of(&ci);
+    return {{"total", total}, {"passed", passed}, {"failed", total - passed - skipped}, {"skipped", skipped}};
+}
+
+Json leakage_counts(const Json& leakage) { return {{"findings", static_cast<std::int64_t>(findings_of(leakage))}}; }
+
+Json security_outcome(const Json& security) {
+    Json out = Json::object();
+    if (const Json* total = member(&security, "totalFindings"); total != nullptr && total->is_number()) {
+        out["findings"] = static_cast<std::int64_t>(total->get<double>());
+    }
+    out["status"] = js::to_string(member(&security, "status"));
+    return out;
+}
+
 // ---- runPartialVerification ----
 
 struct PartialInput {
@@ -404,6 +479,7 @@ struct PartialInput {
     ReviewCall run_review;
     long long reviewer_timeout_ms = 0;
     std::string repo_path;
+    const StepReport* steps = nullptr;
 };
 
 Json run_partial_verification(PartialInput input) {
@@ -510,10 +586,14 @@ Json run_partial_verification(PartialInput input) {
         }
     }
     const bool autofix_failed = has("tests") && !tests_passed(ci) && !autofix_status.is_null();
-    const Json leakage = has("leakage") || autofix_applied
+    if (has("tests")) input.steps->end(step::tests, test_counts(ci));
+    const bool scans_leakage = has("leakage") || autofix_applied;
+    if (scans_leakage) input.steps->begin(step::leakage);
+    const Json leakage = scans_leakage
                              ? logic::scan_added_diff_for_leaks(str_or_empty(member(&input.submitted, "unifiedDiff")))
                              : opt(member(previous, "leakage"));
     if (!js::truthy(&leakage)) plain_error("Partial verification requires the previous leakage result.");
+    if (scans_leakage) input.steps->end(step::leakage, leakage_counts(leakage));
     if (autofix_applied && !has("anatomia")) {
         add_target("anatomia");
         analysis = nullptr;
@@ -556,11 +636,13 @@ Json run_partial_verification(PartialInput input) {
         payload["baselineFunctionComplexity"] = baseline_function_complexity;
         payload["analysisSource"] = "anatomia-cli";
         input.checkpoint("anatomia", payload);
+        input.steps->end(step::analysis, {{"violations", analysis_counts(analysis)["violations"]}});
     }
     if (!js::truthy(&analysis)) plain_error("Partial verification requires an Anatomia result.");
     const Json security = has("security")
                               ? review_security_scan(input.run_security, worktrees, leakage, ci, settings, plan)
                               : opt(member(previous, "security"));
+    if (has("security")) input.steps->end(step::security, security_outcome(security));
     if (has("security") && security_stage_completed(&security)) {
         Json payload = Json::object();
         payload["security"] = security;
@@ -744,6 +826,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
     const Checkpoint checkpoint = [&](const std::string& stage, const Json& payload) {
         if (worktree_matches_head) report_stage(stage, payload);
     };
+    const StepReport steps(deps.on_review_step, request);
     Worktrees worktrees;
     deps.mutate_worktrees(repo_path, [&] { worktrees = prepare_local_worktrees(request, settings); });
     auto cleanup = [&] {
@@ -815,6 +898,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             return run_stage(review_work_stage::review, options, 0);
         };
         const std::function<Json(const Json&)> run_test_stage = [&](const Json& options) {
+            steps.begin(step::tests);
             return run_stage(review_work_stage::test, options, 1);
         };
         const std::function<Json(const Json&)> execute_tests = [&](const Json& options) {
@@ -826,13 +910,19 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
         const std::function<Json(const Json&)> execute_analysis = [&](const Json& options) {
             Json merged_options = js::spread_copy(options);
             merged_options["enforceDualLayerDomainGate"] = enforce_dual_layer;
-            merged_options["includeProjectOrphans"] = !js::equals(member(&options, "base"), "HEAD");
-            return run_stage(review_work_stage::analyze, merged_options, 1);
+            const bool of_base = js::equals(member(&options, "base"), "HEAD");
+            merged_options["includeProjectOrphans"] = !of_base;
+            const char* const part = of_base ? step::analysis_baseline : step::analysis_head;
+            steps.begin(part);
+            Json analysis = run_stage(review_work_stage::analyze, merged_options, 1);
+            steps.end(part, analysis_counts(analysis));
+            return analysis;
         };
         const std::function<Json(const Json&)> execute_initial_analysis = [&](const Json& options) {
             return run_stage(review_work_stage::initial_analyze, options, 1);
         };
         const std::function<Json(const Json&)> execute_security = [&](const Json& options) {
+            steps.begin(step::security);
             return run_stage(review_work_stage::security, options, 2);
         };
         const Json* forced_review_model = member(&settings, "forcedReviewModel");
@@ -848,7 +938,12 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
         Json docs_or_config_only =
             opt(member(member(&submitted, "classification"), "docsOrConfigOnly"));
         assert_meaningful_review_diff(&submitted);
-        if (js::equals(member(&request, "reviewMode"), "verification")) {
+        const bool partial_review = js::equals(member(&request, "reviewMode"), "verification");
+        steps.end(step::workspace, {{"headSha", str_or_empty(member(&request, "headSha"))},
+                                    {"changedFiles", size_of(member(&submitted, "changedPaths"))},
+                                    {"scope", partial_review ? "verification" : "full"}});
+        steps.begin(step::checks);
+        if (partial_review) {
             const Json* targets = member(&request, "verificationTargets");
             const Json anatomia_word = "anatomia";
             std::optional<std::string> partial_cli;
@@ -869,10 +964,13 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             partial.run_review = execute_review;
             partial.reviewer_timeout_ms = deps.reviewer_timeout_ms;
             partial.repo_path = repo_path;
+            partial.steps = &steps;
             result = run_partial_verification(std::move(partial));
             return result;
         }
+        steps.begin(step::leakage);
         Json initial_leakage = logic::scan_added_diff_for_leaks(str_or_empty(member(&submitted, "unifiedDiff")));
+        steps.end(step::leakage, leakage_counts(initial_leakage));
         const Json* test_cases = member(&request, "testCases");
         const Json deterministic_plan = logic::plan_review(classification_of(submitted), test_cases);
         const Json front_gate_plan = logic::apply_cost_validation_mode(deterministic_plan, &settings);
@@ -904,7 +1002,13 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             if (!classification.is_discarded()) input["classification"] = classification;
             return input;
         };
+        const auto end_analysis = [&](const Json& analysis) {
+            Json outcome = {{"violations", analysis_counts(analysis)["violations"]}};
+            if (const Json* status = member(&anatomia_gate, "status"); is_string(status)) outcome["gate"] = *status;
+            steps.end(step::analysis, outcome);
+        };
         if (js::equals(member(&anatomia_gate, "status"), "blocked")) {
+            end_analysis(opt(member(&anatomia_gate, "analysis")));
             result = build_anatomia_blocked_result(blocked_input(anatomia_gate, initial_leakage, front_gate_plan), env);
             return result;
         }
@@ -917,10 +1021,16 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             narrative_input["cwd"] = worktrees.head;
             narrative_input["mergeBase"] = worktrees.merge_base;
             narrative_input["enabled"] = !is_true(member(&settings, "costValidationSkipReview"));
-            const std::function<void(const Json&)> on_reconciled = deps.on_narrative_reconciled;
+            bool present = false;
+            const std::function<void(const Json&)> on_reconciled = [&](const Json& narrative) {
+                present = true;
+                deps.on_narrative_reconciled(narrative);
+            };
+            steps.begin(step::narrative);
             reconcile_narrative_for_review(narrative_input, execute_review,
                                            deps.on_narrative_reconciled ? &on_reconciled : nullptr,
                                            default_commit_subjects_loader());
+            steps.end(step::narrative, {{"present", present}});
         }
         const auto concordia_url = optional_concordia_url(deps.cwd, member(&settings, "concordiaContextEnabled"));
         const Json author_context = load_concordia_context(concordia_url, member(&request, "repository"),
@@ -991,6 +1101,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             payload["analysisSource"] = "anatomia-cli";
             checkpoint("anatomia", payload);
         }
+        end_analysis(initial);
         auto strategy_for = [&](const Json& classification, const Json& diff, const Json& analysis) {
             return select_review_strategy(ptr(classification), ptr(diff), ptr(analysis), &settings);
         };
@@ -1015,8 +1126,16 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             return options;
         };
         Json initial_ci = execute_tests(test_options(plan, true));
-        if (tests_passed(initial_ci)) checkpoint("tests", Json::object({{"ci", initial_ci}}));
-        Json initial_security = review_security_scan(execute_security, worktrees, initial_leakage, initial_ci, settings, plan);
+        if (tests_passed(initial_ci)) {
+            checkpoint("tests", Json::object({{"ci", initial_ci}}));
+            steps.end(step::tests, test_counts(initial_ci));
+        }
+        const auto scan_security = [&] {
+            Json security = review_security_scan(execute_security, worktrees, initial_leakage, initial_ci, settings, plan);
+            steps.end(step::security, security_outcome(security));
+            return security;
+        };
+        Json initial_security = scan_security();
         if (security_stage_completed(&initial_security))
             checkpoint("security", Json::object({{"security", initial_security}}));
         Json gate_input = Json::object();
@@ -1057,6 +1176,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
         }
         if (!tests_passed(initial_ci)) {
             if (!is_test_autofix_enabled(&plan)) {
+                steps.end(step::tests, test_counts(initial_ci));
                 Json input = js::spread_copy(gate_input);
                 input["finalAnalysis"] = initial;
                 input["reviewer"] = "skipped";
@@ -1087,6 +1207,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             external_reviewer = opt(member(&autofix, "reviewer"));
             initial_ci = opt(member(&autofix, "ci"));
             if (!tests_passed(initial_ci)) {
+                steps.end(step::tests, test_counts(initial_ci));
                 Json input = js::spread_copy(gate_input);
                 input["finalAnalysis"] = initial;
                 if (!external_reviewer.is_discarded()) input["reviewer"] = external_reviewer;
@@ -1109,6 +1230,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
                 plan = logic::apply_cost_validation_mode(logic::plan_review(classification, test_cases), &settings);
                 initial_ci = verify_autofix_plan(test_options(plan, false), execute_tests);
             }
+            steps.end(step::tests, test_counts(initial_ci));
             code_domain_required = js::truthy(member(&classification, "codeDomainRequired"))
                                        ? Json(logic::stage_enabled(&plan, "anatomia_domain_review"))
                                        : opt(member(&classification, "codeDomainRequired"));
@@ -1131,7 +1253,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             review_strategy =
                 strategy_for(classification, opt(member(&submitted, "unifiedDiff")), initial);
             plan["reviewStrategy"] = review_strategy;
-            initial_security = review_security_scan(execute_security, worktrees, initial_leakage, initial_ci, settings, plan);
+            initial_security = scan_security();
             gate_input["initialLeakage"] = initial_leakage;
             gate_input["plan"] = plan;
             if (classification.is_discarded()) gate_input.erase("classification");
@@ -1165,6 +1287,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             return result;
         }
         logic::review_tier(&plan);
+        steps.begin(step::reviewer);
         Json reviewer = external_reviewer;
         Json investigation = nullptr;
         if (js::equals(member(&review_strategy, "mode"), "multi-agent")) {
@@ -1226,6 +1349,7 @@ Json run_pr_review(const RunnerDeps& deps, const Json& request) {
             payload["reviewerOutput"] = redacted_reviewer_output(review_stdout);
             payload["antipatterns"] = antipatterns;
             checkpoint("review", payload);
+            steps.end(step::reviewer, {{"reviewer", js::to_string(ptr(reviewer))}, {"changed", !worktree_matches_head}});
         }
         worktree_matches_head = false;
         Json final_analysis = initial;

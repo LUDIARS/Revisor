@@ -50,6 +50,8 @@ struct RunnerDeps {
     RecordCall on_review_ci_started;
     RecordCall on_review_ci_result;
     RecordCall on_narrative_reconciled;
+    /** LocalPrReporter::review_step: where the review is. Empty: nobody asks. */
+    RecordCall on_review_step;
     std::function<Json(const std::string& cwd)> fetch_antipatterns;
 };
 

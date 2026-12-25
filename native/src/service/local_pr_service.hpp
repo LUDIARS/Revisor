@@ -106,6 +106,8 @@ struct LocalPrServiceOptions {
     std::function<void(const Json& pull_request)> notify_returned;
     /** Empty: no risk notifier. */
     worker::RiskNotify notify_risk;
+    /** The review jobs that were settled without a review. Empty: nobody is told. */
+    std::function<void(const Json& jobs)> notify_abandoned;
     /** Empty: no restart notifier. */
     std::function<void(const Json& pull_request, const std::string& reason)> notify_review_restart;
     merge::PublicationCoordinator* publication_coordinator = nullptr;
@@ -176,6 +178,7 @@ private:
     void announce_stage_reuse(const Json& pull_request, const Json& reused_stages, const Json& scope);
     Json abandon_stalled_review(const Json& pull_request);
     Json settle_obsolete_review_jobs(const Json& pull_request, const std::string& reason);
+    Json abandon_jobs(const Json& pull_request, const std::string& reason);
     bool has_active_review_job(const Json& pull_request_id, bool unknown_is_active = true);
     Json enqueue(const Json& repository, const Json& pull_request, bool force, bool announce_failure,
                  const Json& request_options);

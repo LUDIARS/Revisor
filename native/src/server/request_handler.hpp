@@ -73,6 +73,22 @@ public:
     virtual Json call(std::string_view name, const Json& args, std::string* identity = nullptr) = 0;
 };
 
+/** The status and the JSON body of an answer that is already written. */
+struct JsonAnswer {
+    int status = 200;
+    std::string body;
+};
+
+/** The chains of the pages (chain/review_chains.hpp). Node has none. Empty members: the paths do not exist. */
+struct ChainPort {
+    /** POST /api/local-prs/:id/retry when the body has a `ctx`. */
+    std::function<JsonAnswer(const std::string& local_pr_id, const std::string& body)> start_review;
+    /** GET /api/chains/:chain/:call */
+    std::function<JsonAnswer(std::string_view chain, std::string_view call, std::string_view query)> read;
+    /** POST /api/chains/:chain/:call/cancel */
+    std::function<JsonAnswer(std::string_view chain, std::string_view call, const std::string& body)> cancel;
+};
+
 struct RequestHandlerOptions {
     cli::Env env;
     std::string cwd;
@@ -81,6 +97,7 @@ struct RequestHandlerOptions {
     std::string manifest_version;
     /** The page for a pathname of PAGES ("/", "/dashboard" ...), rendered with the session token. */
     std::function<std::optional<std::string>(std::string_view pathname, const std::string& token)> render_page;
+    ChainPort chains;
 };
 
 /**
@@ -118,6 +135,7 @@ private:
      */
     HttpResponse record_verification(HttpRequest& request, const std::string& encoded_id);
     std::optional<HttpResponse> handle_cli_api(HttpRequest& request, const std::string& pathname);
+    std::optional<HttpResponse> handle_chains(const HttpRequest& request, const std::string& pathname, const std::string& search);
     std::optional<HttpResponse> handle_quiz(HttpRequest& request, const std::string& pathname,
                                             const std::string& search, std::string_view prefix);
     HttpResponse list_response(ListResponseCache& cache, const std::string& search);
