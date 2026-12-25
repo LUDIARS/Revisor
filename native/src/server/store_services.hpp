@@ -51,7 +51,7 @@ struct StoreServicesOptions {
      * hold up the board's reads; the review context serializes its own calls.
      */
     std::function<std::optional<Json>(std::string_view name, const Json& args)> write_calls;
-    /** Further members `has` reports, served by write_calls (the quiz service: "quizService"). */
+    /** Further members `has` reports, served by write_calls ("quizService", "pullRequestDiffs"). */
     std::vector<std::string> extra_members;
 };
 

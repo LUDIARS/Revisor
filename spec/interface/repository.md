@@ -424,7 +424,7 @@ service.version.read
 
 | 切り替え | 内容 |
 |---|---|
-| 今の口 | 200 で `{versions}`。**今の C++ 版には実装が無く、必ず 400 になる** (`native/src/server/store_services.cpp` の `dispatch` に `collectServiceVersions` が無い) |
+| 今の口 | 200 で `{versions}`。サービスを一つずつ調べ終わるまで答えない |
 | 今の相手 | Concordia (`native/src/checkouts/lock.cpp`) |
-| 変わること | まず今の口を C++ で動くようにする |
+| 変わること | 応答しないサービスがあっても、ほかの答えが先に届く |
 | 並べて動かす間 | Concordia が移るまで |

@@ -199,7 +199,8 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_worker_store)
 
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
-  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp)
+  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp
+    src/service/pull_request_diffs.cpp)
   target_link_libraries(revisor_native_service PUBLIC revisor_native_merge revisor_native_worker_store revisor_native_store)
   revisor_configure_target(revisor_native_service)
   # The service quiz (stage 6): its own SQLite file beside the state anchor.

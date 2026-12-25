@@ -693,6 +693,3 @@ local-pr.publish-pending
 | git が遅い | `pending` の後に push |
 | 差分に無いパス | `REVISOR_INVALID_ARGUMENT` |
 | git が失敗する | 根は `git-unavailable` で `failed` |
-
-**今の C++ 版では、この二つは実装が無い。** 呼ぶと必ず 400 (`not available in the native server yet`) になる
-(`native/src/server/store_services.cpp` の `dispatch`)。Node 版は動く。
