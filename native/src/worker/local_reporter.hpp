@@ -100,6 +100,8 @@ public:
     void narrative_reconciled(const Json& local_pr_id, const Json& narrative);
     void completed(const Json& job);
     void failed(const Json& job);
+    /** The head conflicts with its base: the PR goes back to its submitter without a review. */
+    void conflicted(const Json& job, const std::string& reason);
 
 private:
     bool is_current(const Json& job) const;

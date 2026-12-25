@@ -30,10 +30,13 @@
     { "glob": "native/src/worker/*", "layer": "application" },
     { "glob": "native/tests/common/*", "layer": "test" },
     { "glob": "native/tests/logic/*", "layer": "test" },
+    { "glob": "native/tests/quiz/*", "layer": "test" },
     { "glob": "native/tests/server/*", "layer": "test" },
+    { "glob": "native/tests/store/*", "layer": "test" },
     { "glob": "native/tests/worker/*", "layer": "test" },
     { "glob": "native/tests/parity/*", "layer": "test" },
     { "glob": "native/tests/parity/http/*", "layer": "test" },
+    { "glob": "native/tests/serve/*", "layer": "test" },
     { "glob": "native/tests/shadow/*", "layer": "test" },
 
     { "glob": "scripts/*", "layer": "infrastructure" },

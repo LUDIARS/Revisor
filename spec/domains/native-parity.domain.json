@@ -6,7 +6,7 @@
   "membership": [
     { "pathPattern": "^native/src/tools/(?:checks_runner|eval|local_pr_runner|merge_runner|notice_calls|quiz_runner|reporter_calls|review_flow_calls|review_tools_runner|serve_bridge|services_runner|store_runner|workspace_runner)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/tools/shadow_command\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/(?:parity|shadow)/" }
+    { "pathPattern": "^native/tests/(?:parity|serve|shadow)/" }
   ],
   "cardTemplate": "Summarise the native-parity domain: line-protocol runners and parity scripts that feed the Node and C++ versions the same calls and compare their answers, and the shadow run that re-reviews on a copy without touching production.",
   "mechanics": ["line-json-call-protocol", "node-native-answer-comparison", "isolated-shadow-run"],

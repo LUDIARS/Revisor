@@ -93,7 +93,7 @@ std::optional<std::string> prepare_worker_log(const std::string& jobs_path, doub
 struct PersistentQueueOptions {
     store::JobStore* jobs = nullptr;
     LocalPrReporter* reporter = nullptr;
-    /** startWorker({ jobsPath }) (ensure_review_worker by default). */
+    /** startWorker({ jobsPath }). Empty: no worker is started (ReviewContext passes ensure_review_worker). */
     std::function<void(const std::string& jobs_path)> start_worker;
     /** onWorkerError: a failed wake never fails the submission. */
     std::function<void(const std::exception&)> on_worker_error;

@@ -37,6 +37,15 @@ GitHubAppCredentials read_github_app_credentials(const Env& env);
 bool has_discord_webhook_url(const Env& env);
 void write_discord_webhook_url(std::string_view url, const Env& env);
 void remove_discord_webhook_url(const Env& env);
+/**
+ * The key for Concordia's POST /v1/revisor/notices (`secrets.concordiaNoticeToken`, native only). Its owner
+ * writes the same value into Concordia; Revisor never makes one up.
+ */
+bool has_concordia_notice_token(const Env& env);
+void write_concordia_notice_token(std::string_view token, const Env& env);
+void remove_concordia_notice_token(const Env& env);
+/** nullopt when unset; throws CliError when set but unreadable. */
+std::optional<std::string> optional_concordia_notice_token(const Env& env);
 void write_github_app_credentials(std::string_view app_id, std::string_view private_key, const Env& env);
 void remove_github_app_credentials(const Env& env);
 void write_webhook_secret(std::string_view name, std::string_view url, const Env& env);

@@ -53,6 +53,7 @@ struct Failure {
     std::string message;
     bool is_error = true;
     std::optional<double> status;
+    std::string code;
     Json body = undefined_value();
 };
 
@@ -65,10 +66,12 @@ Failure failure_of(std::exception_ptr error) {
         out.message = e.what();
         out.is_error = e.is_error();
         out.status = e.status;
+        out.code = e.code;
         out.body = e.body;
     } catch (const js::ThrownError& e) {
         out.name = e.name();
         out.message = e.what();
+        out.code = e.code();
     } catch (const cli::CliError& e) {
         out.name = "RevisorError";
         out.message = e.what();
@@ -136,6 +139,14 @@ HttpResponse error_json(int status, const std::string& message) {
     Json body = Json::object();
     body["error"] = message;
     return send_json(status, std::move(body));
+}
+
+/** 400 { error, code? }: `code` only when the error was thrown with one. */
+HttpResponse request_failed(const Failure& failure) {
+    Json body = Json::object();
+    body["error"] = message_or(failure, "Request failed.");
+    if (!failure.code.empty()) body["code"] = failure.code;
+    return send_json(400, std::move(body));
 }
 
 Json object_of(std::initializer_list<std::pair<const char*, Json>> members) {
@@ -467,6 +478,14 @@ Json or_default(Json value, Json fallback) {
 
 bool truthy_value(const Json& value) { return !value.is_discarded() && js::truthy(&value); }
 
+/** A failure that brings its own 404 or 409 answer keeps it; any other is a 400. */
+HttpResponse answer_failure(const Failure& failure) {
+    if (failure.status && (*failure.status == 404 || *failure.status == 409) && truthy_value(failure.body)) {
+        return send_json(static_cast<int>(*failure.status), failure.body);
+    }
+    return request_failed(failure);
+}
+
 /** resolveOwnVersion(env) */
 std::string own_version(const cli::Env& env, const std::string& manifest) {
     for (const char* key : {"EXCUBITOR_SERVICE_VERSION", "REVISOR_SERVICE_VERSION", "npm_package_version"}) {
@@ -648,7 +667,7 @@ HttpResponse RequestRouter::handle(HttpRequest& request) {
         return handle_api(request, host, url->pathname, url->search);
     } catch (...) {
         const Failure failure = failure_of(std::current_exception());
-        return error_json(400, message_or(failure, "Request failed."));
+        return request_failed(failure);
     }
 }
 
@@ -767,6 +786,9 @@ HttpResponse RequestRouter::handle_api(HttpRequest& request, const std::string& 
         Json pull_request = call("localPrService.retryPullRequest", args_of({decode_component(*retry), retry_options}));
         return send_json(202, object_of({{"pullRequest", pull_request}}));
     }
+    if (auto id = segment(pathname, "/v1/local-prs/", "/verification"); method == "POST" && id) {
+        return record_verification(request, *id);
+    }
     if (auto fast_lane = segment(pathname, "/v1/local-prs/", "/fast-lane"); method == "POST" && fast_lane) {
         const Json body = read_json_body(request, true);
         const Json promotion = logic::validate_fast_lane_promotion(&body);
@@ -779,6 +801,18 @@ HttpResponse RequestRouter::handle_api(HttpRequest& request, const std::string& 
         return send_json(200, object_of({{"pullRequest", pull_request}}));
     }
     return error_json(404, "Not found.");
+}
+
+HttpResponse RequestRouter::record_verification(HttpRequest& request, const std::string& encoded_id) {
+    try {
+        const std::string id = decode_component(encoded_id);
+        const Json body = read_json_body(request);
+        Json pull_request = call("localPrService.recordExternalVerification",
+                                 args_of({id, logic::validate_external_verification(&body)}));
+        return send_json(200, object_of({{"pullRequest", pull_request}}));
+    } catch (...) {
+        return answer_failure(failure_of(std::current_exception()));
+    }
 }
 
 std::optional<HttpResponse> RequestRouter::handle_cli_api(HttpRequest& request, const std::string& pathname) {
@@ -1099,11 +1133,7 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
             return send_json(202, object_of({{"pullRequest", pull_request}}));
         }
         if (auto id = segment(pathname, "/api/local-prs/", "/verification"); method == "POST" && id) {
-            const std::string decoded = decode_component(*id);
-            const Json body = read_json_body(request);
-            Json pull_request = call("localPrService.recordExternalVerification",
-                                     args_of({decoded, logic::validate_external_verification(&body)}));
-            return send_json(200, object_of({{"pullRequest", pull_request}}));
+            return record_verification(request, *id);
         }
         if (method == "GET" && pathname == "/api/test-workflow") {
             return send_json(200, object_of({{"products", call("localPrService.testWorkflowProducts")}}));
@@ -1150,12 +1180,7 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
         }
         return error_json(404, "Not found.");
     } catch (...) {
-        const Failure failure = failure_of(std::current_exception());
-        const bool keeps_status = failure.status && (*failure.status == 404 || *failure.status == 409);
-        if (keeps_status && truthy_value(failure.body)) {
-            return send_json(static_cast<int>(*failure.status), failure.body);
-        }
-        return error_json(400, message_or(failure, "Request failed."));
+        return answer_failure(failure_of(std::current_exception()));
     }
 }
 

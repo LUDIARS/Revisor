@@ -878,6 +878,10 @@ for (const testCase of cases) {
         if (side.code === 1 && side.stderr.startsWith("Error: ")) side.stderr = "Error: <JSON.parse failure>\n";
       }
     }
+    // The native CLI alone has the key for Concordia's notices (spec/plan/native-migration.md, known differences).
+    if (testCase.name.startsWith("help")) {
+      result.native.stdout = result.native.stdout.replace(/^ {2}revisor config concordia-notice-token .*\n/gm, "");
+    }
     if (process.env.PARITY_SHOW) process.stdout.write(`== ${testCase.name}\n${JSON.stringify(result.node)}\n`);
     compared += 1;
     failures.push(...differences(testCase.name, result.node, result.native));

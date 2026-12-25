@@ -4,7 +4,7 @@
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    { "pathPattern": "^native/src/common/(?:bytes|js_date|js_json|js_ops|js_regex|js_string|js_value|node_path|node_process(?:_posix|_win)?|numbers|win32_text)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/common/(?:bytes|failure_code|js_date|js_json|js_ops|js_regex|js_string|js_value|node_path|node_process(?:_posix|_win)?|numbers|win32_text)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/common/unicode_data\\.inc$" },
     { "pathPattern": "^native/scripts/gen-unicode-tables\\.mjs$" },
     { "pathPattern": "^native/tests/common/test_(?:js_(?:date|regex|string)|node_process)\\.cpp$" },

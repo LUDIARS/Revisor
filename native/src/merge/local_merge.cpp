@@ -28,7 +28,7 @@ constexpr std::size_t kMaxRefusalReasons = 5;
 constexpr std::size_t kMaxRefusalReasonLength = 300;
 constexpr std::size_t kMaxRefusalStateLength = 100;
 
-[[noreturn]] void fail(const std::string& message) { throw js::ThrownError("Error", message); }
+[[noreturn]] void fail(const std::string& message, const char* code) { throw js::ThrownError("Error", message, code); }
 
 std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -84,7 +84,8 @@ std::string merge_refusal_text(const Json* value, std::size_t maximum) {
         if (omitted > 0) because += " / " + std::to_string(omitted) + " more";
     }
     fail("Only an Open / Test OK local PR can be squash merged (status='" + status + "', checkStatus='" + check + "')."
-         + because);
+         + because,
+         js::equals(js::get(&pull_request, "status"), "open") ? failure_code::gate_not_passed : failure_code::pr_not_open);
 }
 
 std::vector<std::string> commit_message(const Json& pull_request) {
@@ -109,15 +110,17 @@ void assert_merge_security_scan(const std::string& worktree_path, const std::str
         fail("Merge blocked: " + string_field(security, "totalFindings") + " security finding(s) at or above '"
              + string_field(security, "failOnSeverity") + "'"
              + (js::truthy(reason) ? " (" + js::to_string(reason) + ")" : std::string())
-             + ". Fix them and submit a new review.");
+             + ". Fix them and submit a new review.",
+             failure_code::security_blocked);
     }
     if (js::equals(status, "error")) {
         if (allow_system_failure_override) return;
-        fail("Merge blocked: the pre-merge security scan did not complete (" + string_field(security, "reason") + ").");
+        fail("Merge blocked: the pre-merge security scan did not complete (" + string_field(security, "reason") + ").",
+             failure_code::scan_failed);
     }
     if (!js::equals(status, "passed") && !js::equals(status, "skipped")) {
         if (allow_system_failure_override) return;
-        fail("Merge blocked: the pre-merge security scan produced no usable result.");
+        fail("Merge blocked: the pre-merge security scan produced no usable result.", failure_code::scan_failed);
     }
 }
 

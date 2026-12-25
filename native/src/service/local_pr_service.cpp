@@ -3,6 +3,7 @@
 
 #include "cli/file_lock.hpp"
 #include "cli/git.hpp"
+#include "common/failure_code.hpp"
 #include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
@@ -16,6 +17,7 @@
 #include "merge/checkout_sync.hpp"
 #include "merge/merge_errors.hpp"
 #include "merge/release_publisher.hpp"
+#include "worker/merge_repository.hpp"
 #include "worker/review_checkout.hpp"
 #include "worker/review_flow.hpp"
 #include "worker/workspace.hpp"
@@ -33,7 +35,9 @@ namespace {
 
 constexpr int kStaleRequeueLimit = 2;
 
-[[noreturn]] void fail(const std::string& message) { throw js::ThrownError("Error", message); }
+[[noreturn]] void fail(const std::string& message, const char* code = "") {
+    throw js::ThrownError("Error", message, code);
+}
 
 Json undefined() { return Json(Json::value_t::discarded); }
 
@@ -196,6 +200,7 @@ LocalPrService::LocalPrService(LocalPrServiceOptions options) : options_(std::mo
     if (options_.store == nullptr || !options_.queue.submit) {
         js::throw_type_error("Local PR service requires a state store and review queue.");
     }
+    if (!options_.activity) options_.activity = std::make_shared<MergeActivity>();
     if (!options_.now) options_.now = js::iso_now;
     if (!options_.write_stderr) options_.write_stderr = [](const std::string&) {};
     if (!options_.store->path().empty()) lifecycle_lock_path_ = options_.store->path() + ".lifecycle";
@@ -238,7 +243,7 @@ Json LocalPrService::register_repository(const Json& registration) {
     }
     const std::string top_level = cli::git(root_path, {"rev-parse", "--show-toplevel"});
     if (comparable_path(top_level) != comparable_path(root_path)) {
-        fail("root_path must be the root of a Git working tree.");
+        fail("root_path must be the root of a Git working tree.", failure_code::invalid_argument);
     }
     cli::git(root_path, {"rev-parse", "--verify", "refs/heads/" + text(get(registration, "baseRef"))});
     options_.prepare_version_file(root_path);
@@ -302,10 +307,10 @@ Json LocalPrService::reuse_submitted_pull_request(const Json& existing, const Js
 Json LocalPrService::submit_pull_request(const Json& submission) {
     if (js::equals(get(submission, "reviewLane"), "fast")) assert_fast_lane_available();
     const Json repository = options_.store->get_repository(coalesce(get(submission, "repository"), undefined()));
-    if (missing(repository)) fail("Repository '" + text(get(submission, "repository")) + "' is not registered.");
+    if (missing(repository)) fail("Repository '" + text(get(submission, "repository")) + "' is not registered.", failure_code::repository_not_found);
     const Json base_ref = coalesce(get(submission, "baseRef"), coalesce(get(repository, "baseRef"), undefined()));
     if (!js::strict_equals(&base_ref, get(repository, "baseRef"))) {
-        fail("Local PR base_ref must match the registered base '" + text(get(repository, "baseRef")) + "'.");
+        fail("Local PR base_ref must match the registered base '" + text(get(repository, "baseRef")) + "'.", failure_code::base_mismatch);
     }
     const std::string root_path = text(get(repository, "rootPath"));
     const Json refs = worker::inspect_local_pull_request(root_path, text(get(submission, "headRef")), text(&base_ref));
@@ -337,6 +342,11 @@ Json LocalPrService::submit_pull_request(const Json& submission) {
     if (!creation.created) return reuse_submitted_pull_request(creation.pull_request, submission, repository);
     const Json& pull_request = creation.pull_request;
     announce_lifecycle("created", pull_request);
+    if (options_.defer_preparation) {
+        Json first_review = Json::object();
+        first_review["probeConflict"] = true;
+        return enqueue(repository, pull_request, false, true, first_review);
+    }
     const Json probe = probe_base_mergeability(repository, pull_request);
     if (js::equals(get(probe, "status"), "conflict")) {
         Json patch = Json::object();
@@ -347,7 +357,7 @@ Json LocalPrService::submit_pull_request(const Json& submission) {
     return enqueue(repository, pull_request, false, true, Json::object());
 }
 
-Json LocalPrService::probe_base_mergeability(const Json& repository, const Json& pull_request) {
+Json LocalPrService::probe_base_mergeability(const Json& repository, const Json& pull_request) const {
     if (!options_.probe_mergeability) return nullptr;
     try {
         const Json merge_repository = options_.prepare_merge(repository, pull_request, options_.store->path());
@@ -362,12 +372,12 @@ Json LocalPrService::probe_base_mergeability(const Json& repository, const Json&
 
 Json LocalPrService::retry_pull_request(const Json& id, const Json& options) {
     const Json pull_request = options_.store->get_pull_request(id);
-    if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.");
-    if (!js::equals(get(pull_request, "status"), "open")) fail("Only an open local PR can be reviewed again.");
+    if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.", failure_code::local_pr_not_found);
+    if (!js::equals(get(pull_request, "status"), "open")) fail("Only an open local PR can be reviewed again.", failure_code::pr_not_open);
     const Json* fast_lane = get(options, "fastLane");
     const Json* force = get(options, "force");
-    if (fast_lane != nullptr && !fast_lane->is_boolean()) fail("fast_lane must be a boolean.");
-    if (force != nullptr && !force->is_boolean()) fail("force must be a boolean.");
+    if (fast_lane != nullptr && !fast_lane->is_boolean()) fail("fast_lane must be a boolean.", failure_code::invalid_argument);
+    if (force != nullptr && !force->is_boolean()) fail("force must be a boolean.", failure_code::invalid_argument);
     const bool fast = fast_lane != nullptr && fast_lane->get<bool>();
     const bool forced = force != nullptr && force->get<bool>();
     if (fast) assert_fast_lane_available();
@@ -382,14 +392,14 @@ Json LocalPrService::retry_pull_request(const Json& id, const Json& options) {
 
 Json LocalPrService::promote_pull_request(const Json& id, const Json& options) {
     const Json pull_request = options_.store->get_pull_request(id);
-    if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.");
+    if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.", failure_code::local_pr_not_found);
     if (!js::equals(get(pull_request, "status"), "open") || !js::equals(get(pull_request, "checkStatus"), "queued")) {
-        fail("Only a queued open local PR can be moved to the fast lane.");
+        fail("Only a queued open local PR can be moved to the fast lane.", failure_code::not_queued);
     }
     const Json session_id = coalesce(get(options, "sessionId"), nullptr);
     if (js::truthy(&session_id) && js::truthy(get(pull_request, "sessionId"))
         && !js::strict_equals(&session_id, get(pull_request, "sessionId"))) {
-        fail("Only the submitting Concordia session can promote this local PR.");
+        fail("Only the submitting Concordia session can promote this local PR.", failure_code::forbidden);
     }
     if (normalize_review_lane(get(pull_request, "reviewLane")) == "fast") return pull_request;
     assert_fast_lane_available();
@@ -405,21 +415,26 @@ Json LocalPrService::close_pull_request(const Json& id, const Json& options) {
     const Json* reason = get(options, "reason");
     const std::string close_reason = reason != nullptr && reason->is_string() ? js::trim(reason->get<std::string>()) : "";
     if (close_reason.empty()) {
-        fail("Closing a local PR requires a reason (it is what makes the withdrawal reviewable).");
+        fail("Closing a local PR requires a reason (it is what makes the withdrawal reviewable).", failure_code::invalid_argument);
     }
     {
-        const std::lock_guard<std::mutex> guard(state_);
-        if (merging_.count(text(&id)) > 0) {
-            fail("A local PR being merged cannot be closed; wait for the merge to finish.");
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        if (options_.activity->merging.count(text(&id)) > 0) {
+            fail("A local PR being merged cannot be closed; wait for the merge to finish.", failure_code::merge_in_progress);
         }
     }
-    const auto close = [&]() -> Json {
+    const auto assert_closable = [&] {
         const Json pull_request = options_.store->get_pull_request(id);
-        if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.");
+        if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.", failure_code::local_pr_not_found);
         if (!js::equals(get(pull_request, "status"), "open")) {
-            fail("Only an open local PR can be closed (it is '" + text(get(pull_request, "status")) + "').");
+            fail("Only an open local PR can be closed (it is '" + text(get(pull_request, "status")) + "').", failure_code::pr_not_open);
         }
-        if (in_flight(pull_request)) fail("A local PR under review cannot be closed; wait for the review to finish.");
+        if (in_flight(pull_request)) fail("A local PR under review cannot be closed; wait for the review to finish.", failure_code::review_in_progress);
+    };
+    // Refused before the lifecycle lock, which another PR's merge may hold for minutes; checked again under it.
+    assert_closable();
+    const auto close = [&]() -> Json {
+        assert_closable();
         Json patch = Json::object();
         patch["status"] = "closed";
         patch["closedAt"] = now();
@@ -519,14 +534,14 @@ Json LocalPrService::requeue(const Json& pull_request, RequeueOptions options) {
         options.force_full_review ? restart_reason::risk_reassessment : restart_reason::stale_content);
     const std::string review_lane = options.review_lane.value_or(normalize_review_lane(get(pull_request, "reviewLane")));
     const Json repository = options_.store->get_repository(coalesce(get(pull_request, "repository"), undefined()));
-    if (missing(repository)) fail("Repository '" + text(get(pull_request, "repository")) + "' is not registered.");
+    if (missing(repository)) fail("Repository '" + text(get(pull_request, "repository")) + "' is not registered.", failure_code::repository_not_found);
     const std::string root_path = text(get(repository, "rootPath"));
     const Json refs = worker::inspect_local_pull_request(root_path, text(get(pull_request, "headRef")),
                                                          text(get(pull_request, "baseRef")));
     const Json& id = *get(pull_request, "id");
     if (!options.allow_active_same_head && in_flight(pull_request)
         && js::strict_equals(get(refs, "headSha"), get(pull_request, "headSha")) && has_active_review_job(id)) {
-        fail("A local PR under review cannot be re-queued at the same head; wait for it to finish.");
+        fail("A local PR under review cannot be re-queued at the same head; wait for it to finish.", failure_code::review_in_progress);
     }
     merge::assert_local_version_unchanged(root_path, text(get(refs, "baseSha")), text(get(refs, "headSha")));
     const bool content_unchanged = reviewed_content_unchanged(repository, pull_request, refs);
@@ -641,6 +656,18 @@ bool LocalPrService::has_active_review_job(const Json& pull_request_id, bool unk
 Json LocalPrService::enqueue(const Json& repository, const Json& pull_request, bool force, bool announce_failure,
                              const Json& request_options) {
     try {
+        if (options_.defer_preparation) {
+            // The path the worker's prepare_queued_review will fill; nothing runs git here.
+            const Json state_path = options_.store->path();
+            Json review_repository = js::spread_copy(repository);
+            review_repository["rootPath"] = worker::resolve_merge_repository_path(repository, &state_path);
+            Json request = review_request(repository, review_repository, pull_request, request_options);
+            Json preparation = Json::object();
+            preparation["probeConflict"] = js::truthy(get(request_options, "probeConflict"));
+            request["preparation"] = std::move(preparation);
+            options_.queue.submit(request, force);
+            return options_.store->get_pull_request(*get(pull_request, "id"));
+        }
         const Json review_repository = options_.prepare_merge(repository, pull_request, options_.store->path());
         options_.refresh_review_base(review_repository, coalesce(get(pull_request, "baseRef"), undefined()));
         options_.queue.submit(review_request(repository, review_repository, pull_request, request_options), force);
@@ -653,6 +680,34 @@ Json LocalPrService::enqueue(const Json& repository, const Json& pull_request, b
         throw;
     }
     return options_.store->get_pull_request(*get(pull_request, "id"));
+}
+
+Json LocalPrService::queued_review_source(const Json& request) {
+    const Json* preparation = get(request, "preparation");
+    if (preparation == nullptr || !preparation->is_object()) return nullptr;
+    Json source = Json::object();
+    source["repository"] = options_.store->get_repository(coalesce(get(request, "repository"), undefined()));
+    source["pullRequest"] = options_.store->get_pull_request(coalesce(get(request, "localPrId"), undefined()));
+    if (missing(source["repository"])) fail("Repository '" + text(get(request, "repository")) + "' is not registered.", failure_code::repository_not_found);
+    if (missing(source["pullRequest"])) fail("Local PR '" + text(get(request, "localPrId")) + "' was not found.", failure_code::local_pr_not_found);
+    return source;
+}
+
+QueuedReviewPreparation LocalPrService::prepare_queued_review(const Json& request, const Json& source) const {
+    QueuedReviewPreparation prepared;
+    if (missing(source)) return prepared;
+    const Json& repository = source.at("repository");
+    const Json& pull_request = source.at("pullRequest");
+    if (js::truthy(js::get(get(request, "preparation"), "probeConflict"))) {
+        const Json probe = probe_base_mergeability(repository, pull_request);
+        if (js::equals(get(probe, "status"), "conflict")) {
+            prepared.conflict = text(get(probe, "reason"));
+            return prepared;
+        }
+    }
+    const Json review_repository = options_.prepare_merge(repository, pull_request, options_.store->path());
+    options_.refresh_review_base(review_repository, coalesce(get(pull_request, "baseRef"), undefined()));
+    return prepared;
 }
 
 // ---- merging ----
@@ -726,7 +781,7 @@ Json LocalPrService::merge_pull_request(const Json& id, const Json& options) {
     const bool defer_push = js::truthy(get(options, "deferPush"));
     const Json bypass_reason = coalesce(get(bypass, "reason"), "");
     if (js::truthy(&bypass) && js::trim(text(&bypass_reason)).empty()) {
-        fail("A bypass merge requires a reason.");
+        fail("A bypass merge requires a reason.", failure_code::invalid_argument);
     }
     const auto once = [&]() -> Json {
         if (!lifecycle_lock_path_) return merge_once(id, human_approved, bypass, defer_push);
@@ -741,20 +796,21 @@ Json LocalPrService::merge_pull_request(const Json& id, const Json& options) {
 
 Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json& bypass, bool defer_push) {
     const Json pull_request = options_.store->get_pull_request(id);
-    if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.");
+    if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.", failure_code::local_pr_not_found);
     if (!js::equals(get(pull_request, "status"), "open")) {
-        fail("Only an open local PR can be merged (it is '" + text(get(pull_request, "status")) + "').");
+        fail("Only an open local PR can be merged (it is '" + text(get(pull_request, "status")) + "').",
+             js::equals(get(pull_request, "status"), "merged") ? failure_code::pr_already_merged : failure_code::pr_not_open);
     }
     const Json repository = options_.store->get_repository(coalesce(get(pull_request, "repository"), undefined()));
-    if (missing(repository)) fail("Repository '" + text(get(pull_request, "repository")) + "' is not registered.");
+    if (missing(repository)) fail("Repository '" + text(get(pull_request, "repository")) + "' is not registered.", failure_code::repository_not_found);
     const std::string key = text(&id);
     {
-        const std::lock_guard<std::mutex> guard(state_);
-        merging_.insert(key);
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        options_.activity->merging.insert(key);
     }
     Finally release{[this, key] {
-        const std::lock_guard<std::mutex> guard(state_);
-        merging_.erase(key);
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        options_.activity->merging.erase(key);
     }};
     const bool is_bypass = js::truthy(&bypass);
     Json merge_root_path = nullptr;
@@ -868,7 +924,8 @@ Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json&
             record["at"] = now();
             patch["mergeConflictAfterReview"] = std::move(record);
         }
-        options_.store->update_pull_request(id, patch);
+        const Json returned = options_.store->update_pull_request(id, patch);
+        if (options_.notify_returned) options_.notify_returned(returned);
         throw;
     } catch (const merge::StaleReviewError& error) {
         record_failure(error);
@@ -900,13 +957,13 @@ Json LocalPrService::sweep_auto_merge() {
     summary["merged"] = 0;
     summary["failed"] = 0;
     {
-        const std::lock_guard<std::mutex> guard(state_);
-        if (sweeping_) return summary;
-        sweeping_ = true;
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        if (options_.activity->sweeping) return summary;
+        options_.activity->sweeping = true;
     }
     Finally release{[this] {
-        const std::lock_guard<std::mutex> guard(state_);
-        sweeping_ = false;
+        const std::lock_guard<std::mutex> guard(options_.activity->mutex);
+        options_.activity->sweeping = false;
     }};
     int attempted = 0;
     int merged_count = 0;
@@ -1023,7 +1080,7 @@ void LocalPrService::assert_fast_lane_available() {
     const Json settings = options_.load_settings();
     const Json* slots = get(settings, "fastLaneSlots");
     if ((js::nullish(slots) ? 0.0 : js::to_number(slots)) < 1) {
-        fail("Fast lane is unavailable: configure at least 2 workers and reserve 1 or 2 fast-lane slots.");
+        fail("Fast lane is unavailable: configure at least 2 workers and reserve 1 or 2 fast-lane slots.", failure_code::fast_lane_unavailable);
     }
 }
 

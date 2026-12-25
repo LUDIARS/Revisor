@@ -8,6 +8,8 @@
 #include "quiz/quiz_store.hpp"
 
 #include <condition_variable>
+#include <cstddef>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -58,6 +60,8 @@ struct QuizServiceOptions {
     /** Date.now() (the default). */
     std::function<double()> now_ms;
     std::string since = kDefaultQuizSince;
+    /** Generations at the same time; the others wait their turn in the order they were started. */
+    std::size_t max_generations = 2;
     std::function<void(const std::string& event, const Json& fields)> log;
 };
 
@@ -99,6 +103,7 @@ private:
      * handle is released, so a response read right after #start shows "generating" as Node's does.
      */
     std::shared_ptr<void> start(const std::string& id, Loader load_material);
+    void take_turn(const std::string& id);
     void generate(const std::string& id, const Loader& load_material);
     Json daily_material(const std::string& date, const Json& requested);
     Json merge_material(const Json& pull_request);
@@ -111,6 +116,10 @@ private:
     std::condition_variable settled_;
     std::map<std::string, std::thread> in_flight_;
     std::vector<std::thread> finished_;
+    /** The started quizzes that have not taken a turn yet, oldest first. */
+    std::deque<std::string> waiting_;
+    std::size_t generating_ = 0;
+    std::condition_variable turn_;
 };
 
 } // namespace revisor::quiz

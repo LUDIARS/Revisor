@@ -177,8 +177,10 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     : options_(std::move(options)),
       store_(options_.env, state_options(options_)),
       jobs_(options_.env),
-      coordinator_(store_.path() + ".publication"),
-      post_(worker::default_notice_post()) {
+      coordination_(options_.coordination ? options_.coordination
+                                          : std::make_shared<ReviewCoordination>(store_.path() + ".publication")),
+      post_(worker::default_notice_post()),
+      outbox_(store_.path(), store::resolve_db_target(options_.env)) {
     reporter_store_.get_pull_request = [this](const Json& id) { return store_.get_pull_request(id); };
     reporter_store_.update_pull_request = [this](const Json& id, const Json& patch) {
         store_.update_pull_request(id, optional_patch(patch));
@@ -198,6 +200,7 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
         if (service_) service_->auto_merge_if_eligible(id);
     };
     reporter_options.notify_completion = [this](const Json& pull_request) {
+        tell_concordia(pull_request);
         worker::deliver_completion_notice(
             reporter_store_, pull_request,
             [this](const Json& current) {
@@ -207,6 +210,8 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
             js::iso_now, {});
     };
     reporter_options.notify_review_status = [this](const std::string& event, const Json& pull_request) {
+        // A passed review may go straight on to the merge: its completion notice tells which.
+        if (event == "review_failed") tell_concordia(pull_request);
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
     };
     if (options_.quiet) {
@@ -220,6 +225,16 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     queue_options.jobs = &jobs_;
     queue_options.reporter = reporter_.get();
     queue_options.start_worker = options_.start_worker;
+    if (!queue_options.start_worker && !options_.quiet) {
+        // Without this a job submitted after the last worker ended waits for the server's next start.
+        queue_options.start_worker = [this](const std::string& jobs_path) {
+            worker::EnsureWorkerOptions wake;
+            wake.jobs_path = jobs_path;
+            wake.cwd = options_.cwd;
+            wake.env = options_.env.list();
+            worker::ensure_review_worker(wake);
+        };
+    }
     queue_options.on_worker_error = options_.on_worker_error;
     queue_ = std::make_unique<worker::PersistentReviewQueue>(queue_options);
 
@@ -228,8 +243,12 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     service_options.jobs = &jobs_;
     service_options.queue.submit = [this](const Json& request, bool force) { return queue_->submit(request, force); };
     service_options.queue.promote = [this](const Json& id) { return queue_->promote(id); };
-    service_options.publication_coordinator = &coordinator_;
+    service_options.publication_coordinator = &coordination_->publications;
+    service_options.activity = coordination_->activity;
+    service_options.defer_preparation = true;
+    service_options.notify_returned = [this](const Json& pull_request) { tell_concordia(pull_request); };
     service_options.notify_lifecycle = [this](const std::string& event, const Json& pull_request) {
+        tell_concordia(pull_request);
         announce_lifecycle(event, pull_request, store_, options_.env, options_.cwd, post_);
     };
     service_options.notify_review_restart = [this](const Json& pull_request, const std::string& reason) {
@@ -240,6 +259,7 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
         });
     };
     if (options_.quiet) {
+        service_options.notify_returned = {};
         service_options.notify_lifecycle = [](const std::string&, const Json&) {};
         service_options.notify_review_restart = [](const Json&, const std::string&) {};
         service_options.notify_risk = [](const std::string&, const Json&) { return std::string("unavailable"); };
@@ -249,12 +269,22 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     service_ = std::make_unique<LocalPrService>(std::move(service_options));
 }
 
+void ReviewContext::tell_concordia(const Json& pull_request) {
+    try {
+        if (!cli::config::has_concordia_notice_token(options_.env)) return;
+        if (const auto notice = worker::terminal_notice(pull_request)) outbox_.add(*notice);
+    } catch (const std::exception& error) {
+        std::cerr << "Revisor could not write a notice for Concordia: " << error.what() << "\n" << std::flush;
+    }
+}
+
 ReviewContext::~ReviewContext() { close(); }
 
 void ReviewContext::close() {
     std::lock_guard lock(calls_);
     if (closed_) return;
     closed_ = true;
+    outbox_.close();
     store_.close();
     jobs_.close();
 }
@@ -293,11 +323,11 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         options.resolve_merge_root = [state_path](const Json& repository) {
             return worker::resolve_merge_repository_path(repository, &state_path);
         };
-        options.coordinator = &coordinator_;
+        options.coordinator = &coordination_->publications;
         try {
             return merge::publish_pending_publications(options);
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     if (name == "collectRepositoryChanges") {
@@ -314,7 +344,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
                 js::nullish(to) ? std::nullopt : std::optional<std::string>(js::to_string(to)),
                 store_.list_pull_requests());
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     if (name.rfind("releaseService.", 0) == 0) {
@@ -330,7 +360,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         options.get_repository = [this](const std::string& repository) { return store_.get_repository(Json(repository)); };
         options.list_pull_requests = [this] { return store_.list_pull_requests(); };
         options.state_path = store_.path();
-        options.coordinator = &coordinator_;
+        options.coordinator = &coordination_->publications;
         options.env = options_.env;
         options.cwd = options_.cwd;
         merge::ReleaseService releases(std::move(options));
@@ -343,7 +373,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
             if (method == "release") return releases.release(name_arg(), second);
             return releases.release_state(name_arg());
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     for (const auto& [call_name, invoke] : calls) {
@@ -355,7 +385,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         } catch (const js::ThrownError&) {
             throw;
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     return std::nullopt;

@@ -216,13 +216,13 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_server_store)
 
   # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
-  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp
+  add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp src/worker/concordia_notices.cpp
     src/worker/worker_spawn_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
   revisor_configure_target(revisor_native_worker_store)
 
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
-  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp
+  add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/review_context.cpp src/service/review_lanes.cpp
     src/service/pull_request_diffs.cpp)
   target_link_libraries(revisor_native_service PUBLIC revisor_native_merge revisor_native_worker_store revisor_native_store)
   revisor_configure_target(revisor_native_service)
@@ -280,11 +280,16 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(server/ui_pages DOMAIN review-ui LIBRARIES revisor_native_server)
   revisor_add_test(worker/review_scheduler DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker)
   set_tests_properties(revisor.native.review_scheduler PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
+  revisor_add_test(worker/review_runner DOMAIN review-plan LIBRARIES revisor_native_worker)
   revisor_add_test(worker/plan_scheduler DOMAIN runtime-execution LIBRARIES revisor_native_worker)
   revisor_add_test(worker/plan_executor DOMAIN runtime-execution LIBRARIES revisor_native_worker)
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE)
+    revisor_add_test(common/failure_code DOMAIN remote-publication LIBRARIES revisor_native_merge)
+    revisor_add_test(quiz/quiz_service DOMAIN service-quiz LIBRARIES revisor_native_quiz)
     revisor_add_test(worker/worker_spawn DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker_store)
+    revisor_add_test(store/db_port DOMAIN persistent-review-state LIBRARIES revisor_native_store)
+    revisor_add_test(worker/concordia_notices DOMAIN pr-notification LIBRARIES revisor_native_worker_store)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   endif()
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
