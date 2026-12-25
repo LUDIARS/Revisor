@@ -12,7 +12,6 @@
 #include <cctype>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 
 namespace revisor::store {
@@ -45,11 +44,10 @@ std::string trim_ascii(std::string_view text) {
     return std::string(text.substr(start, end - start));
 }
 
+/** A file this process has open as a DB is one, and is not to be read beside SQLite. */
 bool is_sqlite_file(const std::string& path) {
-    std::ifstream in(lapilli::fs::from_utf8(path), std::ios::binary);
-    char header[15] = {};
-    in.read(header, sizeof header);
-    return std::string_view(header, static_cast<std::size_t>(in.gcount())) == kSqliteMagic;
+    const std::optional<std::string> header = read_header_unless_open(path, kSqliteMagic.size());
+    return !header || *header == kSqliteMagic;
 }
 
 } // namespace

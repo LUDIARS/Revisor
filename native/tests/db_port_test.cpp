@@ -2,6 +2,7 @@
 // Ports of one state DB file on several threads, as the server's lanes and its retention sweep use them.
 #include "cli/file_lock.hpp"
 #include "store/db_port.hpp"
+#include "store/revisor_db.hpp"
 
 #include "lapilli/fs.hpp"
 #include "lapilli/test/check.hpp"
@@ -11,6 +12,12 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace revisor::store;
 namespace stdfs = std::filesystem;
@@ -47,6 +54,31 @@ LAPILLI_TEST("another thread reads while a transaction is open; the same thread 
     });
     LAPILLI_CHECK_EQ(count(*writer), std::int64_t{1});
 }
+
+#ifndef _WIN32
+LAPILLI_TEST("looking for a legacy JSON state leaves the locks of an open port alone") {
+    const TempDb file;
+    const auto db = Db::open(file.path);
+    (void)count(*db);
+    // Another process asks for the lock with which SQLite learns that nobody else uses the file.
+    const auto others_see_a_lock = [&file] {
+        const pid_t child = ::fork();
+        if (child == 0) {
+            const int fd = ::open(file.path.c_str(), O_RDWR);
+            struct flock lock {};
+            lock.l_type = F_WRLCK;
+            lock.l_whence = SEEK_SET;
+            ::_exit(fd >= 0 && ::fcntl(fd, F_GETLK, &lock) == 0 && lock.l_type != F_UNLCK ? 0 : 1);
+        }
+        int status = 0;
+        ::waitpid(child, &status, 0);
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    };
+    LAPILLI_CHECK(others_see_a_lock());
+    LAPILLI_CHECK(!displace_legacy_json(file.path));
+    LAPILLI_CHECK(others_see_a_lock());
+}
+#endif
 
 LAPILLI_TEST("writers on several threads take turns") {
     const TempDb file;

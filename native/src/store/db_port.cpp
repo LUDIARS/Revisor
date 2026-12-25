@@ -8,6 +8,9 @@
 
 #include "lapilli/fs.hpp"
 
+#include <mutex>
+#include <map>
+#include <fstream>
 #include <sqlite3.h>
 
 #include <cmath>
@@ -64,6 +67,37 @@ std::string file_key_of(const std::string& path) {
     }
     return key;
 }
+
+/** The ports of this process by file. */
+struct OpenFiles {
+    std::mutex mutex;
+    std::map<std::string, int, std::less<>> ports;
+};
+
+OpenFiles& open_files() {
+    static OpenFiles files;
+    return files;
+}
+
+void count_port(const std::string& file_key, int change) {
+    OpenFiles& files = open_files();
+    const std::lock_guard lock(files.mutex);
+    if ((files.ports[file_key] += change) == 0) files.ports.erase(file_key);
+}
+
+/** Counts a port from before SQLite opens the file; a port that did not open is not counted. */
+class CountedOpen {
+public:
+    explicit CountedOpen(std::string file_key) : file_key_(std::move(file_key)) { count_port(file_key_, 1); }
+    ~CountedOpen() { if (!kept_) count_port(file_key_, -1); }
+    CountedOpen(const CountedOpen&) = delete;
+    CountedOpen& operator=(const CountedOpen&) = delete;
+    void keep() { kept_ = true; }
+
+private:
+    std::string file_key_;
+    bool kept_ = false;
+};
 
 [[noreturn]] void throw_sqlite(sqlite3* handle, int code) {
     throw SqliteError(handle != nullptr ? sqlite3_errmsg(handle) : sqlite3_errstr(code), code & 0xFF);
@@ -185,8 +219,20 @@ ExecResult Tx::exec(std::string_view sql, const Params& params) {
 
 // --- Db -------------------------------------------------------------------------------------------
 
+std::optional<std::string> read_header_unless_open(const std::string& path, std::size_t size) {
+    OpenFiles& files = open_files();
+    const std::lock_guard lock(files.mutex);
+    if (files.ports.contains(file_key_of(path))) return std::nullopt;
+    std::ifstream in(lapilli::fs::from_utf8(path), std::ios::binary);
+    std::string header(size, '\0');
+    in.read(header.data(), static_cast<std::streamsize>(size));
+    header.resize(static_cast<std::size_t>(in.gcount()));
+    return header;
+}
+
 std::unique_ptr<Db> Db::open(const std::string& path, const OpenOptions& options) {
     sqlite3* handle = nullptr;
+    CountedOpen counted(file_key_of(path));
     const auto native = lapilli::fs::from_utf8(path);
     if (options.read_only) {
         const int code = sqlite3_open_v2(path.c_str(), &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nullptr);
@@ -195,7 +241,9 @@ std::unique_ptr<Db> Db::open(const std::string& path, const OpenOptions& options
             sqlite3_close_v2(handle);
             throw SqliteError(message, code & 0xFF);
         }
-        return std::unique_ptr<Db>(new Db(handle, path, file_key_of(path), options));
+        std::unique_ptr<Db> db(new Db(handle, path, file_key_of(path), options));
+        counted.keep(); // Db::close counts it out
+        return db;
     }
     std::error_code ignored;
     if (native.has_parent_path()) std::filesystem::create_directories(native.parent_path(), ignored);
@@ -208,6 +256,7 @@ std::unique_ptr<Db> Db::open(const std::string& path, const OpenOptions& options
         throw SqliteError(message, code & 0xFF);
     }
     std::unique_ptr<Db> db(new Db(handle, path, file_key_of(path), options));
+    counted.keep(); // Db::close counts it out
     db->exec_plain(("PRAGMA busy_timeout = " + std::to_string(kBusyTimeoutMs)).c_str());
     for (int attempt = 1;; ++attempt) {
         try {
@@ -244,6 +293,7 @@ void Db::close() {
     statements_.clear();
     sqlite3_close_v2(handle_);
     handle_ = nullptr;
+    count_port(file_key_, -1);
 }
 
 void Db::assert_outside_transaction(std::string_view operation) const {
