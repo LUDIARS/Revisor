@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Stage 4f parity for `revisor-native serve`: one state DB, seeded by the Node stores and copied
 // twice, is served by src/server.mjs startRevisor and by the C++ server. The same requests go to
-// both over real sockets (pages, the /v1 and /api lists, a verification write, the notify
+// both over real sockets (pages, the /v1 and /api lists, the service versions and PR diffs, a verification write, the notify
 // update, a merge that fails on the missing checkout), and a /v1/pr-events WebSocket on each must get the same PR event for the write.
 // The session tokens differ by design and compare as a placeholder, as do "now" stamps.
 //
 //   node native/tests/parity/serve-parity.mjs --bin <build>/revisor-native
-import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -38,7 +39,49 @@ const envFor = (directory) => ({
   REVISOR_KEY_PATH: join(directory, "config.key"),
 });
 
-async function seed(directory) {
+/**
+ * A workspace both servers run in: an Excubitor catalog, and a checkout with a renamed, an added and a
+ * deleted file between two commits, so the version and diff reads reach git, health and the disk.
+ */
+async function workspace() {
+  const root = mkdtempSync(join(tmpdir(), "revisor-serve-workspace-"));
+  const alpha = join(root, "Alpha");
+  mkdirSync(join(root, "Excubitor", "catalog"), { recursive: true });
+  mkdirSync(join(alpha, "src"), { recursive: true });
+  const git = (...gitArgs) => execFileSync("git", ["-c", "user.name=parity", "-c", "user.email=parity@localhost", ...gitArgs],
+    { cwd: alpha, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(alpha, "package.json"), `${JSON.stringify({ version: "1.2.3" }, null, 2)}\n`);
+  writeFileSync(join(alpha, ".revisor-version"), "1.3.0\n");
+  writeFileSync(join(alpha, "src", "old name.txt"), "one\ntwo\nthree\nfour\nfive\n");
+  writeFileSync(join(alpha, "src", "gone.txt"), "gone\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "first");
+  git("tag", "v1.2.0");
+  const baseSha = git("rev-parse", "HEAD");
+  renameSync(join(alpha, "src", "old name.txt"), join(alpha, "src", "新しい名前.txt"));
+  rmSync(join(alpha, "src", "gone.txt"));
+  writeFileSync(join(alpha, "src", "added.txt"), "added\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "second");
+  const headSha = git("rev-parse", "HEAD");
+
+  const health = createHttpServer((incoming, outgoing) => {
+    if (incoming.url === "/broken") { outgoing.writeHead(500).end(); return; }
+    outgoing.writeHead(200, { "content-type": "application/json" });
+    outgoing.end(incoming.url === "/text" ? "not json" : JSON.stringify({ ok: true, version: "1.2.2" }));
+  });
+  await new Promise((ready) => health.listen(0, "127.0.0.1", ready));
+  const { port } = health.address();
+  const service = (code, repo, path) => [`  - code: ${code}`, `    name: ${code}`, `    repo: ${repo}`, "    cwd: ${ARS_ROOT}/Alpha",
+    ...(path ? ["    health:", "      type: http", `      url: http://localhost:${port}${path}`] : [])];
+  writeFileSync(join(root, "Excubitor", "catalog", "services.yaml"), ["services:",
+    ...service("alpha", "Example/Alpha", "/ok"), ...service("alpha-worker", "Example/Alpha", "/broken"),
+    ...service("beta", "Example/Beta", "/text"), ...service("gamma", "Example/Gamma"), ""].join("\n"));
+  return { root, alpha, baseSha, headSha, close: () => new Promise((done) => { health.closeAllConnections(); health.close(done); }) };
+}
+
+async function seed(directory, shared) {
   writeWorkflowToken(WORKFLOW_TOKEN, envFor(directory));
   let clock = Date.parse("2026-12-01T00:00:00.000Z");
   let id = 0;
@@ -56,6 +99,10 @@ async function seed(directory) {
   ids.push((await store.createPullRequest({ ...base, title: "審査済み", status: "open", checkStatus: "test_ok", headSha: "1".repeat(40), reviewedHeadSha: "1".repeat(40) })).id);
   ids.push((await store.createPullRequest({ ...base, title: "外部検証待ち", status: "open", checkStatus: "running", headSha: HEAD })).id);
   ids.push((await store.createPullRequest({ ...base, title: "マージ済み", status: "merged", checkStatus: "test_ok", headSha: "2".repeat(40), reviewedHeadSha: "2".repeat(40) })).id);
+  await store.registerRepository({ repository: "Example/Alpha", rootPath: shared.alpha, baseRef: "main",
+    testCases: [{ name: "unit", command: "npm test" }] });
+  ids.push((await store.createPullRequest({ ...base, repository: "Example/Alpha", title: "差分のある PR", status: "open", checkStatus: "running",
+    baseSha: shared.baseSha, headSha: shared.headSha })).id);
   await store.close();
   return ids;
 }
@@ -171,10 +218,11 @@ const waitFor = async (check, ms = 3000) => {
   while (!check() && Date.now() < until) await new Promise((next) => setTimeout(next, 20));
 };
 
-const seedDirectory = mkdtempSync(join(tmpdir(), "revisor-serve-seed-"));
-const [reviewed, waiting] = await seed(seedDirectory);
-const nodeDirectory = mkdtempSync(join(tmpdir(), "revisor-serve-node-"));
-const nativeDirectory = mkdtempSync(join(tmpdir(), "revisor-serve-native-"));
+const shared = await workspace();
+const seedDirectory = mkdtempSync(join(shared.root, "seed-"));
+const [reviewed, waiting, , compared] = await seed(seedDirectory, shared);
+const nodeDirectory = mkdtempSync(join(shared.root, "node-"));
+const nativeDirectory = mkdtempSync(join(shared.root, "native-"));
 cpSync(seedDirectory, nodeDirectory, { recursive: true });
 cpSync(seedDirectory, nativeDirectory, { recursive: true });
 const startedAt = Date.now();
@@ -193,6 +241,8 @@ function normalize(name, outcome) {
     if (typeof item !== "string") return item;
     let text = token ? item.split(token).join("<token>") : item;
     text = text.split(`127.0.0.1:${port}`).join("127.0.0.1:<port>");
+    // V8 quotes the health body it could not parse; the C++ version names only the position.
+    text = text.replace(/"Unexpected token (?:[^"\\]|\\.)*"/g, '"<not JSON>"');
     return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, (stamp) => (Date.parse(stamp) >= startedAt - 1000 ? "<now>" : stamp));
   });
 }
@@ -215,6 +265,19 @@ const steps = [
   ["v1 detail after", "GET", `/v1/local-prs/${waiting}`],
   ["notify", "PATCH", "/v1/repositories/Example%2FTool/notify", { body: { notify: { merged: ["concordia"] } } }],
   ["api lists after", "GET", "/api/local-prs", { session: true }],
+  // The versions of named services: the catalog, health, package.json and the release state.
+  ["service versions", "GET", "/v1/service-versions?service=alpha&service=Example%2FAlpha,gamma&service=beta&service=nobody"],
+  ["service versions unnamed", "GET", "/v1/service-versions"],
+  ["service versions blank", "GET", "/v1/service-versions?service=%20,"],
+  // The comparison of a submitted PR, and the refusals.
+  ["pr files", "GET", `/api/local-prs/${compared}/files`, { session: true }],
+  ["pr files again", "GET", `/api/local-prs/${compared}/files`, { session: true }],
+  ["pr diff renamed", "GET", `/api/local-prs/${compared}/diff?path=${encodeURIComponent("src/新しい名前.txt")}`, { session: true }],
+  ["pr diff deleted", "GET", `/api/local-prs/${compared}/diff?path=src%2Fgone.txt`, { session: true }],
+  ["pr diff outside", "GET", `/api/local-prs/${compared}/diff?path=package.json`, { session: true }],
+  ["pr diff without path", "GET", `/api/local-prs/${compared}/diff`, { session: true }],
+  ["pr files unknown", "GET", "/api/local-prs/none/files", { session: true }],
+  ["pr files missing checkout", "GET", `/api/local-prs/${waiting}/files`, { session: true }],
   // Stage 5e: the merge runs on both servers; the seeded checkout is missing, so both fail the same way.
   ["merge", "POST", `/v1/local-prs/${reviewed}/merge`, { body: {} }],
   // No merge repository has been prepared yet, so nothing is pending.
@@ -286,7 +349,8 @@ if (sockets.node.messages.length === 0 || events.node !== events.native) {
 for (const socket of Object.values(sockets)) socket.close();
 await sides.node.close();
 await sides.native.close();
-for (const directory of [seedDirectory, nodeDirectory, nativeDirectory]) rmSync(directory, { recursive: true, force: true });
+await shared.close();
+rmSync(shared.root, { recursive: true, force: true });
 const total = steps.length + 2;
 console.log(`serve parity: ${total - failures}/${total} checks agree`);
 process.exit(failures ? 1 : 0);

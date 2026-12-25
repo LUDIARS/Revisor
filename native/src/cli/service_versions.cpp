@@ -16,8 +16,10 @@
 #include "lapilli/url.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <set>
 
 namespace revisor::cli {
@@ -25,6 +27,7 @@ namespace {
 
 constexpr std::chrono::milliseconds kProbeTimeout{3000};
 constexpr std::size_t kMaxVersionLength = 64;
+constexpr std::size_t kMaxParallelProbes = 8;
 
 std::string replace_all(std::string text, std::string_view from, std::string_view to) {
     if (from.empty()) return text;
@@ -157,6 +160,21 @@ Running probe_running_version(const ServiceDefinition& definition) {
     }
 }
 
+/** The probe of every definition, in order, a few at a time: one silent service must not add up. */
+std::vector<Running> probe_running_versions(const std::vector<ServiceDefinition>& definitions) {
+    std::vector<Running> out(definitions.size());
+    std::atomic<std::size_t> next{0};
+    const auto work = [&] {
+        for (std::size_t at = next++; at < definitions.size(); at = next++) out[at] = probe_running_version(definitions[at]);
+    };
+    std::vector<std::future<void>> workers;
+    for (std::size_t i = 0; i < std::min(kMaxParallelProbes, definitions.size()); ++i) {
+        workers.push_back(std::async(std::launch::async, work));
+    }
+    for (auto& worker : workers) worker.get();
+    return out;
+}
+
 Json read_package_version(const ServiceDefinition& definition) {
     if (!definition.cwd || definition.cwd->empty()) return Json();
     try {
@@ -233,17 +251,15 @@ std::pair<std::string, Json> inspect_local_version_state(const Json* root_value)
     }
 }
 
-Release read_release(const ServiceDefinition& definition, const Json& repositories, ApiClient* api) {
+Release read_release(const ServiceDefinition& definition, const Json& repositories, const ReleaseStateReader& release_state) {
     Release release;
     const Json* match = match_repository(definition, repositories);
     if (match == nullptr) return release;
     const Json* name = js::get(match, "repository");
     release.repository = name == nullptr ? Json() : *name;
-    if (api != nullptr) {
+    if (release_state) {
         try {
-            const Json body = api->get("/v1/repositories/" + lapilli::url::encode_uri_component(js::to_string(name)) + "/release-state");
-            const Json* got = js::get_strict(&body, "releaseState", "body.releaseState");
-            const Json state = js::nullish(got) ? Json() : *got;
+            const Json state = release_state(js::to_string(name));
             if (js::truthy(&state)) {
                 const Json* version = js::get(&state, "version");
                 const Json* status = js::get(version, "status");
@@ -272,10 +288,10 @@ Release read_release(const ServiceDefinition& definition, const Json& repositori
 
 bool nullish_opt(const std::optional<Json>& value) { return !value || value->is_null(); }
 
-Json describe_service(const ServiceDefinition& definition, const Json& repositories, ApiClient* api) {
-    const Running running = probe_running_version(definition);
+Json describe_service(const ServiceDefinition& definition, const Running& running, const Json& repositories,
+                      const ReleaseStateReader& release_state) {
     const Json package_version = read_package_version(definition);
-    const Release release = read_release(definition, repositories, api);
+    const Release release = read_release(definition, repositories, release_state);
 
     // released = release.version ?? withoutTagPrefix(release.latestReleaseTag)
     std::optional<Json> released = release.version;
@@ -345,6 +361,23 @@ std::string format_line(const Json& service) {
            + ", package " + or_text(js::get(&service, "packageVersion"), "-") + ", tag "
            + or_text(js::get(&service, "latestReleaseTag"), "-") + ", version file "
            + or_text(js::get(&service, "releaseVersion"), "-") + unreleased_text + ")";
+}
+
+/** parseServiceSelectors(values). */
+std::vector<std::string> parse_service_selectors(const std::vector<std::string>& values) {
+    std::vector<std::string> selectors;
+    for (const std::string& value : values) {
+        std::size_t start = 0;
+        while (true) {
+            const auto comma = value.find(',', start);
+            std::string part = js::trim(value.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+            if (!part.empty() && std::find(selectors.begin(), selectors.end(), part) == selectors.end()) selectors.push_back(part);
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+    }
+    if (selectors.empty()) throw CliError("At least one service must be named.");
+    return selectors;
 }
 
 } // namespace
@@ -431,6 +464,37 @@ std::vector<ServiceDefinition> find_service_definitions(const std::vector<Servic
     return {};
 }
 
+Json collect_service_versions(const std::vector<std::string>& selectors, const std::string& cwd, const Json& repositories,
+                              const ReleaseStateReader& release_state) {
+    const std::vector<ServiceDefinition> definitions = list_service_definitions(cwd);
+    struct Named {
+        std::string requested;
+        std::size_t count = 0;
+    };
+    std::vector<Named> named;
+    std::vector<ServiceDefinition> matched;
+    for (const std::string& requested : parse_service_selectors(selectors)) {
+        const auto matches = find_service_definitions(definitions, requested);
+        named.push_back({requested, matches.size()});
+        matched.insert(matched.end(), matches.begin(), matches.end());
+    }
+    const std::vector<Running> running = probe_running_versions(matched);
+    Json results = Json::array();
+    std::size_t at = 0;
+    for (const Named& entry : named) {
+        Json services = Json::array();
+        for (std::size_t i = 0; i < entry.count; ++i, ++at) {
+            services.push_back(describe_service(matched[at], running[at], repositories, release_state));
+        }
+        Json result = Json::object();
+        result["requested"] = entry.requested;
+        result["found"] = entry.count > 0;
+        result["services"] = std::move(services);
+        results.push_back(std::move(result));
+    }
+    return results;
+}
+
 std::optional<int> run_service_version_command(const Args& args, const Env& env, const Io& io) {
     if (args.size() < 2 || args[0] != "version" || args[1] != "services") return std::nullopt;
     ApiClient api(env);
@@ -444,33 +508,15 @@ std::optional<int> run_service_version_command(const Args& args, const Env& env,
         repositories = Json::array();
         reachable = false;
     }
-    const std::vector<ServiceDefinition> definitions = list_service_definitions(node_path::cwd());
-    // parseServiceSelectors(args.slice(2).filter(not an option))
     std::vector<std::string> selectors;
     for (std::size_t i = 2; i < args.size(); ++i) {
-        if (args[i].rfind("--", 0) == 0) continue;
-        std::size_t start = 0;
-        while (true) {
-            const auto comma = args[i].find(',', start);
-            std::string part = js::trim(args[i].substr(start, comma == std::string::npos ? std::string::npos : comma - start));
-            if (!part.empty() && std::find(selectors.begin(), selectors.end(), part) == selectors.end()) selectors.push_back(part);
-            if (comma == std::string::npos) break;
-            start = comma + 1;
-        }
+        if (args[i].rfind("--", 0) != 0) selectors.push_back(args[i]);
     }
-    if (selectors.empty()) throw CliError("At least one service must be named.");
-
-    Json results = Json::array();
-    for (const std::string& requested : selectors) {
-        const auto matches = find_service_definitions(definitions, requested);
-        Json services = Json::array();
-        for (const ServiceDefinition& definition : matches) services.push_back(describe_service(definition, repositories, &api));
-        Json result = Json::object();
-        result["requested"] = requested;
-        result["found"] = !matches.empty();
-        result["services"] = services;
-        results.push_back(result);
-    }
+    const Json results = collect_service_versions(selectors, node_path::cwd(), repositories, [&api](const std::string& repository) {
+        const Json body = api.get("/v1/repositories/" + lapilli::url::encode_uri_component(repository) + "/release-state");
+        const Json* state = js::get_strict(&body, "releaseState", "body.releaseState");
+        return js::nullish(state) ? Json() : *state;
+    });
     const std::string note = "Revisor サーバに届かないため、公開済みの版 (release state) は空欄です。";
     if (has(args, "--json")) {
         Json out = Json::object();

@@ -2,18 +2,21 @@
 #include "tools/serve_runner.hpp"
 
 #include "common/js_date.hpp"
+#include "common/js_ops.hpp"
 #include "common/numbers.hpp"
 
 #include "cli/catalog.hpp"
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
 #include "cli/file_lock.hpp"
+#include "cli/service_versions.hpp"
 #include "server/http_server.hpp"
 #include "server/request_handler.hpp"
 #include "server/store_services.hpp"
 #include "server/ui_pages.hpp"
 #include "quiz/quiz_service.hpp"
 #include "quiz/quiz_store.hpp"
+#include "service/pull_request_diffs.hpp"
 #include "service/review_context.hpp"
 #include "store/job_store.hpp"
 #include "store/retention.hpp"
@@ -40,6 +43,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #ifndef REVISOR_PACKAGE_VERSION
 #define REVISOR_PACKAGE_VERSION ""
@@ -153,6 +158,22 @@ private:
     server::HttpServer* http_ = nullptr;
 };
 
+Json argument(const Json& args, std::size_t index) {
+    return args.is_array() && index < args.size() ? args[index] : Json(Json::value_t::discarded);
+}
+
+/** GET /v1/service-versions: { services, cwd, repositories } with the release state of this server. */
+Json collect_versions(service::ReviewContext& context, const Json& args) {
+    const Json input = argument(args, 0);
+    std::vector<std::string> selectors;
+    for (const Json& service : input.at("services")) selectors.push_back(js::to_string(&service));
+    return cli::collect_service_versions(selectors, input.at("cwd").get<std::string>(), input.at("repositories"),
+                                         [&context](const std::string& repository) {
+                                             return context.call("releaseService.releaseState", Json::array({repository}))
+                                                 .value_or(Json());
+                                         });
+}
+
 std::optional<int> parse_port(const std::vector<std::string>& args) {
     for (std::size_t index = 0; index < args.size(); ++index) {
         if (args[index] == "--port" && index + 1 < args.size()) {
@@ -217,8 +238,15 @@ int run_serve(const std::vector<std::string>& args) {
             std::cerr << "Revisor quiz " << event << ": " << lapilli::json::stringify(fields) << '\n' << std::flush;
         };
         auto quiz_service = std::make_unique<quiz::QuizService>(std::move(quiz_options));
-        server::StoreServicesOptions services_options{env, {}, {}, {}, {"quizService"}};
-        services_options.write_calls = [&context, &quiz_service](std::string_view name,
+        service::PullRequestDiffs pull_request_diffs({
+            [&services_ref](const Json& id) { return services_ref->call("localPrService.getPullRequest", Json::array({id})); },
+            [&services_ref](const Json& repository) {
+                return services_ref->call("localPrService.getRepository", Json::array({repository}));
+            },
+            {},
+        });
+        server::StoreServicesOptions services_options{env, {}, {}, {}, {"quizService", "pullRequestDiffs"}};
+        services_options.write_calls = [&context, &quiz_service, &pull_request_diffs](std::string_view name,
                                                                  const Json& args) -> std::optional<Json> {
             if (name.rfind("quizService.", 0) == 0) {
                 try {
@@ -229,6 +257,10 @@ int run_serve(const std::vector<std::string>& args) {
                     throw failure;
                 }
             }
+            // The two reads that wait on other processes (health probes, git) stay outside the store's lock.
+            if (name == "collectServiceVersions") return collect_versions(context, args);
+            if (name == "pullRequestDiffs.files") return pull_request_diffs.files(argument(args, 0));
+            if (name == "pullRequestDiffs.fileDiff") return pull_request_diffs.file_diff(argument(args, 0), argument(args, 1));
             return context.call(name, args);
         };
         server::StoreServices services(state, jobs, std::move(services_options));
