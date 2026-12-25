@@ -32,5 +32,14 @@ const Json* read_property(const Json* value, std::string_view key);
 std::vector<std::string> split_lines(const std::string& text);
 std::string join_words(const std::vector<std::string>& parts, const std::string& separator);
 Json or_null(const Json* value);
+bool file_exists(const std::string& path);
+/** The text of a file, or nullopt when it cannot be read as one. */
+std::optional<std::string> read_text(const std::string& path);
+std::string lower_ascii(std::string_view text);
+/** JS default sort order (UTF-16 code units) for two UTF-8 strings. */
+bool utf16_less(const std::string& left, const std::string& right);
+/** Runs a command and waits for it. */
+ProcessResult run(const std::string& command, const std::vector<std::string>& args, const std::string& cwd,
+                  const EnvList& env, long long timeout_ms, const std::string& stdin_data = "");
 
 } // namespace revisor::worker::detail

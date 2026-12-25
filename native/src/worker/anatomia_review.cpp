@@ -8,7 +8,7 @@
 #include "lapilli/one_shot.hpp"
 #include "logic/review_gate.hpp"
 #include "logic/review_plan.hpp"
-#include "worker/registered_checks.hpp"
+#include "worker/node_tools.hpp"
 #include "worker/support.hpp"
 
 #include <limits>
@@ -29,17 +29,6 @@ void env_set(EnvList& env, const std::string& key, const std::string& value) {
             return;
         }
     env.emplace_back(key, value);
-}
-
-ProcessResult run(const std::string& command, std::vector<std::string> args, const std::string& cwd,
-                  const EnvList& env, long long timeout_ms) {
-    ProcessRequest request;
-    request.command = command;
-    request.args = std::move(args);
-    request.cwd = cwd;
-    request.env = env;
-    request.timeout = std::chrono::milliseconds(timeout_ms);
-    return run_process(request);
 }
 
 std::string normalize_anatomia_path(const Json* path) {
