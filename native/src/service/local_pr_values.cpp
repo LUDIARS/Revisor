@@ -1,4 +1,5 @@
 // Domain: local-pr-lifecycle
+// @spec SPEC-NATIVE-NODE-VALUES
 #include "service/local_pr_values.hpp"
 
 #include "common/js_ops.hpp"

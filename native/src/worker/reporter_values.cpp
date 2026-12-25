@@ -1,4 +1,5 @@
 // Domain: pr-notification
+// @spec SPEC-NATIVE-NODE-VALUES
 #include "worker/reporter_values.hpp"
 
 #include "common/js_json.hpp"
