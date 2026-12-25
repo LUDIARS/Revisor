@@ -10,7 +10,7 @@
     { "pathPattern": "(^|/)test/codex-runtime\\.test\\.mjs$" },
     { "pathPattern": "^native/src/worker/(?:plan_executor|plan_scheduler|process)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/tools/plan_runner\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/tests/(?:plan_executor|plan_scheduler)_test\\.cpp$" },
+    { "pathPattern": "^native/tests/worker/test_(?:plan_executor|plan_scheduler)\\.cpp$" },
     { "pathPattern": "^contracts/(?:wsl-model-role)\\.contract\\.mjs$" }
   ],
   "cardTemplate": "Summarise the runtime-execution domain: policy-neutral child-process invocation, safe stdin delivery, timeout ownership, captured output, and environment forwarding.",
