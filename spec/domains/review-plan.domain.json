@@ -23,7 +23,7 @@
     { "pathPattern": "^native/tests/review_runner_test\\.cpp$" },
     { "pathPattern": "^src/verification-test-domains\\.mjs$" },
     { "pathPattern": "^test/(?:autofix-empty-commit|partial-verification-analyze-first|verification-test-domains)\\.test\\.mjs$" },
-    { "pathPattern": "^native/src/worker/(?:anatomia_review|codex_runtime|concordia_context|loopback_http|plan_advisor|pr_narrative|review_prompt|review_stage_progress|review_strategy|review_work|reviewer|support|test_autofix)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/worker/(?:anatomia_review|autofix_run|codex_runtime|concordia_context|loopback_http|partial_verification|plan_advisor|pr_narrative|review_fallback|review_gate_result|review_prompt|review_runner_support|review_stage_progress|review_strategy|review_work|reviewer|support|test_autofix)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^test/helpers/model-role-map\\.mjs$" },
     { "pathPattern": "^contracts/(?:experience-evidence-for-review-report|forced-review-model-role|reviewer-model-role)\\.contract\\.mjs$" },
     { "pathPattern": "^native/fuzz/worker/fuzz_model_reply\\.cpp$" }

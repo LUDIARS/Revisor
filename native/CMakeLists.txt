@@ -149,7 +149,8 @@ add_library(revisor_native_worker STATIC
   src/worker/elegantia_antipatterns.cpp
   src/worker/concordia_context.cpp
   src/worker/review_work.cpp
-  src/worker/review_runner.cpp
+  src/worker/autofix_run.cpp src/worker/partial_verification.cpp src/worker/review_fallback.cpp
+  src/worker/review_gate_result.cpp src/worker/review_runner.cpp src/worker/review_runner_support.cpp
   src/worker/local_reporter.cpp
   src/worker/review_scheduler.cpp
   src/worker/stage_child.cpp
