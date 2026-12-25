@@ -217,12 +217,12 @@ bool is_blocking_dual_layer(const Json& analysis) {
 }
 
 Json unavailable_analysis(const std::string& reason) {
-    return Json::parse(R"({"availability":{"status":"unavailable","reason":""},
+    Json analysis = Json::parse(R"({"availability":{"status":"unavailable","reason":""},
         "domain":{"hasTargetDomain":true,"targetDomains":[],"unassignedAnchors":[]},
         "quality":{"changedFunctions":[],"changedOrphans":[],"complexity":{"score":100,"functions":0}},
-        "architecture":{"verify":{"pass":true,"gates":[]},"changedViolations":[]}})")
-        .get<Json>()
-        .patch(Json::array({Json{{"op", "replace"}, {"path", "/availability/reason"}, {"value", reason}}}));
+        "architecture":{"verify":{"pass":true,"gates":[]},"changedViolations":[]}})");
+    analysis["availability"]["reason"] = reason;
+    return analysis;
 }
 
 // ---- codex-security ----

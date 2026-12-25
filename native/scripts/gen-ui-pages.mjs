@@ -29,12 +29,16 @@ const pages = [
 /** A C++ string literal of the bytes, octal escapes for anything outside printable ASCII. */
 function literal(bytes) {
   let text = "\"";
+  let afterOctal = false;
   for (const byte of bytes) {
-    if (byte === 0x22) text += "\\\"";
+    // MSVC warns (C4125) about a plain digit right after an octal escape, so that digit is escaped too.
+    const octal = byte < 0x20 || byte >= 0x7f || (afterOctal && byte >= 0x30 && byte <= 0x39);
+    afterOctal = octal;
+    if (octal) text += `\\${byte.toString(8).padStart(3, "0")}`;
+    else if (byte === 0x22) text += "\\\"";
     else if (byte === 0x5c) text += "\\\\";
     else if (byte === 0x3f) text += "\\?"; // no trigraphs
-    else if (byte >= 0x20 && byte < 0x7f) text += String.fromCharCode(byte);
-    else text += `\\${byte.toString(8).padStart(3, "0")}`;
+    else text += String.fromCharCode(byte);
   }
   return `${text}"`;
 }

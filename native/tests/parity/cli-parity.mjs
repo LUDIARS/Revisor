@@ -80,8 +80,8 @@ function run(command, argv, { env, input }) {
       stdout: Buffer.concat(out).toString("utf8"),
       stderr: Buffer.concat(err).toString("utf8"),
     }));
-    // A command that needs no input may be gone before its stdin is closed (EPIPE).
-    child.stdin.on("error", () => {});
+    // A command that ends without reading its input closes the pipe first; the comparison is about its answer.
+    child.stdin.on("error", (error) => { if (error.code !== "EPIPE") throw error; });
     child.stdin.end(input ?? "");
   });
 }

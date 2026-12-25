@@ -30,11 +30,10 @@ C++ 版 (`native/`) では、読み取りの誤りがメモリの破壊やプロ
 
 ## libFuzzer で回す
 
-clang で `-DREVISOR_NATIVE_FUZZ=ON` を付けると、依存も含めて ASan・UBSan 付きでビルドする。
+clang で `fuzz` の preset (`native/CMakePresets.json`) を使うと、依存も含めて ASan・UBSan 付きでビルドする。
 
 ```
-cmake -S native -B build-fuzz -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-  -DREVISOR_NATIVE_FUZZ=ON -DREVISOR_NATIVE_TESTS=OFF
+cmake -S native -B build-fuzz --preset fuzz
 cmake --build build-fuzz
 build-fuzz/fuzz/revisor_native_fuzz_diff_text -max_total_time=60 new-inputs native/fuzz/logic/corpus/diff_text
 ```
