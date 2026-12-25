@@ -15,7 +15,7 @@
     { "pathPattern": "(^|/)test/(?:review-gate|security-scan)\\.test\\.mjs$" },
     { "pathPattern": "(^|/)(src/complexity-comparison\\.mjs|test/complexity-comparison\\.test\\.mjs)$" },
     { "pathPattern": "^native/src/logic/(?:change_classification|complexity_comparison|confidential_terms|host_identifiers|leak_exclusions|leakage|merge_risk|native_languages|review_gate|risk_reassessment|unified_diff)\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/src/worker/(?:augur_checks|check_options|cpp_code_checks|node_tools|registered_checks|registered_tests|security_scan)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/worker/(?:augur_checks|check_options|cpp_code_checks|node_tools|registered_checks|registered_tests|risk_reassessment|security_scan)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/tests/logic/test_(?:change_classification|confidential_terms|decision|leakage)\\.cpp$" },
     { "pathPattern": "^src/(?:augur-block-timeout|risk-reassessment|setup-test-cases|submodule-retry)\\.mjs$" },
     { "pathPattern": "^test/(?:native-host-reports|native-process-result|risk-reassessment|setup-test-cases|submodule-retry|ci|ci-database-env)\\.test\\.mjs$" },
