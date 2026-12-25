@@ -13,7 +13,7 @@
     { "pathPattern": "(^|/)test/(?:server-cli-api|revisor-api-client)\\.test\\.mjs$" },
     { "pathPattern": "(^|/)test/helpers/fake-revisor-api\\.mjs$" },
     { "pathPattern": "^native/src/cli/api_client\\.(?:cpp|hpp)$" },
-    { "pathPattern": "^native/src/server/(?:contracts|http_server|request_handler)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/server/(?:cli_api|contracts|http_server|json_values|pull_request_list|request_handler|request_routes|responses|ui_api)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/src/logic/host_policy\\.(?:cpp|hpp)$" },
     { "pathPattern": "^native/tests/host_policy_test\\.cpp$" },
     { "pathPattern": "^src/workflow-authorization\\.mjs$" },

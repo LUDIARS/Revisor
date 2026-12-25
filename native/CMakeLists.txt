@@ -183,7 +183,8 @@ revisor_configure_target(revisor_native_merge)
 add_library(revisor_native_server STATIC
   src/server/http_server.cpp
   src/server/contracts.cpp
-  src/server/request_handler.cpp
+  src/server/cli_api.cpp src/server/json_values.cpp src/server/pull_request_list.cpp
+  src/server/request_handler.cpp src/server/request_routes.cpp src/server/responses.cpp src/server/ui_api.cpp
   src/server/ui_pages.cpp)
 target_link_libraries(revisor_native_server PUBLIC revisor_native_cli PRIVATE lapilli_boost vendor_boost_regex OpenSSL::Crypto)
 if(WIN32)
