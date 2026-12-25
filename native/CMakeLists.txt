@@ -136,7 +136,15 @@ add_library(revisor_native_worker STATIC
   src/worker/review_report.cpp
   src/worker/support.cpp
   src/worker/notices.cpp
-  src/worker/review_flow.cpp
+  src/worker/loopback_http.cpp
+  src/worker/review_strategy.cpp
+  src/worker/review_stage_progress.cpp
+  src/worker/test_autofix.cpp
+  src/worker/plan_advisor.cpp
+  src/worker/pr_narrative.cpp
+  src/worker/elegantia_antipatterns.cpp
+  src/worker/concordia_context.cpp
+  src/worker/review_work.cpp
   src/worker/review_runner.cpp
   src/worker/local_reporter.cpp
   src/worker/review_scheduler.cpp
