@@ -610,7 +610,8 @@ LAPILLI_TEST("each review concern has its own pool and an unknown stage is refus
             return Json(queue);
         };
     };
-    int notified = 0;
+    // A pool's worker thread can still be notifying after run() has returned.
+    std::atomic<int> notified{0};
     options.on_state_change = [&](const Json&) { ++notified; };
     ReviewStageWorkers workers(std::move(options));
     StageRunOptions run;
@@ -625,7 +626,7 @@ LAPILLI_TEST("each review concern has its own pool and an unknown stage is refus
     LAPILLI_CHECK_EQ(state["queues"].size(), std::size_t{4});
     LAPILLI_CHECK_EQ(state["queues"][1]["label"], Json("登録テスト"));
     LAPILLI_CHECK_EQ(state["queues"][0]["workers"]["configured"], Json(1));
-    LAPILLI_CHECK(notified > 0);
+    LAPILLI_CHECK(notified.load() > 0);
     workers.close();
 }
 

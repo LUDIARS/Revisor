@@ -218,6 +218,7 @@ struct ReviewStageWorkersOptions {
     Json fast_lane_slots;
     /** One launcher per pool (the pool id is passed so a test can tell them apart). */
     std::function<StageLauncher(const std::string& queue_id)> launcher_for;
+    /** Called with every state change, one call at a time (the pools' threads never overlap in it). */
     std::function<void(const Json& state)> on_state_change;
     std::function<std::string()> create_id;
     std::function<std::string()> now;
@@ -236,6 +237,8 @@ public:
 private:
     void notify_state();
     std::function<void(const Json&)> on_state_change_;
+    /** Serializes on_state_change_: each pool calls notify_state from its own worker threads. */
+    std::mutex notify_mutex_;
     std::vector<std::pair<std::string, std::unique_ptr<StagePool>>> pools_;
     std::atomic<bool> constructing_{true};
 };
