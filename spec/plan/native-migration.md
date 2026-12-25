@@ -50,7 +50,8 @@ Node (JS) 版の削除、 リポジトリのアーカイブは持ち主の指示
    `@ludiars/revisor` の package.json を探す)。 既知の違い: 依存の行の橋渡しそのものが動かないとき、
    C++ は「the C++ dependency check could not be run」のエラー行を出す (Node 版は同じ過程の中で動くので
    この失敗がない)。
-   後半も済: `native/src/worker/review_tools` と `revisor-native review-tools`。 Anatomia (初回の
+   後半も済: `native/src/worker/review_tools.hpp` がまとめる各ファイル (`anatomia_review`・`security_scan`・
+   `codex_runtime`・`reviewer`・`review_prompt`・`review_report`) と `revisor-native review-tools`。 Anatomia (初回の
    プロジェクト解析、 PR 解析と二層ドメインの強制時の判定の保持、 プロジェクト全体の孤立数、 審査の
    前段ゲートと解析できなかったときの止め方)、 codex-security (引数・専用の状態フォルダと綴り違いの
    変数の除去・所見の取り出しと 200 文字の切り詰め・閾値の順位・終了コードの読み方・作業フォルダの

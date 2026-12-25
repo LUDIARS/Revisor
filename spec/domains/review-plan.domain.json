@@ -22,6 +22,7 @@
     { "pathPattern": "^native/src/worker/(?:review_flow|review_runner|review_tools)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^src/verification-test-domains\\.mjs$" },
     { "pathPattern": "^test/(?:autofix-empty-commit|partial-verification-analyze-first|verification-test-domains)\\.test\\.mjs$" },
+    { "pathPattern": "^native/src/worker/(?:anatomia_review|codex_runtime|review_prompt|reviewer|support)\\.(?:cpp|hpp)$" },
     { "pathPattern": "^test/helpers/model-role-map\\.mjs$" },
     { "pathPattern": "^contracts/(?:experience-evidence-for-review-report|forced-review-model-role|reviewer-model-role)\\.contract\\.mjs$" },
     { "pathPattern": "^native/fuzz/worker/fuzz_model_reply\\.cpp$" }
