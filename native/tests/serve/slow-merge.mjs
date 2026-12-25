@@ -158,7 +158,14 @@ async function duringMerge() {
     const queued = answers.submission.value.pullRequest;
     expect("the submission is queued", queued?.checkStatus === "queued" && Boolean(queued.jobId), answers.submission);
     const closing = await send("POST", `/v1/local-prs/${merging.id}/close`, { reason: "取り下げ" });
-    expect("a PR being merged cannot be closed", closing.status === 400 && /being merged/.test(closing.value.error), closing);
+    expect("a PR being merged cannot be closed", closing.status === 400 && /being merged/.test(closing.value.error)
+      && closing.value.code === "REVISOR_MERGE_IN_PROGRESS", closing);
+    const early = await send("POST", `/v1/local-prs/${queued.id}/close`, { reason: "取り下げ" });
+    expect("closing a queued PR names the review", early.status === 400 && early.value.code === "REVISOR_REVIEW_IN_PROGRESS", early);
+    const bare = await send("POST", `/v1/local-prs/${queued.id}/close`, {});
+    expect("closing needs a reason", bare.status === 400 && bare.value.code === "REVISOR_INVALID_ARGUMENT", bare);
+    const unknown = await send("POST", "/v1/local-prs/none/close", { reason: "取り下げ" });
+    expect("an unknown PR is named", unknown.status === 400 && unknown.value.code === "REVISOR_LOCAL_PR_NOT_FOUND", unknown);
     writeFileSync(release, "");
     await merge;
     expect("the merge ended once git went on", merged !== null, merged);
@@ -169,11 +176,22 @@ async function duringMerge() {
 }
 
 async function conflictingSubmission() {
-  // The base moves under feat/clash.
+  // The base moves under feat/clash and feat/ready.
   writeFileSync(join(free.path, "file.txt"), "moved\n");
   free.git("commit", "-q", "-am", "base が進む");
-  const { send, submit, stop } = await serve("clashing", { "Example/Free": free });
+  const { send, submit, stop, seeded } = await serve("clashing", { "Example/Free": free }, async (store) => {
+    const pull = async (title, checkStatus) => {
+      const created = await store.createPullRequest({ repository: "Example/Free", title, body: "本文", author: "author",
+        headRef: "feat/ready", baseRef: "main", baseSha: free.base, headSha: free.ready });
+      return (await store.updatePullRequest(created.id, { checkStatus, reviewedHeadSha: free.ready })).id;
+    };
+    return { ready: await pull("審査済み", "test_ok"), failed: await pull("審査で差し戻し", "action_required") };
+  });
   try {
+    const conflict = await send("POST", `/v1/local-prs/${seeded.ready}/merge`, {});
+    expect("a conflicting merge is named", conflict.status === 400 && conflict.value.code === "REVISOR_MERGE_CONFLICT", conflict);
+    const gate = await send("POST", `/v1/local-prs/${seeded.failed}/merge`, {});
+    expect("a merge before the gate is named", gate.status === 400 && gate.value.code === "REVISOR_GATE_NOT_PASSED", gate);
     const clash = await submit("feat/clash");
     const id = clash.value.pullRequest?.id;
     expect("a conflicting submission is accepted", clash.status < 300 && Boolean(id), clash);

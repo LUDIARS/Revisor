@@ -223,6 +223,16 @@ bool StoreServices::has(std::string_view name) {
         || name == "reviewWorkers" || name == "reviewWorkers.progress";
 }
 
+namespace {
+
+ServiceError service_error(const js::ThrownError& error) {
+    ServiceError out(error.name(), error.what());
+    out.code = error.code();
+    return out;
+}
+
+} // namespace
+
 Json StoreServices::call(std::string_view name, const Json& args, std::string* identity) {
     if (identity != nullptr) identity->clear();
     if (options_.write_calls) {
@@ -231,7 +241,7 @@ Json StoreServices::call(std::string_view name, const Json& args, std::string* i
         } catch (const ServiceError&) {
             throw;
         } catch (const js::ThrownError& error) {
-            throw ServiceError(error.name(), error.what());
+            throw service_error(error);
         } catch (const std::exception& error) {
             throw ServiceError("Error", error.what());
         }
@@ -242,7 +252,7 @@ Json StoreServices::call(std::string_view name, const Json& args, std::string* i
     } catch (const ServiceError&) {
         throw;
     } catch (const js::ThrownError& error) {
-        throw ServiceError(error.name(), error.what());
+        throw service_error(error);
     } catch (const std::exception& error) {
         throw ServiceError("Error", error.what());
     }

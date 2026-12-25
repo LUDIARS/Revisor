@@ -44,6 +44,8 @@ public:
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     [[nodiscard]] bool is_error() const noexcept { return is_error_; }
     std::optional<double> status;
+    /** One of common/failure_code.hpp, or empty: the response's `code`. */
+    std::string code;
     /** discarded when the error has no body. */
     Json body = undefined_value();
 

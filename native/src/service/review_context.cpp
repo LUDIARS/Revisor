@@ -310,7 +310,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         try {
             return merge::publish_pending_publications(options);
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     if (name == "collectRepositoryChanges") {
@@ -327,7 +327,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
                 js::nullish(to) ? std::nullopt : std::optional<std::string>(js::to_string(to)),
                 store_.list_pull_requests());
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     if (name.rfind("releaseService.", 0) == 0) {
@@ -356,7 +356,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
             if (method == "release") return releases.release(name_arg(), second);
             return releases.release_state(name_arg());
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     for (const auto& [call_name, invoke] : calls) {
@@ -368,7 +368,7 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         } catch (const js::ThrownError&) {
             throw;
         } catch (const worker::WorkspaceError& error) {
-            throw js::ThrownError(error.name(), error.what());
+            throw js::ThrownError(error.name(), error.what(), error.code());
         }
     }
     return std::nullopt;

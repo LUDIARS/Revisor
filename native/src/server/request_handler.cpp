@@ -53,6 +53,7 @@ struct Failure {
     std::string message;
     bool is_error = true;
     std::optional<double> status;
+    std::string code;
     Json body = undefined_value();
 };
 
@@ -65,10 +66,12 @@ Failure failure_of(std::exception_ptr error) {
         out.message = e.what();
         out.is_error = e.is_error();
         out.status = e.status;
+        out.code = e.code;
         out.body = e.body;
     } catch (const js::ThrownError& e) {
         out.name = e.name();
         out.message = e.what();
+        out.code = e.code();
     } catch (const cli::CliError& e) {
         out.name = "RevisorError";
         out.message = e.what();
@@ -136,6 +139,14 @@ HttpResponse error_json(int status, const std::string& message) {
     Json body = Json::object();
     body["error"] = message;
     return send_json(status, std::move(body));
+}
+
+/** 400 { error, code? }: `code` only when the error was thrown with one. */
+HttpResponse request_failed(const Failure& failure) {
+    Json body = Json::object();
+    body["error"] = message_or(failure, "Request failed.");
+    if (!failure.code.empty()) body["code"] = failure.code;
+    return send_json(400, std::move(body));
 }
 
 Json object_of(std::initializer_list<std::pair<const char*, Json>> members) {
@@ -648,7 +659,7 @@ HttpResponse RequestRouter::handle(HttpRequest& request) {
         return handle_api(request, host, url->pathname, url->search);
     } catch (...) {
         const Failure failure = failure_of(std::current_exception());
-        return error_json(400, message_or(failure, "Request failed."));
+        return request_failed(failure);
     }
 }
 
@@ -1155,7 +1166,7 @@ HttpResponse RequestRouter::handle_ui(HttpRequest& request) {
         if (keeps_status && truthy_value(failure.body)) {
             return send_json(static_cast<int>(*failure.status), failure.body);
         }
-        return error_json(400, message_or(failure, "Request failed."));
+        return request_failed(failure);
     }
 }
 
