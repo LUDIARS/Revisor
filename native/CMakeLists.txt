@@ -169,6 +169,8 @@ add_library(revisor_native_worker STATIC
   src/worker/review_worker.cpp
   src/worker/merge_repository.cpp
   src/worker/plan_scheduler.cpp
+  src/worker/speculation.cpp
+  src/worker/speculative_contract.cpp
   src/worker/plan_executor.cpp)
 target_link_libraries(revisor_native_worker PUBLIC revisor_native_cli Lapilli::one_shot PRIVATE vendor_boost_regex)
 revisor_configure_target(revisor_native_worker)
@@ -278,7 +280,7 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
   src/tools/review_flow_calls.cpp
   src/tools/reporter_calls.cpp
   src/tools/notice_calls.cpp
-  src/tools/plan_runner.cpp)
+  src/tools/plan_runner.cpp src/tools/speculative_runner.cpp)
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge vendor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
@@ -327,6 +329,14 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(worker/test_units DOMAIN review-gate LIBRARIES revisor_native_worker)
   revisor_add_test(worker/plan_scheduler DOMAIN runtime-execution LIBRARIES revisor_native_worker)
   revisor_add_test(worker/plan_executor DOMAIN runtime-execution LIBRARIES revisor_native_worker)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME revisor.native.speculation COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/worker/test_speculation.py" $<TARGET_FILE:revisor-native>)
+      set_tests_properties(revisor.native.speculation PROPERTIES LABELS runtime-execution TIMEOUT 120)
+    endif()
+  endif()
   add_test(NAME revisor.native.version COMMAND revisor-native version)
   if(REVISOR_NATIVE_SQLITE)
     revisor_add_test(common/failure_code DOMAIN remote-publication LIBRARIES revisor_native_merge)

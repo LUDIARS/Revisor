@@ -10,6 +10,31 @@
       "file": "test/fixtures/praesidium-native/bounded_apis.cpp",
       "standard": "c++20",
       "includes": ["src/praesidium/native/include"]
+    },
+    {
+      "file": "native/src/tools/plan_runner.cpp",
+      "standard": "c++23",
+      "includes": ["native/src", "lib/lapilli/native/include", "native/build/_deps/json-src/include", "native/build/_deps/lorica-src/include"]
+    },
+    {
+      "file": "native/src/tools/speculative_runner.cpp",
+      "standard": "c++23",
+      "includes": ["native/src", "lib/lapilli/native/include", "native/build/_deps/json-src/include", "native/build/_deps/lorica-src/include"]
+    },
+    {
+      "file": "native/src/worker/plan_executor.cpp",
+      "standard": "c++23",
+      "includes": ["native/src", "lib/lapilli/native/include", "native/build/_deps/json-src/include", "native/build/_deps/lorica-src/include"]
+    },
+    {
+      "file": "native/src/worker/speculation.cpp",
+      "standard": "c++23",
+      "includes": ["native/src", "lib/lapilli/native/include", "native/build/_deps/json-src/include", "native/build/_deps/lorica-src/include"]
+    },
+    {
+      "file": "native/src/worker/speculative_contract.cpp",
+      "standard": "c++23",
+      "includes": ["native/src", "lib/lapilli/native/include", "native/build/_deps/json-src/include", "native/build/_deps/lorica-src/include"]
     }
   ],
   "web": []

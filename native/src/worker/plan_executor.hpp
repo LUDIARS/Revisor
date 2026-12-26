@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -35,7 +36,13 @@ struct PlanRunOptions {
     const std::atomic<bool>* cancel = nullptr;
     /** Unset: leases private to this run. */
     LeaseTable* leases = nullptr;
+    /** Runner-side fencing for speculative runs. Polled only by the scheduler thread. */
+    std::function<bool(const PlanScheduler&)> stop_requested;
+    std::string expected_tree;
+    std::string expected_head;
 };
+
+Json outcome_environment(const PlanNode& node);
 
 /**
  * Runs the plan to its end and returns the run summary (capacity, wall time, per-node timings, the
