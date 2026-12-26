@@ -57,13 +57,11 @@ public:
     static portus::ChainOperation submit_declaration();
     static portus::ChainOperation review_declaration();
     std::vector<celeritas::ChainEntrance> entrances();
-    /** Before start(): a chain the last run of the server left under way. */
-    void resume(const portus::ChainRecord& record);
     /**
-     * The request that started the chain a ReadChain asks for, when the last run of the server left it and no one has
-     * taken it up yet. Entering it again, with the reply of the ReadChain, answers with the chain as it stands.
+     * Before start(): goes on with a chain that the last run of the server left under way; `chains` has it from then on.
+     * False when it cannot go on, and nothing of it is left.
      */
-    std::optional<celeritas::Request> left_request(const celeritas::Request& read);
+    [[nodiscard]] bool resume(const portus::ChainRecord& record, celeritas::ChainService& chains);
     /** Before the first request. */
     void start(celeritas::ChainService::Advance advance);
     /** The reviews go on. May be called again. */
@@ -94,12 +92,14 @@ private:
     void run(const Order& order);
     void submit(const Order& order);
     void retry(const Order& order);
-    /** Builds the chain again up to where its review begins. False when it had not come that far. */
-    bool rebuild(const Order& order, const portus::ChainRecord& record);
-    void accepted(const Order& order, const portus::Json& result, portus::UnitEffect effect, const portus::Json& data,
-                  const std::string& job_id, std::optional<std::int64_t> at);
+    /** The units that a chain has as soon as it begins. */
+    static void open(bool submission, portus::ChainTree& tree, std::int64_t at);
+    /** The unit of the review that follows, or "" when the pull request was reviewed already. */
+    static std::string accept(portus::ChainTree& tree, const portus::Json& result, portus::UnitEffect effect, const portus::Json& data,
+                              bool reviewed, std::int64_t at);
     void follow(const portus::ChainKey& key, const std::string& job_id, const std::string& unit);
     void read_journal();
+    static void apply(portus::ChainTree& tree, Follower& follower, const std::vector<chain::ReviewFact>& facts);
     /** False when the chain is over. */
     bool apply(Follower& follower, const std::vector<chain::ReviewFact>& facts);
     void watch();
@@ -112,7 +112,6 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<Order> queue_;
-    std::map<portus::ChainKey, portus::ChainRecord> resumable_;
     std::vector<Follower> followers_;
     std::int64_t journal_seq_ = 0;
     bool stopped_ = false;

@@ -83,27 +83,49 @@ std::vector<celeritas::ChainEntrance> ReviewOrders::entrances() {
     return out;
 }
 
-void ReviewOrders::resume(const portus::ChainRecord& record) {
-    const std::lock_guard lock(mutex_);
-    resumable_.emplace(record.key, record);
-}
-
-std::optional<celeritas::Request> ReviewOrders::left_request(const celeritas::Request& read) {
-    const auto wanted = portus::parse_read_chain(read.params).value;
-    if (!wanted) return std::nullopt;
-    const portus::ChainKey key{.service = read.caller.service, .chain = wanted->chain, .call = wanted->call};
-    celeritas::Request request{.caller = read.caller, .received_at = read.received_at};
-    {
-        const std::lock_guard lock(mutex_);
-        const auto left = resumable_.find(key);
-        if (left == resumable_.end() || left->second.subject != read.caller.subject.value_or(std::string())) return std::nullopt;
-        request.operation = left->second.operation;
-        request.contract_version = left->second.contract_version;
+bool ReviewOrders::resume(const portus::ChainRecord& record, celeritas::ChainService& chains) {
+    const bool submission = record.operation == submit_declaration().operation;
+    if (!submission && record.operation != review_declaration().operation) return false;
+    const auto row_of = [&record](const std::string& unit) -> const portus::ChainUnit* {
+        const auto found = std::ranges::find(record.envelope.trace, unit, &portus::ChainUnit::unit);
+        return found == record.envelope.trace.end() ? nullptr : &*found;
+    };
+    const portus::ChainUnit* root = row_of(record.key.call);
+    const portus::ChainUnit* taken = submission ? row_of(record.key.call + kAccept) : root;
+    const std::string job_id = ledger_.job_of(record.key).value_or("");
+    // Without this the review may not have been asked for: the request is carried out again, which submits nothing twice.
+    const bool reviewing = !job_id.empty() && taken != nullptr && (!submission || taken->status == portus::UnitStatus::succeeded);
+    Order order;
+    if (!reviewing) {
+        const std::optional<Json> params = ledger_.request_of(record.key);
+        if (!params) return false;
+        try {
+            order = read(submission, *params);
+        } catch (const Refused&) {
+            return false; // an older server took it
+        }
+        order.key = record.key;
     }
-    auto params = ledger_.request_of(key);
-    if (!params) return std::nullopt;
-    request.params = *std::move(params);
-    return request;
+    const std::lock_guard lock(mutex_);
+    if (followers_.empty()) journal_seq_ = journal_.last();
+    const std::vector<chain::ReviewFact> facts = reviewing ? journal_.of_job(job_id) : std::vector<chain::ReviewFact>();
+    Follower follower{record.key, job_id, "", {}};
+    bool over = false;
+    const bool goes_on = chains.rebuild(record, submission ? submit_declaration() : review_declaration(), [&](ChainTree& tree, std::int64_t now) {
+        open(submission, tree, root != nullptr ? root->started_at_ms.value_or(now) : now);
+        if (!reviewing) return;
+        if (submission) {
+            follower.unit = accept(tree, taken->result.value_or(Json::object()), taken->effect.value_or(UnitEffect::unknown),
+                                   record.envelope.data.value_or(Json::object()), false, taken->finished_at_ms.value_or(now));
+        }
+        follower.review = chain::ReviewTree(follower.unit);
+        apply(tree, follower, facts);
+        over = tree.finished();
+    });
+    if (!goes_on) return false;
+    if (!reviewing) queue_.push_back(std::move(order));
+    else if (!over) followers_.push_back(std::move(follower));
+    return true;
 }
 
 void ReviewOrders::start(celeritas::ChainService::Advance advance) {
@@ -156,18 +178,9 @@ std::optional<celeritas::Refusal> ReviewOrders::check(bool submission, const cel
         const Order order = read(submission, request.params);
         // The same request again: the ledger answers with the chain, whatever has become of the pull request since.
         if (is_known(request, advance_)) return std::nullopt;
-        const auto context = portus::parse_chain_context(request.params.at("ctx"));
         {
             const std::lock_guard lock(mutex_);
             if (stopped_) return celeritas::Refusal{.code = contract_errors().unavailable, .retryable = true, .message = "the server is stopping"};
-            const auto left = context.value ? resumable_.find({request.caller.service, context.value->chain, context.value->call}) : resumable_.end();
-            if (left != resumable_.end()) {
-                if (left->second.operation == request.operation
-                    && left->second.digest == portus::chain_request_digest(request.operation, request.contract_version, request.params)) {
-                    return std::nullopt;
-                }
-                return celeritas::Refusal{.code = static_cast<std::uint16_t>(portus::ChainError::conflict), .message = "the chain was started with another request"};
-            }
         }
         look_at(order);
         return std::nullopt;
@@ -184,27 +197,21 @@ void ReviewOrders::begin(bool submission, const portus::ChainKey& key, const cel
     Order order = read(submission, request.params);
     order.key = key;
     ledger_.remember_request(key, request.params);
-    std::optional<std::int64_t> started;
-    {
-        const std::lock_guard lock(mutex_);
-        if (const auto left = resumable_.find(key); left != resumable_.end() && !left->second.envelope.trace.empty()) {
-            const auto root = std::ranges::find(left->second.envelope.trace, key.call, &portus::ChainUnit::unit);
-            if (root != left->second.envelope.trace.end()) started = root->started_at_ms;
-        }
-    }
-    (void)advance_(key, [&](ChainTree& tree, std::int64_t now) {
-        (void)tree.start(tree.call(), started.value_or(now));
-        if (!submission) return;
-        portus::UnitSpec accept;
-        accept.name = "accept";
-        accept.start = true;
-        (void)tree.add(tree.call(), accept, started.value_or(now));
-    });
+    (void)advance_(key, [&](ChainTree& tree, std::int64_t now) { open(submission, tree, now); });
     {
         const std::lock_guard lock(mutex_);
         queue_.push_back(std::move(order));
     }
     wake_.notify_all();
+}
+
+void ReviewOrders::open(bool submission, ChainTree& tree, std::int64_t at) {
+    (void)tree.start(tree.call(), at);
+    if (!submission) return;
+    portus::UnitSpec accept;
+    accept.name = "accept";
+    accept.start = true;
+    (void)tree.add(tree.call(), accept, at);
 }
 
 // ---- the runner ----
@@ -226,12 +233,6 @@ void ReviewOrders::run() {
 void ReviewOrders::run(const Order& order) {
     std::string code;
     try {
-        std::optional<portus::ChainRecord> left;
-        {
-            const std::lock_guard lock(mutex_);
-            if (const auto found = resumable_.extract(order.key)) left = std::move(found.mapped());
-        }
-        if (left && rebuild(order, *left)) return;
         if (order.submission) submit(order);
         else retry(order);
         return;
@@ -264,7 +265,11 @@ void ReviewOrders::submit(const Order& order) {
     const std::string job_id = in_flight(record) ? text_of(record, "jobId") : std::string();
     // Before the caller learns of the review: a server that starts again finds it here.
     if (!job_id.empty()) ledger_.remember_job(order.key, job_id);
-    accepted(order, to_wire(result), reused ? UnitEffect::none : UnitEffect::committed, to_wire(worker::review_data(record)), job_id, std::nullopt);
+    std::string unit;
+    (void)advance_(order.key, [&](ChainTree& tree, std::int64_t now) {
+        unit = accept(tree, to_wire(result), reused ? UnitEffect::none : UnitEffect::committed, to_wire(worker::review_data(record)), job_id.empty(), now);
+    });
+    if (!unit.empty()) follow(order.key, job_id, unit);
 }
 
 void ReviewOrders::retry(const Order& order) {
@@ -276,39 +281,20 @@ void ReviewOrders::retry(const Order& order) {
     follow(order.key, job_id, {});
 }
 
-bool ReviewOrders::rebuild(const Order& order, const portus::ChainRecord& record) {
-    const std::optional<std::string> job_id = ledger_.job_of(order.key);
-    if (!order.submission) {
-        if (job_id) follow(order.key, *job_id, {});
-        return job_id.has_value();
+std::string ReviewOrders::accept(ChainTree& tree, const Json& result, UnitEffect effect, const Json& data, bool reviewed, std::int64_t at) {
+    const std::string accepted = tree.call() + kAccept;
+    (void)tree.set_result(accepted, result);
+    (void)tree.finish(accepted, at, effect);
+    (void)tree.set_data(data, at);
+    if (reviewed) {
+        (void)tree.finish(tree.call(), at);
+        return "";
     }
-    const auto accept = std::ranges::find(record.envelope.trace, order.key.call + kAccept, &portus::ChainUnit::unit);
-    if (!job_id || accept == record.envelope.trace.end() || accept->status != portus::UnitStatus::succeeded) return false;
-    accepted(order, accept->result.value_or(Json::object()), accept->effect.value_or(UnitEffect::unknown), record.envelope.data.value_or(Json::object()), *job_id,
-             accept->finished_at_ms);
-    return true;
-}
-
-void ReviewOrders::accepted(const Order& order, const Json& result, UnitEffect effect, const Json& data, const std::string& job_id,
-                            std::optional<std::int64_t> at) {
-    std::string unit;
-    (void)advance_(order.key, [&](ChainTree& tree, std::int64_t now) {
-        const std::string accept = tree.call() + kAccept;
-        const std::int64_t when = at.value_or(now);
-        (void)tree.set_result(accept, result);
-        (void)tree.finish(accept, when, effect);
-        (void)tree.set_data(data, when);
-        if (job_id.empty()) { // reviewed already
-            (void)tree.finish(tree.call(), when);
-            return;
-        }
-        portus::UnitSpec review;
-        review.name = "review";
-        review.after = accept;
-        review.start = true;
-        unit = tree.add(tree.call(), review, when).unit;
-    });
-    if (!unit.empty()) follow(order.key, job_id, unit);
+    portus::UnitSpec review;
+    review.name = "review";
+    review.after = accepted;
+    review.start = true;
+    return tree.add(tree.call(), review, at).unit;
 }
 
 // ---- the reviews ----
@@ -320,19 +306,23 @@ void ReviewOrders::follow(const portus::ChainKey& key, const std::string& job_id
     if (apply(follower, journal_.of_job(job_id))) followers_.push_back(std::move(follower));
 }
 
+void ReviewOrders::apply(ChainTree& tree, Follower& follower, const std::vector<chain::ReviewFact>& facts) {
+    for (const chain::ReviewFact& fact : facts) {
+        if (fact.job_id != follower.job_id || fact.seq <= follower.seq) continue;
+        follower.review.apply(tree, fact);
+        follower.seq = fact.seq;
+        const portus::ChainUnit* review = follower.unit.empty() ? nullptr : tree.find(follower.unit);
+        if (review == nullptr || !portus::is_terminal(review->status)) continue;
+        // Another review took its place: the whole submission is out of date, not only one of its parts.
+        if (review->error && review->error->kind == "superseded") (void)tree.fail(tree.call(), *review->error, UnitEffect::none, fact.at_ms);
+        else (void)tree.finish(tree.call(), fact.at_ms);
+    }
+}
+
 bool ReviewOrders::apply(Follower& follower, const std::vector<chain::ReviewFact>& facts) {
     bool over = false;
     const bool here = advance_(follower.key, [&](ChainTree& tree, std::int64_t) {
-        for (const chain::ReviewFact& fact : facts) {
-            if (fact.job_id != follower.job_id || fact.seq <= follower.seq) continue;
-            follower.review.apply(tree, fact);
-            follower.seq = fact.seq;
-            const portus::ChainUnit* review = follower.unit.empty() ? nullptr : tree.find(follower.unit);
-            if (review == nullptr || !portus::is_terminal(review->status)) continue;
-            // Another review took its place: the whole submission is out of date, not only one of its parts.
-            if (review->error && review->error->kind == "superseded") (void)tree.fail(tree.call(), *review->error, UnitEffect::none, fact.at_ms);
-            else (void)tree.finish(tree.call(), fact.at_ms);
-        }
+        apply(tree, follower, facts);
         over = tree.finished();
     });
     return here && !over;
