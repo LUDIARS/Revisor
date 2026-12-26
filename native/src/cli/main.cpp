@@ -7,6 +7,7 @@
 #include "cli/context.hpp"
 #include "cli/local_pr_commands.hpp"
 #include "cli/push_guard.hpp"
+#include "cli/service_link_config.hpp"
 #include "cli/service_versions.hpp"
 #include "cli/push_command.hpp"
 #include "cli/simple_commands.hpp"
@@ -71,6 +72,9 @@ void print_help(std::ostream& out) {
         "  revisor config concordia-notice-token status",
         "  revisor config concordia-notice-token set --stdin   # Concordia 側と同じ鍵。審査とマージの結果の知らせに使う",
         "  revisor config concordia-notice-token remove",
+        "  revisor config service-link status",
+        "  revisor config service-link set --stdin   # サービス間の接続の鍵と資格 (JSON)。次の起動から開く",
+        "  revisor config service-link remove",
         "  revisor secret set webhook.<name> <url>",
         "  revisor version services <service...> [--json]  # 走っている版 / ディスクの版 / リリース版",
         "  revisor version show --repo <path>",
@@ -171,6 +175,23 @@ int run(const Args& args, const Io& io) {
         if (at(2) == "remove" && args.size() == 3) {
             config::remove_concordia_notice_token(env);
             io.out << "Concordia notice token removed.\n";
+            return 0;
+        }
+    }
+    if (at(0) == "config" && at(1) == "service-link" && args.size() >= 3) {
+        if (at(2) == "status") {
+            io.out << (has_service_link_config(env) ? "configured\n" : "not configured\n");
+            return 0;
+        }
+        if (at(2) == "set") {
+            if (!has(args, "--stdin")) throw CliError("service-link set requires --stdin.");
+            write_service_link_config(io.read_stdin(), env);
+            io.out << "Service link configuration saved.\n";
+            return 0;
+        }
+        if (at(2) == "remove" && args.size() == 3) {
+            remove_service_link_config(env);
+            io.out << "Service link configuration removed.\n";
             return 0;
         }
     }

@@ -11,6 +11,7 @@ related:
   - ./quiz.md
   - ./push-handoff.md
   - ./service.md
+  - ./service-link.md
   - ./cli.md
   - ../architecture.md
 updated: 2026-12-25
@@ -21,7 +22,8 @@ updated: 2026-12-25
 書式は AIFormat の [FORMAT_API.md](https://github.com/LUDIARS/AIFormat/blob/main/FORMAT_API.md) に従う。対象は C++ 版 (`native/`) とし、
 Node 版に新しい口は足さない。
 
-- **定義は次の形、「今の口」は動いている形**である。transport はまだ実装していない。チェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
+- **定義は次の形、「今の口」は動いている形**である。サービス間 transport は、C++ 版で [`local-pr.list`](./local-pr.md#local-prlist) と
+  [`local-pr.read`](./local-pr.md#local-prread) だけを受ける ([service-link.md](./service-link.md)。設定しなければ開かない)。チェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
   [`local-pr.review`](./local-pr.md#今の実装-c-版の画面の口) だけである。どの定義も、切り替えが済むまで
   今の口を残す。消すのは、使う相手が全部移ったことを確かめ、K.M. の了承を得た後とする。
 - `/v1/…` は CLI とほかのサービス、`/api/…` は画面の口で、同じ仕事が二つに分かれている物が多い。定義は一つにまとめた。
@@ -122,7 +124,7 @@ Node 版に新しい口は足さない。
 | `/v1/…` | loopback の相手だけ。GET は `Host` も loopback なら資格なし (push handoff は除く)。ほかは共通の workflow token | transport の相互認証と、サービスごとの資格。どのサービスが呼んだかを分け、定義の「使う相手」だけを通す。CLI は同じ PC の `cli` として資格を持つ |
 | `/api/…`、画面のページ | 許可された `Host` と、起動ごとに変わる `x-revisor-session` | HTTPS と、利用者のログイン。それまでは今のまま。**ほかのサービスは `/api/…` を使わない** |
 
-方式そのものは AIFormat の [service-transport.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/service-transport.md) の「未確定」が
+サービス間の相手の確かめ方は [service-link.md](./service-link.md)。画面のほうの方式は AIFormat の [service-transport.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/service-transport.md) の「未確定」が
 決まるのを待つ。
 
 ### 大きさと数

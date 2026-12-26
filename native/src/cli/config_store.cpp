@@ -410,10 +410,45 @@ void remove_discord_webhook_url(const Env& env) {
     write_config(file);
 }
 
-bool has_concordia_notice_token(const Env& env) {
+namespace {
+
+// The secrets only the native version keeps, one sealed text each.
+
+bool has_native_secret(const char* name, const Env& env) {
     const ConfigFile file = read_config(env);
-    return !js::nullish(secret(file, "concordiaNoticeToken"));
+    return !js::nullish(secret(file, name));
 }
+
+void write_native_secret(const char* name, std::string_view text, const Env& env) {
+    ConfigFile file = read_config(env);
+    const std::string master = read_or_create_master_key(file.path, env);
+    set_property(file, "secrets", name, encrypt_string(text, master));
+    write_config(file);
+}
+
+void remove_native_secret(const char* name, const Env& env) {
+    ConfigFile file = read_config(env);
+    delete_property(file, "secrets", name);
+    write_config(file);
+}
+
+std::optional<std::string> optional_native_secret(const char* name, const char* label, const Env& env) {
+    const ConfigFile file = read_config(env);
+    const Json* blob = secret(file, name);
+    if (js::nullish(blob)) return std::nullopt;
+    try {
+        return decrypt_string(blob, read_master_key(file.path, env));
+    } catch (const std::exception&) {
+        throw CliError(std::string(label) + " could not be decrypted.");
+    }
+}
+
+constexpr const char* kConcordiaNoticeToken = "concordiaNoticeToken";
+constexpr const char* kServiceLink = "serviceLink";
+
+} // namespace
+
+bool has_concordia_notice_token(const Env& env) { return has_native_secret(kConcordiaNoticeToken, env); }
 
 void write_concordia_notice_token(std::string_view token, const Env& env) {
     const std::string value = js::trim(token);
@@ -422,27 +457,20 @@ void write_concordia_notice_token(std::string_view token, const Env& env) {
     if (value.empty() || value.size() > 512 || !printable) {
         throw CliError("Concordia notice token must be 1 to 512 printable ASCII characters without spaces.");
     }
-    ConfigFile file = read_config(env);
-    const std::string master = read_or_create_master_key(file.path, env);
-    set_property(file, "secrets", "concordiaNoticeToken", encrypt_string(value, master));
-    write_config(file);
+    write_native_secret(kConcordiaNoticeToken, value, env);
 }
 
-void remove_concordia_notice_token(const Env& env) {
-    ConfigFile file = read_config(env);
-    delete_property(file, "secrets", "concordiaNoticeToken");
-    write_config(file);
-}
+void remove_concordia_notice_token(const Env& env) { remove_native_secret(kConcordiaNoticeToken, env); }
 
 std::optional<std::string> optional_concordia_notice_token(const Env& env) {
-    const ConfigFile file = read_config(env);
-    const Json* blob = secret(file, "concordiaNoticeToken");
-    if (js::nullish(blob)) return std::nullopt;
-    try {
-        return decrypt_string(blob, read_master_key(file.path, env));
-    } catch (const std::exception&) {
-        throw CliError("Concordia notice token could not be decrypted.");
-    }
+    return optional_native_secret(kConcordiaNoticeToken, "Concordia notice token", env);
+}
+
+bool has_service_link(const Env& env) { return has_native_secret(kServiceLink, env); }
+void write_service_link(std::string_view text, const Env& env) { write_native_secret(kServiceLink, text, env); }
+void remove_service_link(const Env& env) { remove_native_secret(kServiceLink, env); }
+std::optional<std::string> optional_service_link(const Env& env) {
+    return optional_native_secret(kServiceLink, "Service link configuration", env);
 }
 
 void write_github_app_credentials(std::string_view raw_app_id, std::string_view raw_private_key, const Env& env) {

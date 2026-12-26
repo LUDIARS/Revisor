@@ -880,7 +880,7 @@ for (const testCase of cases) {
     }
     // The native CLI alone has the key for Concordia's notices (spec/plan/native-migration.md, known differences).
     if (testCase.name.startsWith("help")) {
-      result.native.stdout = result.native.stdout.replace(/^ {2}revisor config concordia-notice-token .*\n/gm, "");
+      result.native.stdout = result.native.stdout.replace(/^ {2}revisor config (?:concordia-notice-token|service-link) .*\n/gm, "");
     }
     if (process.env.PARITY_SHOW) process.stdout.write(`== ${testCase.name}\n${JSON.stringify(result.node)}\n`);
     compared += 1;

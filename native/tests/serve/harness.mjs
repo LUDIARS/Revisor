@@ -57,6 +57,9 @@ export const freePort = () => new Promise((ready, reject) => {
   server.listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => ready(port)); });
 });
 
+/** The names on this machine that a test gave the link between services. */
+const linkNames = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("REVISOR_SERVICE_LINK_")));
+
 /**
  * A server on the state DB of `name` with `sources` registered; a name used before goes on with the DB it left.
  * `configure(environment, directory)` runs before the server starts.
@@ -76,9 +79,11 @@ export async function serve(name, sources, seed, configure) {
   const port = await freePort();
   const child = spawn(bin, ["serve", "--port", String(port)], {
     cwd: directory,
-    env: { PATH: `${tools}${delimiter}${process.env.PATH}`, HOME: directory, ...environment },
+    env: { ...linkNames(), PATH: `${tools}${delimiter}${process.env.PATH}`, HOME: directory, ...environment },
     stdio: ["ignore", "pipe", "inherit"],
   });
+  let output = "";
+  child.stdout.on("data", (chunk) => { output += chunk; });
   await new Promise((ready, reject) => {
     child.once("exit", (code) => reject(new Error(`revisor-native serve exited with ${code}`)));
     child.stdout.on("data", (chunk) => { if (String(chunk).includes(`http://127.0.0.1:${port}`)) ready(); });
@@ -101,7 +106,7 @@ export async function serve(name, sources, seed, configure) {
   const submit = (head_ref) => send("POST", "/v1/local-prs", { repository: "Example/Free", title: `${head_ref} の提出`,
     body: "## 実装内容\n- 変更\n\n## 受け入れ条件\n- 動く", head_ref, author: "author" });
   const page = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
-  return { directory, port, seeded, send, submit, stop, page };
+  return { directory, port, seeded, send, submit, stop, page, output: () => output };
 }
 
 export const waitFor = async (check, ms) => {
@@ -116,7 +121,7 @@ export const waitFor = async (check, ms) => {
 let failures = 0;
 export const expect = (label, ok, detail) => {
   if (!ok) failures += 1;
-  console.log(`${ok ? "ok" : "FAIL"} ${label}${ok ? "" : `: ${JSON.stringify(detail).slice(0, 800)}`}`);
+  console.log(`${ok ? "ok" : "FAIL"} ${label}${ok ? "" : `: ${String(JSON.stringify(detail)).slice(0, 800)}`}`);
 };
 /** Prints the count and ends the process with it. */
 export function finish(title) {

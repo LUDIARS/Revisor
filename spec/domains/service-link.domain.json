@@ -1,0 +1,13 @@
+{
+  "name": "service-link",
+  "description": "サービス間の接続。ほかのサービスが、同じ PC の共有メモリの上で Revisor の操作を呼ぶ口。相手を Cernere の登録で確かめ、使う相手だけを通し、番号の付いた error で断る。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    { "pathPattern": "^native/src/wire/[^/]+$" },
+    { "pathPattern": "^native/tests/wire/[^/]+$" },
+    { "pathPattern": "^native/src/cli/service_link_config\\.(?:cpp|hpp)$" }
+  ],
+  "cardTemplate": "Summarise the \"service-link\" domain: サービス間の接続。ほかのサービスが、同じ PC の共有メモリの上で Revisor の操作を呼ぶ口。相手を Cernere の登録で確かめ、使う相手だけを通し、番号の付いた error で断る。",
+  "rationale": "運び方、設定、相手の確かめ方だけを持つ。一覧と詳細の中身は、HTTP の口と同じ service に任せる。"
+}

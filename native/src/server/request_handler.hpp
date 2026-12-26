@@ -162,6 +162,8 @@ std::optional<std::string> bearer_token(const std::optional<std::string>& value)
 bool token_matches(std::string_view expected, const std::optional<std::string>& supplied);
 /** deferredPublications(pullRequests). */
 Json deferred_publications(const Json* pull_requests);
+/** toLocalPrSummary(pullRequest): the row of view=summary. A member the record lacks is undefined. */
+Json pull_request_summary(const Json& pr);
 /** renderListResponse's body: the list filtered by state and projected for the view. */
 std::string list_response_body(const Json& pull_requests, const std::string& view, const std::string& state,
                                bool include_review_report, const Json& reports);

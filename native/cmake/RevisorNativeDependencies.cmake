@@ -3,7 +3,10 @@
 #     (config encryption, GitHub App JWT), net on (HTTP server / clients; it fetches the pinned
 #     Boost 1.87 headers, which also give Boost.Regex), one_shot on (claude -p / codex exec until
 #     Nexus takes the launch over). It brings Lorica, nlohmann_json 3.11.3 and OpenSSL.
-#   - Portus: the lib/portus submodule. Only the chains (src/chain) use it.
+#   - Lorica: fetched here, before Lapilli takes the commit it pins, because Celeritas needs a newer one with the
+#     contracts runtime.
+#   - Portus: the lib/portus submodule. Only the chains (src/chain) and the service link (src/wire) use it.
+#   - Celeritas: the lib/celeritas submodule, the link between services (src/wire).
 #   - OpenSSL 3 or later.
 #   - SQLite amalgamation 3.47.2 (the revisor.db state; same archive as Excubitor native).
 # Boost's archive holds non-ASCII path names: configure under a UTF-8 locale (LANG=C.UTF-8),
@@ -20,6 +23,19 @@ endif()
 find_package(Threads REQUIRED)
 find_package(OpenSSL 3 REQUIRED)
 set_property(TARGET OpenSSL::Crypto APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS OPENSSL_SUPPRESS_DEPRECATED)
+
+# --- Lorica --------------------------------------------------------------------------------------
+if(NOT TARGET Lorica::boundary)
+  set(LORICA_BUILD_PROTECTION OFF CACHE BOOL "" FORCE)
+  set(LORICA_BUILD_CONTRACTS ON CACHE BOOL "" FORCE)
+  set(LORICA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(lorica
+    GIT_REPOSITORY https://github.com/LUDIARS/Lorica.git
+    GIT_TAG bf6e494bb709b9c567e1f73c40968e35553dffe1)
+  FetchContent_MakeAvailable(lorica)
+endif()
+
+# --- Lapilli -------------------------------------------------------------------------------------
 set(LAPILLI_NATIVE_CRYPTO ON CACHE BOOL "" FORCE)
 set(LAPILLI_NATIVE_ONE_SHOT ON CACHE BOOL "" FORCE)
 set(LAPILLI_NATIVE_NET ON CACHE BOOL "" FORCE)
@@ -35,7 +51,7 @@ set(REVISOR_PORTUS_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib/portus/cpp" CACHE PA
 if(NOT EXISTS "${REVISOR_PORTUS_DIR}/include/portus/chain_json.hpp")
   message(FATAL_ERROR "Revisor native: ${REVISOR_PORTUS_DIR} is missing or too old; run `git submodule update --init lib/portus`")
 endif()
-# Portus asks for an installed Lorica; answer with the one Lapilli brought.
+# Portus asks for an installed Lorica; answer with the one above.
 file(WRITE "${CMAKE_BINARY_DIR}/find/lorica/LoricaConfig.cmake" "set(Lorica_FOUND TRUE)\n")
 file(WRITE "${CMAKE_BINARY_DIR}/find/lorica/LoricaConfigVersion.cmake" "set(PACKAGE_VERSION_COMPATIBLE TRUE)\n")
 set(Lorica_DIR "${CMAKE_BINARY_DIR}/find/lorica" CACHE PATH "" FORCE)
@@ -43,6 +59,16 @@ set(PORTUS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(PORTUS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(PORTUS_WITH_POSTGRES OFF CACHE STRING "" FORCE)
 add_subdirectory("${REVISOR_PORTUS_DIR}" "${CMAKE_BINARY_DIR}/_deps/portus-build" EXCLUDE_FROM_ALL)
+
+# --- Celeritas (the link between services) --------------------------------------------------------
+set(REVISOR_CELERITAS_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib/celeritas" CACHE PATH
+    "Celeritas sources (default: the lib/celeritas submodule)")
+if(NOT EXISTS "${REVISOR_CELERITAS_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "Revisor native: ${REVISOR_CELERITAS_DIR} is missing; run `git submodule update --init lib/celeritas`")
+endif()
+set(CELERITAS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(CELERITAS_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+add_subdirectory("${REVISOR_CELERITAS_DIR}" "${CMAKE_BINARY_DIR}/_deps/celeritas-build" EXCLUDE_FROM_ALL)
 
 # --- Boost.Regex (header-only in 1.87, from the Boost headers Lapilli fetched) -----------------
 add_library(vendor_boost_regex INTERFACE)

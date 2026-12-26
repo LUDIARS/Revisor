@@ -1,0 +1,72 @@
+---
+type: interface
+title: "サービス間の接続"
+description: "ほかのサービスが Revisor の API を直に呼ぶための接続。設定、相手の確かめ方、操作と error の番号。"
+service: revisor
+domain: service-link
+status: implemented
+related:
+  - ./README.md
+  - ./local-pr.md
+  - ./cli.md
+updated: 2026-12-26
+---
+
+# サービス間の接続
+
+ほかのサービスは、HTTP の口のほかに、AIFormat の [サービス間 transport](https://github.com/LUDIARS/AIFormat/blob/main/protocol/service-transport.md) で
+Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Celeritas) で、同じ PC では共有メモリを使う。C++ 版だけにあり、実装は `native/src/wire/`。
+
+**設定しなければ開かない。** 開いても、今の HTTP の口の動きは変わらない。
+
+## 設定
+
+`revisor config service-link set --stdin` に、次の JSON を一つ渡す。値は、ほかの資格と同じ暗号化した設定に入る。`status` は、設定があるかどうかだけを出す。
+`remove` で消す。`revisor serve` は起動のときに読むので、変えたら起動し直す。設定があるのに読めないか、形が違えば、起動しない。
+
+| 項目 | 必須 | 内容 |
+|---|---|---|
+| `privateKey` | 必須 | Revisor の Ed25519 の秘密鍵 (PEM)。機密 |
+| `cernereKeys` | 必須 | Cernere の公開鍵の指紋 (SHA-256、小文字の hex 64 桁) の配列。Cernere が起動の記録に出す。鍵を替える間だけ、2 つ書ける |
+| `cernereUrl` | 任意 | Cernere が別の PC にあるときの `wss://` の URL。同じ PC にあれば使わない |
+| `clientId`、`clientSecret` | 必須 | Cernere に登録した Revisor の資格。後のほうは機密 |
+
+- 証明書は、起動のたびに秘密鍵から作る。相手は公開鍵の指紋だけを見る。Revisor の指紋は、起動のときに `Revisor service link: open …` の行に出る。
+- 受けるのは同じ PC からの接続だけ。
+- 相手とは、同じ利用者の実行時の置き場で落ち合う。Linux では、環境変数 `XDG_RUNTIME_DIR` が、どのサービスでも同じ (または、どこにも無い) ようにする。
+
+## 相手の確かめ方
+
+Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere/blob/main/spec/interface/service-link.md) に従う。相手の一覧は Cernere から受け取り、
+変わるたびに、張ってある接続も見直す。
+
+1. 接続の相手が示した鍵が、一覧にある。
+2. 要求ごとに、資格の署名、期限、宛先、呼ぶ側、接続の鍵、登録の世代が合う。合わなければ `REVISOR_UNAUTHENTICATED`。
+3. 呼んだサービスが、その操作の「使う相手」に入っている。入っていなければ `REVISOR_FORBIDDEN`。
+
+利用者の証明 (`subjectAuth`) の付いた要求は、どの操作でも `REVISOR_UNAUTHENTICATED` で断る。Cernere につながらなくても Revisor は起動し、つながるまで試し続ける。
+一覧を一度も受け取っていない間は、Cernere のほかとはつながらない。
+
+## 番号
+
+契約の番号 `0x08` と、下の番号は、AIFormat の台帳へ登録するまでの仮の割り当てである。`contractVersion` は 1。
+
+| `operation` | 名前 | 使う相手 |
+|---|---|---|
+| `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur` |
+| `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia` |
+
+| `code` | 名前 | `retryable` |
+|---|---|---|
+| `0x0801` | `REVISOR_VERSION_UNSUPPORTED` | 0 |
+| `0x0802` | `REVISOR_UNAUTHENTICATED` | 0 |
+| `0x0803` | `REVISOR_FORBIDDEN` | 0 |
+| `0x0804` | `REVISOR_INVALID_ARGUMENT` | 0 |
+| `0x0805` | `REVISOR_BUSY` | 1 |
+| `0x0806` | `REVISOR_INTERNAL` | 1。待っても変わらない失敗 (応答が 1 MiB を超えたなど) では 0 |
+| `0x0807` | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 |
+
+## 値の形
+
+要求と応答の項目は、HTTP の口と同じ名前と意味にする。transport は小数を運ばないので、PR の記録の中の数は、整数なら整数のまま、
+小数なら 10 進の文字列 (`12.5` なら `"12.5"`) で運ぶ。UTF-8 として壊れた文字は U+FFFD に置き換える。

@@ -7,9 +7,9 @@ name: native
 on:
   push:
     branches: [main, feat/cpp-rewrite]
-    paths: ['native/**', 'src/**', 'lib/lapilli', 'lib/portus', '.github/workflows/native.yml']
+    paths: ['native/**', 'src/**', 'lib/lapilli', 'lib/portus', 'lib/celeritas', '.github/workflows/native.yml']
   pull_request:
-    paths: ['native/**', 'src/**', 'lib/lapilli', 'lib/portus', '.github/workflows/native.yml']
+    paths: ['native/**', 'src/**', 'lib/lapilli', 'lib/portus', 'lib/celeritas', '.github/workflows/native.yml']
 
 permissions:
   contents: read
@@ -102,6 +102,8 @@ jobs:
         run: node native/tests/serve/review-chain.mjs --bin native/build/revisor-native
       - name: A page follows a review over its WebSocket
         run: node native/tests/serve/screen-chains.mjs --bin native/build/revisor-native
+      - name: Other services read through the link between services, which opens only when configured
+        run: node native/tests/serve/service-link.mjs --bin native/build/revisor-native
       - name: One server at a time has the chains of a DB
         run: node native/tests/serve/chain-owner.mjs --bin native/build/revisor-native
       - name: Stage 4 retention tool parity with scripts/state-retention.mjs

@@ -66,10 +66,13 @@ public:
 
     [[nodiscard]] bool has(std::string_view name) override;
     Json call(std::string_view name, const Json& args, std::string* identity = nullptr) override;
+    /** Reads localPrService.listPullRequests in place, without a copy. `reader` runs inside the lock of the reads. */
+    void read_pull_requests(const std::function<void(const Json& pull_requests)>& reader);
 
 private:
     Json dispatch(std::string_view name, const Json& args, std::string* identity);
-    Json list_pull_requests(std::string* identity);
+    /** Valid until the next call. */
+    const Json& list_pull_requests(std::string* identity);
     Json stored_pull_requests();
     Json list_repositories();
     Json record_external_verification(const Json& id, const Json& verification);

@@ -483,7 +483,7 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | 画面と Concordia が、PR の一覧を状態で絞って読む |
-| 口 | サービス間 transport (番号は未割り当て)。今は `GET /v1/local-prs`、`GET /api/local-prs` |
+| 口 | サービス間 transport の `0x0801` ([service-link.md](./service-link.md)、C++ 版だけ)。HTTP の口は `GET /v1/local-prs`、`GET /api/local-prs` |
 | 版 | 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
@@ -491,11 +491,12 @@ local-pr.publish-pending
 | `waitMs` | 1000 |
 | 同時に進める数 | 一覧の「共通の決まり」 |
 
-要求: `view` (`summary` か `full`、省くと `full`)、`state` (`open`、`merged`、`closed`、`all`)、`updatedAfter` (Time、任意)、`limit` (1〜200、省くと 100)、`cursor` (任意)。
+要求: `view` (`summary` か `full`、省くと `full`)、`state` (`open`、`merged`、`closed`、`all`。省くと `all`)、`updatedAfter` (Time、任意。それより後に変わった PR だけ)、`limit` (1〜200、省くと 100)、`cursor` (任意)。
 
-応答: `items` (PR の配列。`status` と `checkStatus` を必ず入れる)、`next` (続きがあれば `cursor`)。解析の結果と審査の本文は入れない。
+応答: `items` (PR の配列。作った時刻の新しい順。`status` と `checkStatus` を必ず入れる)、`next` (続きがあれば `cursor`)。解析の結果と審査の本文は入れない。
+一回分は、`limit` に届かなくても、約 256 KiB で区切る。
 
-`limit`、`cursor`、`updatedAfter` は今の口に無い。今は全件を返し、応答の大きさに上限が無い。`include=reviewReport` は [local-pr.report.read](#local-prreportread) に分ける。
+`limit`、`cursor`、`updatedAfter` は HTTP の口に無い。HTTP の口は全件を返し、応答の大きさに上限が無い。`include=reviewReport` は [local-pr.report.read](#local-prreportread) に分ける。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
@@ -512,7 +513,7 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | PR 1 件の詳細を読む |
-| 口 | サービス間 transport (番号は未割り当て)。今は `GET /v1/local-prs/:id`、`GET /v1/local-prs/number/:n`、`GET /api/local-prs/:id` |
+| 口 | サービス間 transport の `0x0802` ([service-link.md](./service-link.md)、C++ 版だけ)。HTTP の口は `GET /v1/local-prs/:id`、`GET /v1/local-prs/number/:n`、`GET /api/local-prs/:id` |
 | 版 | 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
@@ -522,12 +523,15 @@ local-pr.publish-pending
 
 要求: `localPrId` (Id) か `number` (1 以上の整数) のどちらか一つ。
 
-応答: PR の記録。`status`、`checkStatus`、`headSha`、`decision`、`reviewStages`、`reviewChain` (動いている審査の `chain`、無ければ省く)。
+応答: PR の記録。`status`、`checkStatus`、`headSha`、`decision`、`reviewStages`、`reviewChain` (動いている審査の `chain`、無ければ省く)、
+`review` (どの審査の報告かと段の結果。`attemptId`、`headSha`、`entries` に段の `id`、`kind`、`label`、`status`、`at`。報告が無ければ省く)、
+`reviewReportVersion` (報告の版)。
 
-解析の結果 (1 件で数 MB) と審査の本文は入れない。前者は `local-pr.report.read` の `part=anatomia` で読む。`reviewChain` は、今は C++ 版の `GET /api/local-prs/:id` だけが返す。
+解析の結果 (1 件で数 MB) と審査の本文は入れない。前者は `local-pr.report.read` の `part=anatomia` で読む。`reviewChain` は、HTTP では C++ 版の `GET /api/local-prs/:id` だけが返す。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
+| `REVISOR_INVALID_ARGUMENT` | 0 | `localPrId` と `number` のどちらも無い、両方ある、値域の外 | 要求を直す |
 | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 | PR が無い | 一覧を読み直す |
 
 | 入力・状況 | 期待結果 |
