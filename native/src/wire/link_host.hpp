@@ -5,6 +5,7 @@
 #include "store/db_port.hpp"
 #include "store/revisor_db.hpp"
 #include "wire/chain_ledger.hpp"
+#include "wire/end_watch.hpp"
 #include "wire/merge_chains.hpp"
 #include "wire/reads.hpp"
 #include "wire/review_orders.hpp"
@@ -50,6 +51,7 @@ private:
     const Log log_;
     ChainLedger ledger_;
     chain::ReviewJournal journal_;
+    EndWatch ends_;
     MergeChains merges_;
     ReviewOrders reviews_;
     std::unique_ptr<celeritas::ChainService> chains_;

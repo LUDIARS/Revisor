@@ -196,6 +196,27 @@ LAPILLI_TEST("what must not be merged is refused before anything starts") {
     LAPILLI_CHECK(f.merges == 0);
 }
 
+LAPILLI_TEST("a merge that ends while the server stops is read as merged after the restart") {
+    Fixture f;
+    std::promise<void> let_go;
+    const std::shared_future<void> gate = let_go.get_future().share();
+    f.steps = [gate](merge::MergeProgress& progress) {
+        gate.wait();
+        all_steps(progress);
+    };
+    f.open();
+    std::future<Json> outcome = std::async(std::launch::async, [&] { return f.merge("c-1"); });
+    while (f.merges == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    std::thread stopping([&] { f.link->stop(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    let_go.set_value();
+    stopping.join();
+    f.open();
+    const Json end = outcome.get();
+    LAPILLI_CHECK(end.at("state") == Json("succeeded") && unit(end, "publish") == "succeeded committed");
+    LAPILLI_CHECK(f.merges == 1);
+}
+
 LAPILLI_TEST("a merge that waits for its turn is given up when the server stops, and nothing has happened") {
     Fixture f;
     std::promise<void> let_go;
