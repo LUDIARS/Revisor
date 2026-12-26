@@ -34,6 +34,9 @@ struct ReporterOptions {
     std::function<std::int64_t(const Json& job)> jobs_ahead;
 };
 
+/** The `data` of a review's chain (spec/interface/local-pr.md, 「応答とエラー」). */
+Json review_data(const Json& pull_request);
+
 class LocalPrReporter {
 public:
     /** Throws TypeError when the store cannot read and write pull requests. */

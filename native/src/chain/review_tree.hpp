@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace revisor::chain {
@@ -20,10 +21,14 @@ portus::Json to_portus(const Json& value);
 /** Thread-safety: not thread-safe, like the tree it works on. */
 class ReviewTree {
 public:
+    ReviewTree() = default;
+    /** `root` is the unit the review stands under; empty for the root of the chain. */
+    explicit ReviewTree(std::string root) : root_(std::move(root)) {}
     /** Applies one fact, at the time it was written. A fact the tree has no place for (a stage that runs again) is dropped. */
     void apply(portus::ChainTree& tree, const ReviewFact& fact);
 
 private:
+    const std::string& root(const portus::ChainTree& tree) const { return root_.empty() ? tree.call() : root_; }
     struct Unit {
         std::string step;
         std::string unit;
@@ -38,6 +43,7 @@ private:
     void fail(portus::ChainTree& tree, std::int64_t now_ms);
     void supersede(portus::ChainTree& tree, std::int64_t now_ms);
 
+    std::string root_;
     std::vector<Unit> units_; // in the order they were added: a parent comes before its children
 };
 

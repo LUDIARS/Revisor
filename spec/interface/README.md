@@ -23,7 +23,8 @@ updated: 2026-12-25
 Node 版に新しい口は足さない。
 
 - **定義は次の形、「今の口」は動いている形**である。サービス間 transport は、C++ 版で [`local-pr.list`](./local-pr.md#local-prlist) と
-  [`local-pr.read`](./local-pr.md#local-prread)、[`local-pr.merge`](./local-pr.md#local-prmerge) を受ける ([service-link.md](./service-link.md)。設定しなければ開かない)。画面の口でチェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
+  [`local-pr.read`](./local-pr.md#local-prread)、[`local-pr.submit`](./local-pr.md#local-prsubmit)、
+  [`local-pr.review`](./local-pr.md#local-prreview)、[`local-pr.merge`](./local-pr.md#local-prmerge) を受ける ([service-link.md](./service-link.md)。設定しなければ開かない)。画面の口でチェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
   [`local-pr.review`](./local-pr.md#今の実装-c-版の画面の口) だけである。どの定義も、切り替えが済むまで
   今の口を残す。消すのは、使う相手が全部移ったことを確かめ、K.M. の了承を得た後とする。
 - `/v1/…` は CLI とほかのサービス、`/api/…` は画面の口で、同じ仕事が二つに分かれている物が多い。定義は一つにまとめた。
@@ -146,6 +147,7 @@ Node 版に新しい口は足さない。
 | `REVISOR_FORBIDDEN` | 提出したセッションでない |
 | `REVISOR_REPOSITORY_NOT_FOUND`、`REVISOR_LOCAL_PR_NOT_FOUND` | 登録されていない、PR が無い |
 | `REVISOR_BASE_MISMATCH` | 登録された base と違う |
+| `REVISOR_HEAD_NOT_FOUND`、`REVISOR_VERSION_CHANGED` | 提出の head か base を読めない、リリースだけが変える版の file が変わっている |
 | `REVISOR_PR_NOT_OPEN`、`REVISOR_PR_ALREADY_MERGED` | もう終わっている。後のほうは、マージ済みの PR をマージしようとしたとき |
 | `REVISOR_NOT_QUEUED`、`REVISOR_FAST_LANE_UNAVAILABLE` | 優先に移せない |
 | `REVISOR_REVIEW_IN_PROGRESS`、`REVISOR_MERGE_IN_PROGRESS` | 審査かマージの途中 |

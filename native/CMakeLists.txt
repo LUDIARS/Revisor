@@ -251,8 +251,9 @@ if(REVISOR_NATIVE_SQLITE)
     src/wire/merge_chains.cpp
     src/wire/params.cpp
     src/wire/reads.cpp
+    src/wire/review_orders.cpp
     src/wire/service_link.cpp)
-  target_link_libraries(revisor_native_wire PUBLIC revisor_native_server revisor_native_store Celeritas::celeritas portus::portus)
+  target_link_libraries(revisor_native_wire PUBLIC revisor_native_server revisor_native_chain Celeritas::celeritas portus::portus)
   revisor_configure_target(revisor_native_wire)
 
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
@@ -341,6 +342,8 @@ if(REVISOR_NATIVE_TESTS)
     add_dependencies(revisor_native_link_peer revisor-native)
     add_dependencies(revisor_native_test_service_link revisor-native) # which puts the DLL into the same directory
     revisor_add_test(wire/merge_chains DOMAIN service-link LIBRARIES revisor_native_wire)
+    revisor_add_test(wire/review_orders DOMAIN service-link LIBRARIES revisor_native_wire)
+    add_dependencies(revisor_native_test_review_orders revisor-native)
     revisor_add_test(merge/merge_progress DOMAIN remote-publication LIBRARIES revisor_native_merge)
     if(WIN32)
       # The server's Git on Windows is its own copy; the test takes the one of this machine.

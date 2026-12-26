@@ -7,11 +7,13 @@ import { execFileSync, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bin, checkout, cleanUp, expect, finish, serve, waitFor } from "./harness.mjs";
+import { bin, checkout, cleanUp, expect, finish, serve } from "./harness.mjs";
 
 const program = (name) => join(dirname(bin), process.platform === "win32" ? `${name}.exe` : name);
 const LIST = 0x0801;
 const READ = 0x0802;
+const SUBMIT = 0x0803;
+const REVIEW = 0x0804;
 const MERGE = 0x0805;
 const free = checkout("Free");
 
@@ -85,13 +87,21 @@ try {
   expect("the base has it", free.git("log", "-1", "--format=%s", "main") === second.title, free.git("log", "--oneline", "main"));
   expect("the same chain again is the same merge", JSON.stringify(await call("concordia", MERGE, merge, "c-merge")) === JSON.stringify(merged));
 
-  const clash = await open.submit("feat/clash");
-  const clashing = clash.value.pullRequest;
-  const returned = await waitFor(async () => {
-    const { value } = await open.send("GET", `/v1/local-prs/${clashing.id}`);
-    return value.pullRequest?.checkStatus === "action_required" ? value.pullRequest : null;
-  }, 30_000);
-  const held = await call("concordia", MERGE, { localPrId: clashing.id, headSha: returned?.headSha }, "c-clash");
+  const submission = { repository: "Example/Free", headRef: "feat/clash", title: "ぶつかる変更", body: "## 実装内容\n- 変更\n\n## 受け入れ条件\n- 動く" };
+  const clash = await call("concordia", SUBMIT, submission, "c-clash");
+  expect("a submission that clashes ends with its verdict", clash.state === "succeeded" && clash.data.checkStatus === "action_required"
+    && clash.units.accept === "succeeded committed" && clash.units.review === "succeeded committed" && clash.units.checks === undefined, clash);
+  const again = await call("concordia", SUBMIT, submission, "c-again");
+  expect("the same head again is the same pull request", again.data?.localPrId === clash.data.localPrId && again.units.accept === "succeeded none", again);
+  const unknown = await call("concordia", SUBMIT, { ...submission, repository: "Example/None" }, "c-none");
+  expect("a repository that is not registered is refused", unknown.code === 0x0808, unknown);
+  const headless = await call("concordia", SUBMIT, { ...submission, headRef: "feat/none" }, "c-headless");
+  expect("a branch that is not there fails the acceptance", headless.units?.accept === "failed head-not-found none", headless);
+  const reviewed = await call("concordia", REVIEW, { localPrId: clash.data.localPrId }, "c-review");
+  const record = (await open.send("GET", `/v1/local-prs/${clash.data.localPrId}`)).value.pullRequest;
+  expect("another review is a chain too, and ends as the record says", reviewed.units?.queue === "succeeded none"
+    && reviewed.data.checkStatus === record.checkStatus && !["queued", "running"].includes(record.checkStatus), reviewed);
+  const held = await call("concordia", MERGE, { localPrId: clash.data.localPrId, headSha: clash.data.headSha }, "c-held");
   expect("a PR that did not pass stays out", held.units?.gate === "failed gate-not-passed none" && held.data === undefined, held);
 
   const started = performance.now();

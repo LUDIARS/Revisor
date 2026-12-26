@@ -8,6 +8,7 @@
 #include "wire/end_watch.hpp"
 #include "wire/merge_chains.hpp"
 #include "wire/reads.hpp"
+#include "wire/review_orders.hpp"
 #include "wire/service_link.hpp"
 
 #include <celeritas/chain_service.hpp>
@@ -23,6 +24,7 @@ struct LinkHostOptions {
     store::DbTarget target;
     ReadSources reads;
     MergeSources merges;
+    ReviewSources reviews;
     Log log;
     /** As in ServiceLinkOptions. */
     std::string local_name{};
@@ -44,12 +46,14 @@ public:
 
 private:
     std::unique_ptr<celeritas::ChainService> make_service();
+    void take_back(const portus::ChainRecord& record);
 
     const Log log_;
-    /** Until the link opens the constructor's thread has it; then the thread of the chain service. */
     ChainLedger ledger_;
+    chain::ReviewJournal journal_;
     EndWatch ends_;
     MergeChains merges_;
+    ReviewOrders reviews_;
     std::unique_ptr<celeritas::ChainService> chains_;
     std::unique_ptr<ServiceLink> link_;
 };

@@ -24,6 +24,8 @@ inline constexpr std::uint16_t kContractVersion = 1;
 enum class OperationNumber : std::uint16_t {
     LocalPrList = 0x0801,
     LocalPrRead = 0x0802,
+    LocalPrSubmit = 0x0803,
+    LocalPrReview = 0x0804,
     LocalPrMerge = 0x0805,
 };
 
@@ -35,10 +37,14 @@ enum class ErrorCode : std::uint16_t {
     Busy = 0x0805,
     Internal = 0x0806,
     LocalPrNotFound = 0x0807,
+    RepositoryNotFound = 0x0808,
     PrNotOpen = 0x0809,
     PrAlreadyMerged = 0x080A,
     StaleReview = 0x080B,
     MergeInProgress = 0x080C,
+    ReviewInProgress = 0x080D,
+    FastLaneUnavailable = 0x080E,
+    BaseMismatch = 0x080F,
 };
 
 /** Refuses a request. The message holds no secret, no absolute path and no output of a child process. */

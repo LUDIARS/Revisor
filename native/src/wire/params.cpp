@@ -84,6 +84,8 @@ Json to_wire(const Record& value) {
     return nullptr;
 }
 
+Record from_wire(const Json& value) { return Record::parse(value.dump()); }
+
 std::string text_of(const Record& record, const char* name) {
     const Record* value = js::get(&record, name);
     return value != nullptr && value->is_string() ? value->get<std::string>() : std::string();
