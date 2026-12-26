@@ -1,3 +1,4 @@
+// Domain: review-gate
 // What the Praesidium baseline (src/praesidium/native/include/praesidium/baseline.h)
 // leaves usable in C++: bounded formatting and copies through the std:: names, with the
 // result checked. Revisor's own praesidium.json analyzes this unit.

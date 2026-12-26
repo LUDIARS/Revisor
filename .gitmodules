@@ -1,3 +1,9 @@
 [submodule "lib/lapilli"]
 	path = lib/lapilli
 	url = https://github.com/LUDIARS/Lapilli.git
+[submodule "lib/portus"]
+	path = lib/portus
+	url = https://github.com/LUDIARS/Portus.git
+[submodule "lib/celeritas"]
+	path = lib/celeritas
+	url = https://github.com/LUDIARS/Celeritas.git

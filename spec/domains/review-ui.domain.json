@@ -4,30 +4,20 @@
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "(^|/)src/ui-visible-refresh-loop\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/ui-dashboard-refresh\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:ui-pr-board-page|ui-pr-view-script|ui-dashboard-page|ui-styles)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/ui\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(?:src/(?:ui-pr-board-page|ui-pr-view-script|ui-dashboard-page|ui-styles)|test/ui\\.test)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:pr\\-list\\-cache|source\\-links|ui\\-client\\-request|ui\\-layout|ui\\-pr\\-diff\\-view\\-script|ui\\-pr\\-events|ui\\-release\\-page|ui\\-settings\\-page)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:pr\\-list\\-cache|source\\-links|ui\\-client\\-request|ui\\-layout|ui\\-pr\\-diff\\-view\\-script|ui\\-pr\\-events|ui\\-release\\-page|ui\\-settings\\-page)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:ui-pr-actions|ui-pr-filters|ui-dashboard-controller)\\.mjs$"
-    }
+    { "pathPattern": "(^|/)src/ui-visible-refresh-loop\\.mjs$" },
+    { "pathPattern": "(^|/)test/ui-dashboard-refresh\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:ui-pr-board-page|ui-pr-view-script|ui-dashboard-page|ui-styles)\\.mjs$" },
+    { "pathPattern": "(^|/)test/ui\\.test\\.mjs$" },
+    { "pathPattern": "(?:src/(?:ui-pr-board-page|ui-pr-view-script|ui-dashboard-page|ui-styles)|test/ui\\.test)\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:pr\\-list\\-cache|source\\-links|ui\\-client\\-request|ui\\-layout|ui\\-pr\\-diff\\-view\\-script|ui\\-pr\\-events|ui\\-release\\-page|ui\\-settings\\-page)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:pr\\-list\\-cache|source\\-links|ui\\-client\\-request|ui\\-layout|ui\\-pr\\-diff\\-view\\-script|ui\\-pr\\-events|ui\\-release\\-page|ui\\-settings\\-page)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:ui-pr-actions|ui-pr-filters|ui-pr-chains|ui-dashboard-controller)\\.mjs$" },
+    { "pathPattern": "(^|/)test/ui-pr-chains\\.test\\.mjs$" },
+    { "pathPattern": "^native/src/server/ui_pages\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/tests/server/test_ui_pages\\.cpp$" },
+    { "pathPattern": "^native/scripts/gen-ui-pages\\.mjs$" },
+    { "pathPattern": "^native/src/server/ui_pages\\.inc$" },
+    { "pathPattern": "^contracts/(?:list-response-body-without-review-report)\\.contract\\.mjs$" }
   ],
   "cardTemplate": "Summarise the review-ui domain: ローカル PR の判断待ちを選び、詳細と照合するための 2 ペイン UI。プロジェクト絞り込み・状態ラベル・レスポンシブ表示を含むが、審査判定や状態遷移は持たない。",
   "mechanics": [

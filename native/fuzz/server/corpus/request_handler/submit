@@ -1,0 +1,5 @@
+POST
+/v1/local-prs
+Content-Type: application/json
+
+{"repository": "LUDIARS/Example", "path": "/repos/example", "base_ref": "main", "head_ref": "feat/x", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "title": "日本語の題", "body": "## 実装内容\n- x\n\n## 受け入れ条件\n- y\n", "test_cases": [{"name": "unit", "command": "npm", "args": ["test"], "cwd": ".", "timeout_ms": 1000, "kinds": ["code"]}]}

@@ -4,45 +4,24 @@
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "(^|/)src/(?:merge-repository|workspace)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/merge-repository\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "src/(?:merge-repository|workspace)\\.mjs$"
-    },
-    {
-      "namePattern": "assertSafeRef|assertSafeSha|parseWorktreeList|trackedChanges|branchWorktree|inspectLocalPullRequest|prepareLocalWorktrees|diffPatchId|advanceLocalBranch|revisorAutofixOnly|cleanupWorktrees"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:checkout\\-sync|file\\-lock|source\\-checkout\\-sync|worktree\\-mutation\\-lock)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:checkout\\-sync|file\\-lock|source\\-checkout\\-sync|worktree\\-mutation\\-lock)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/workspace(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/base-divergence\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/base-divergence\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/scratch-space\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/scratch-space\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/review-checkout\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/review-checkout\\.test\\.mjs$"
-    }
+    { "pathPattern": "(^|/)src/(?:merge-repository|workspace)\\.mjs$" },
+    { "pathPattern": "(^|/)test/merge-repository\\.test\\.mjs$" },
+    { "pathPattern": "src/(?:merge-repository|workspace)\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:checkout\\-sync|file\\-lock|source\\-checkout\\-sync|worktree\\-mutation\\-lock)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:checkout\\-sync|file\\-lock|source\\-checkout\\-sync|worktree\\-mutation\\-lock)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/workspace(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/base-divergence\\.mjs$" },
+    { "pathPattern": "(^|/)test/base-divergence\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/scratch-space\\.mjs$" },
+    { "pathPattern": "(^|/)test/scratch-space\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/review-checkout\\.mjs$" },
+    { "pathPattern": "(^|/)test/review-checkout\\.test\\.mjs$" },
+    { "pathPattern": "^native/src/cli/file_lock\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/merge/checkout_sync\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/worker/(?:merge_repository|review_checkout|workspace)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^src/review-base-refresh\\.mjs$" },
+    { "pathPattern": "^test/(?:bootstrap-merge-base|merge-base-divergence|merge-index-lock|merge-repositories-root)\\.test\\.mjs$" },
+    { "pathPattern": "^contracts/(?:catch-up-merge-base-from-source|recover-merge-index-lock)\\.contract\\.mjs$" }
   ],
   "cardTemplate": "Summarise the \"local-workspace\" domain: 登録 source からの隔離 merge repository、local ref / SHA の安全性検証、固定 SHA の使い捨て detached worktree、差分内容の指紋、compare-and-swap の branch 前進、checkout 同期検証と base 乖離診断、best-effort cleanup。",
   "mechanics": [

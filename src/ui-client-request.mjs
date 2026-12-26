@@ -9,7 +9,14 @@ export function createClientRequest(sessionToken, fetch) {
       headers: { ...sessionHeaders, ...(options.headers || {}) },
     });
     const body = await response.json();
-    if (!response.ok) throw new Error(body.error || 'Request failed');
+    if (!response.ok) {
+      // チェーンの口は error を { code, retryable, message } で返す。 ほかは文章。
+      const detail = body.error;
+      const failure = new Error((typeof detail === 'object' && detail !== null ? detail.message || detail.code : detail) || 'Request failed');
+      failure.refused = true;
+      failure.code = detail?.code || body.code;
+      throw failure;
+    }
     return body;
   }
 
