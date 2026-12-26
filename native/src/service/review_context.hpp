@@ -99,6 +99,8 @@ public:
      * js::ThrownError with the Node error name (RevisorError, MergeConflictError, ...).
      */
     std::optional<Json> call(std::string_view name, const Json& args);
+    /** localPrService.mergePullRequest, followed step by step. The same rules as for call(). */
+    Json merge(const std::string& id, const Json& options, merge::MergeProgress& progress);
 
     void close();
 

@@ -287,16 +287,16 @@ local-pr.submit
 | 項目 | 内容 |
 |---|---|
 | 目的 | 人か Concordia が、審査を通った PR を base へ入れて公開し、どこまで進んだかを受け取る |
-| 口 | サービス間 transport (番号は未割り当て) |
+| 口 | サービス間 transport の `0x0803` ([service-link.md](./service-link.md)、C++ 版だけ) |
 | 版 | 1。`error.kind` の意味の変更は互換でない |
-| 認証と認可 | サービスの資格と、利用者のマージの権限 (Concordia は `merge_pr`)。`bypassReason` を付けられるのは `cli` だけ |
+| 認証と認可 | サービスの資格。利用者のマージの権限 (`merge_pr`) は、Concordia が頼む前に確かめる。`bypassReason` を付けられるのは `cli` だけ |
 | 副作用 | base の枝を進め、GitHub へ push し、`merged` を保存し、通知を送る |
-| 使う相手 | `concordia`、`browser`、`cli` |
+| 使う相手 | `concordia`。`browser` と `cli` は、まだ HTTP の口を使う |
 | `waitMs` | 1000 |
 | `timeoutMs` | 4500000 (75 分)。必須の単位の上限の合計 約 67 分に余りを足した |
 | `retainMs` | 86400000。結果を翌日に確かめられるようにする |
 | `durable` | `true` |
-| `cancel` | `cooperative`。`publish` が始まった後は止めない |
+| `cancel` | `none`。公開の後に取り消しが届くと、base に入ったのに `settle` を始められない。順番の待ちは `turn` の 10 分で終わる |
 | 同時に進める数 | 一つの PR に一つ (`REVISOR_MERGE_IN_PROGRESS`)。Revisor 全体で公開は一つずつで、待ちは `turn` に出る。**ほかの提出、読取は待たせない** |
 
 ### 要求
@@ -325,21 +325,23 @@ local-pr.merge
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
-| `gate` | - | 必須 | `headSha:文字列, bypass:真偽` | `gate-not-passed`、`head-changed` (再試行不可)。`none` | 自分 (DB) | 0.1 秒、上限 5 秒 |
-| `turn` | `gate` | 必須 | `waitedMs:整数` | `publication-busy` (再試行可)。`none` | 自分 (公開の順番の錠) | 0.1 秒、上限 600 秒 |
-| `prepare` | `turn` | 必須 | `baseSha:文字列` | `git-unavailable` (再試行可)。`none` | 自分 (複製の clone か fetch、版の file と秘匿語の確認) | 5 秒、上限 900 秒 |
-| `reland` | `prepare` | 必須 | `preparedSha:文字列, reused:真偽` | `merge-conflict`、`stale-review` (再試行不可)。`none` | 自分 (今の base へ載せ直し、審査した内容と同じかを確かめる) | 5 秒、上限 300 秒 |
+| `gate` | - | 必須 | `headSha:文字列, bypass:真偽` | `gate-not-passed`、`merge-in-progress` (再試行不可)。`none` | 自分 (DB) | 0.1 秒、上限 5 秒 |
+| `turn` | `gate` | 必須 | `waitedMs:整数` | `publication-busy` (再試行可)、`head-changed`、`pr-not-open` (待つ間に変わった。再試行不可)。`none` | 自分 (公開の順番の錠) | 0.1 秒、上限 600 秒 |
+| `prepare` | `turn` | 必須 | `baseSha:文字列` | `prepare-failed` (再試行可)、`message-blocked` (題か本文に公開できない語がある)、`gate-not-passed` (再試行不可)。`none` | 自分 (複製の clone か fetch、版の file と秘匿語の確認) | 5 秒、上限 900 秒 |
+| `reland` | `prepare` | 必須 | `preparedSha:文字列, reused:真偽` | `merge-conflict`、`stale-review` (再試行不可)、`reland-failed` (再試行可)。`none` | 自分 (今の base へ載せ直し、審査した内容と同じかを確かめる) | 5 秒、上限 300 秒 |
 | `security` | `reland` | 必須 | `findings:整数, reused:真偽` | `scan-failed` (再試行可)、`security-blocked` (再試行不可)。`none` | 自分 (`codex-security`) | 使い回せば 0 秒、上限 30 分 |
-| `publish` | `security` | 必須 | `mergeCommitSha:文字列, publication:文字列, tag?:文字列` | `base-moved`、`push-rejected` (再試行可)。途中で切れたら `effect` は `unknown` | 外 (GitHub への push。`deferPush` なら送らずに記録だけ) | 5 秒、上限 360 秒 |
+| `publish` | `security` | 必須 | `mergeCommitSha:文字列, publication:文字列, tag?:文字列` | `base-moved`、`push-rejected`、`publish-failed` (再試行可)。base を合わせ直した後は `prepare`〜`security` の理由もここに出る。`effect` は GitHub の base を読んで決め、読めなければ `unknown` | 外 (GitHub への push。`deferPush` なら送らずに記録だけ) | 5 秒、上限 360 秒 |
 | `settle` | `publish` | 必須 | `prStatus:文字列` | `store-failed` (再試行可)。`publish` の効果は残る | 自分 (base を進め、`merged` を保存し、残った審査を片付ける) | 0.5 秒、上限 60 秒 |
-| `checkout-sync` | `settle` | 任意 | `synced:真偽, reason?:文字列` | `checkout-dirty` (再試行不可)。`none` | 自分 (元の checkout の早送り) | 1 秒、上限 120 秒 |
-| `announce` | `settle` | 任意 | `sent:整数, failed:整数` | `notice-failed` (再試行可)。`none` | 外 (リポジトリの通知先) | 1 秒、上限 30 秒 |
+| `checkout-sync` | `settle` | 任意 | `synced:真偽` | `checkout-dirty` (再試行不可)。`none` | 自分 (元の checkout の早送り) | 1 秒、上限 120 秒 |
+| `announce` | `settle` | 任意 | `sent:真偽` | `notice-failed` (再試行可)。`none` | 外 (リポジトリの通知先) | 1 秒、上限 30 秒 |
 
 - 深さは 2、単位の数は最大 10。
-- `base-moved` は、base を合わせ直して一度だけ試し直す。`prepare`〜`publish` の試行として数える。
-- `bypassReason` があるときは、`gate` で判定を求めず、`reland` で審査した内容との照合をしない。安全の走査は行い、所見があれば止める。
+- `base-moved` は、base を合わせ直して一度だけ試し直す。その間は `publish` が `running` のまま。
+- `bypassReason` があるとき (HTTP の口だけ) は、`gate` で判定を求めず、`reland` で審査した内容との照合をしない。安全の走査は行い、所見があれば止める。
   走査そのものが失敗したときだけは通す (今と同じ)。
 - `publish` が終わった後は、`settle` が失敗しても push は取り消さない。`settle` の失敗は、次の起動か `local-pr.sweep` で片付ける。
+- サーバが止まるときは、順番を待っているマージを `interrupted` で終え、動いているマージは終わるまで待つ。途中で落ちたときは、次の起動で
+  `interrupted` になる。公開の途中だったら `local-pr.read` で確かめる。
 - 途中の結果で「マージ済み」と記録してよいのは、`settle` が `succeeded` になった後だけとする。
 
 ### 応答とエラー
@@ -352,12 +354,13 @@ local-pr.merge
 | `publication` | 文字列 | `published` か `deferred` |
 | `checkStatus` | 文字列 | 失敗の後の判定。`merge-conflict` は `action_required`、`stale-review` は `queued` か `action_required` |
 
-`data` は、`succeeded` と、`reland` より後で失敗したときに入れる。
+`data` は、`succeeded` と、`turn` より後で失敗したときに入れる。入れるのは、終わった後の PR の記録から読んだ値で、無い項目は省く。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
 | 共通の `code` | - | [README.md](./README.md#エラー) | 同じ |
 | `REVISOR_LOCAL_PR_NOT_FOUND`、`REVISOR_PR_NOT_OPEN` | 0 | `local-pr.review` と同じ | 同じ |
+| `REVISOR_FORBIDDEN` | 0 | 使う相手でない、`bypassReason` がある | 要求を直す |
 | `REVISOR_HEAD_CHANGED` | 0 | `headSha` が今の head と違う | 詳細を読み直して、判定を確かめる |
 | `REVISOR_MERGE_IN_PROGRESS` | 0 | 同じ PR のマージが動いている | 今の `chain` を読む |
 
@@ -377,7 +380,7 @@ local-pr.merge
 | 準備済みで、安全の走査を使い回せる | 1 秒以内なら `succeeded` の応答一つ。超えたら `pending` の後に push |
 | 安全の走査に 12 分かかる | 1 秒で `pending`。`security` が `running`。12 分後に push で `merged`。その間、提出と一覧は待たされない |
 | `reland` で衝突 | `reland` は `merge-conflict`、`security` 以降は `skipped`、根は `failed`。PR は `action_required` |
-| push の途中で切断 | `publish` の `effect` は `unknown`。Revisor が GitHub の base を読んで、終端までに `published` か失敗かを決める |
+| push の途中で切断 | Revisor が GitHub の base を読む。読めなければ `publish` の `effect` は `unknown`。読んで分かれば、終端までに `published` か、`effect` が `none` の失敗に決まる |
 | 通知だけ失敗 | `announce` は `failed`、根は `succeeded` |
 | マージの途中で Concordia が再起動 | `ReadChain` で終端を読める。もう一度マージを頼まなくてよい |
 

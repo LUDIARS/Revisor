@@ -26,4 +26,14 @@ std::optional<Json> ReviewLanes::call(std::string_view name, const Json& args) {
     return lanes_[lane_of(name)]->call(name, args);
 }
 
+Json ReviewLanes::merge(const std::string& id, const Json& options, merge::MergeProgress& progress) {
+    return lanes_[kPublishing]->merge(id, options, progress);
+}
+
+bool ReviewLanes::merging(const std::string& id) const {
+    MergeActivity& activity = *lanes_[kPublishing]->coordination()->activity;
+    const std::lock_guard<std::mutex> lock(activity.mutex);
+    return activity.merging.contains(id);
+}
+
 } // namespace revisor::service

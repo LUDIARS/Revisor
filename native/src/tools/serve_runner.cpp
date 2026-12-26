@@ -30,8 +30,7 @@
 #include "worker/review_worker.hpp"
 #include "worker/workspace.hpp"
 #include "worker/worker_spawn.hpp"
-#include "wire/reads.hpp"
-#include "wire/service_link.hpp"
+#include "wire/link_host.hpp"
 
 #include "lapilli/crypto.hpp"
 #include "lapilli/json.hpp"
@@ -250,21 +249,27 @@ std::optional<int> parse_port(const std::vector<std::string>& args) {
 }
 
 /** Opens the link between services when `revisor config service-link` was set, and leaves it shut otherwise. */
-std::unique_ptr<wire::ServiceLink> open_service_link(std::optional<cli::ServiceLinkConfig> config, const cli::Env& env,
-                                                     server::StoreServices& services, chain::ReviewChains& chains) {
+std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLinkConfig> config, const cli::Env& env, const std::string& state_path,
+                                                  server::StoreServices& services, service::ReviewLanes& context, chain::ReviewChains& chains) {
     if (!config) return nullptr;
-    wire::ReadSources sources;
-    sources.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
-    sources.pull_request = [&services](const std::string& id) { return services.call("localPrService.getPullRequest", Json::array({id})); };
-    sources.review_chain = [&chains](const std::string& id) { return chains.current(id); };
-    wire::ServiceLinkOptions options;
+    const auto pull_request = [&services](const std::string& id) { return services.call("localPrService.getPullRequest", Json::array({id})); };
+    wire::LinkHostOptions options;
     options.config = *std::move(config);
-    options.operations = wire::read_operations(std::move(sources), log_line);
+    options.state_path = state_path;
+    options.target = store::resolve_db_target(env);
+    options.reads.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
+    options.reads.pull_request = pull_request;
+    options.reads.review_chain = [&chains](const std::string& id) { return chains.current(id); };
+    options.merges.pull_request = pull_request;
+    options.merges.merging = [&context](const std::string& id) { return context.merging(id); };
+    options.merges.merge = [&context](const std::string& id, const Json& merge_options, merge::MergeProgress& progress) {
+        return context.merge(id, merge_options, progress);
+    };
     options.log = log_line;
     // Only for servers that run side by side in a test; both names are the services' codes otherwise.
     options.local_name = env.get("REVISOR_SERVICE_LINK_NAME").value_or("");
     options.cernere_local_name = env.get("REVISOR_SERVICE_LINK_CERNERE_NAME").value_or("");
-    auto link = std::make_unique<wire::ServiceLink>(std::move(options));
+    auto link = std::make_unique<wire::LinkHost>(std::move(options));
     log_line("Revisor service link: open on this machine; own key sha256 " + link->key_sha256());
     return link;
 }
@@ -415,7 +420,7 @@ int run_serve(const std::vector<std::string>& args) {
             log_line("Revisor writes no notices for Concordia: no key is configured (revisor config concordia-notice-token set --stdin).");
         }
 
-        const std::unique_ptr<wire::ServiceLink> link = open_service_link(std::move(link_config), env, services, chains);
+        const std::unique_ptr<wire::LinkHost> link = open_service_link(std::move(link_config), env, state.path(), services, context, chains);
 
         std::signal(SIGINT, on_stop_signal);
         std::signal(SIGTERM, on_stop_signal);

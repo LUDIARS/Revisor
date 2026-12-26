@@ -4,6 +4,7 @@
 // The contract number 0x08 is provisional until AIFormat's registry has it.
 #pragma once
 
+#include <celeritas/chain_service.hpp>
 #include <celeritas/operation.hpp>
 #include <portus/json.hpp>
 
@@ -23,6 +24,7 @@ inline constexpr std::uint16_t kContractVersion = 1;
 enum class OperationNumber : std::uint16_t {
     LocalPrList = 0x0801,
     LocalPrRead = 0x0802,
+    LocalPrMerge = 0x0803,
 };
 
 enum class ErrorCode : std::uint16_t {
@@ -33,6 +35,9 @@ enum class ErrorCode : std::uint16_t {
     Busy = 0x0805,
     Internal = 0x0806,
     LocalPrNotFound = 0x0807,
+    PrNotOpen = 0x0808,
+    HeadChanged = 0x0809,
+    MergeInProgress = 0x080A,
 };
 
 /** Refuses a request. The message holds no secret, no absolute path and no output of a child process. */
@@ -58,5 +63,12 @@ struct SingleCall {
 };
 
 celeritas::Operation single_call(SingleCall call, Log log);
+
+/** The numbers with which the transport refuses on behalf of this contract. */
+celeritas::ContractErrors contract_errors();
+celeritas::Refusal to_refusal(const Refused& refused);
+
+/** Whether the ledger has the chain that `request` names. A ChainEntrance::check comes before the ledger looks. */
+bool is_known(const celeritas::Request& request, const celeritas::ChainService::Advance& advance);
 
 } // namespace revisor::wire

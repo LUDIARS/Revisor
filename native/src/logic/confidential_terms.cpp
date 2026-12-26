@@ -1,6 +1,7 @@
 // Domain: review-gate
 #include "logic/confidential_terms.hpp"
 
+#include "common/failure_code.hpp"
 #include "common/js_regex.hpp"
 #include "common/js_string.hpp"
 #include "common/js_value.hpp"
@@ -28,7 +29,7 @@ constexpr std::size_t kMaxFindings = 100;
 constexpr std::uintmax_t kMaxTermsFileBytes = 1024 * 1024;
 const std::vector<std::string> kTermMatchModes = {"substring", "word", "token"};
 
-[[noreturn]] void fail(const std::string& message) { throw js::ThrownError("Error", message); }
+[[noreturn]] void fail(const std::string& message, const char* code = "") { throw js::ThrownError("Error", message, code); }
 
 bool contains(const std::vector<std::string>& list, const std::string& value) {
     return std::find(list.begin(), list.end(), value) != list.end();
@@ -543,7 +544,7 @@ void assert_commit_message_free_of_confidential_terms(const Json& repository, co
     try {
         policy = load_confidential_policy(confidential_terms_path(env));
     } catch (...) {
-        fail("Merge blocked: the confidential term check could not run. Check its configuration.");
+        fail("Merge blocked: the confidential term check could not run. Check its configuration.", failure_code::message_blocked);
     }
     if (!policy) return;
     const ActiveMatchers active = active_matchers(*policy);
@@ -559,7 +560,8 @@ void assert_commit_message_free_of_confidential_terms(const Json& repository, co
     std::string joined;
     for (std::size_t k = 0; k < term_ids.size(); ++k) joined += (k ? ", " : "") + term_ids[k];
     fail("Merge blocked: the squash commit message contains " + std::to_string(count) +
-         " confidential term occurrence(s) (" + joined + "). Remove them from the local PR title and body, then merge again.");
+         " confidential term occurrence(s) (" + joined + "). Remove them from the local PR title and body, then merge again.",
+         failure_code::message_blocked);
 }
 
 Json confidential_term_to_json(const ConfidentialTerm& term) {

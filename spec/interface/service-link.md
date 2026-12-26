@@ -54,6 +54,7 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 |---|---|---|
 | `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur` |
 | `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia` |
+| `0x0803` | [`local-pr.merge`](./local-pr.md#local-prmerge) (チェーン) | `concordia` |
 
 | `code` | 名前 | `retryable` |
 |---|---|---|
@@ -64,6 +65,16 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x0805` | `REVISOR_BUSY` | 1 |
 | `0x0806` | `REVISOR_INTERNAL` | 1。待っても変わらない失敗 (応答が 1 MiB を超えたなど) では 0 |
 | `0x0807` | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 |
+| `0x0808` | `REVISOR_PR_NOT_OPEN` | 0 |
+| `0x0809` | `REVISOR_HEAD_CHANGED` | 0 |
+| `0x080A` | `REVISOR_MERGE_IN_PROGRESS` | 0 |
+
+## チェーン
+
+チェーンの操作は、`ReadChain` と `CancelChain` も受ける。封筒と番号は AIFormat の
+[ステートフルプロセスチェーン](https://github.com/LUDIARS/AIFormat/blob/main/protocol/stateful-process-chain.md) のとおり。受け付けたチェーンは、状態 DB の
+表 `service_chains` に置き、`retainMs` の間残す。一つの DB のチェーンは、一度に一つのプロセスだけが持つ。
+同じ `chain` で送り直すと、PR がその後どう変わっていても、前に受け付けたチェーンの今の姿を返す。
 
 ## 値の形
 

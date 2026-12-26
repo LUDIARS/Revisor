@@ -20,9 +20,15 @@ inline constexpr const char* merge_in_progress = "REVISOR_MERGE_IN_PROGRESS";
 inline constexpr const char* gate_not_passed = "REVISOR_GATE_NOT_PASSED";
 inline constexpr const char* merge_conflict = "REVISOR_MERGE_CONFLICT";
 inline constexpr const char* stale_review = "REVISOR_STALE_REVIEW";
+/** The title or the body holds a confidential term, or that could not be checked. */
+inline constexpr const char* message_blocked = "REVISOR_MESSAGE_BLOCKED";
 inline constexpr const char* security_blocked = "REVISOR_SECURITY_BLOCKED";
 inline constexpr const char* scan_failed = "REVISOR_SCAN_FAILED";
 inline constexpr const char* base_moved = "REVISOR_BASE_MOVED";
 inline constexpr const char* push_rejected = "REVISOR_PUSH_REJECTED";
+/** The pull request has another head than the caller judged. */
+inline constexpr const char* head_changed = "REVISOR_HEAD_CHANGED";
+/** The turn to publish did not come in time. */
+inline constexpr const char* publication_busy = "REVISOR_PUBLICATION_BUSY";
 
 } // namespace revisor::failure_code

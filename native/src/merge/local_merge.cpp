@@ -100,7 +100,8 @@ std::vector<std::string> commit_message(const Json& pull_request) {
     return args;
 }
 
-void assert_merge_security_scan(const std::string& worktree_path, const std::string& base_sha, const cli::Env& env,
+/** The number of findings below the limit. */
+Json assert_merge_security_scan(const std::string& worktree_path, const std::string& base_sha, const cli::Env& env,
                                 const MergeScan& scan, bool allow_system_failure_override) {
     Json security = scan(worktree_path, base_sha, env);
     if (security.is_null()) security = Json::object();
@@ -114,14 +115,16 @@ void assert_merge_security_scan(const std::string& worktree_path, const std::str
              failure_code::security_blocked);
     }
     if (js::equals(status, "error")) {
-        if (allow_system_failure_override) return;
+        if (allow_system_failure_override) return 0;
         fail("Merge blocked: the pre-merge security scan did not complete (" + string_field(security, "reason") + ").",
              failure_code::scan_failed);
     }
     if (!js::equals(status, "passed") && !js::equals(status, "skipped")) {
-        if (allow_system_failure_override) return;
+        if (allow_system_failure_override) return 0;
         fail("Merge blocked: the pre-merge security scan produced no usable result.", failure_code::scan_failed);
     }
+    const Json* findings = js::get(&security, "totalFindings");
+    return findings != nullptr && findings->is_number() ? *findings : Json(0);
 }
 
 std::optional<std::string> optional_sha(const Json* value) {
@@ -226,6 +229,57 @@ Json publish_with(const Resolved& resolved, const std::string& expected_base_sha
     return request.publish(publish);
 }
 
+/** What the failed publication of `merge_commit_sha` left on the hosting service. */
+PublishEffect read_back_publication(const Resolved& resolved, const std::string& expected_base_sha, const std::string& merge_commit_sha) {
+    try {
+        const Json published = resolved.read_published_base(resolved.request.repository, text_of(resolved.request.pull_request, "baseRef"),
+                                                            resolved.request.env);
+        if (!published.is_string()) return PublishEffect::Unknown;
+        const std::string sha = lower(published.get<std::string>());
+        if (sha == lower(merge_commit_sha)) return PublishEffect::Committed;
+        return sha == lower(expected_base_sha) ? PublishEffect::None : PublishEffect::Unknown;
+    } catch (const std::exception&) {
+        return PublishEffect::Unknown;
+    }
+}
+
+void passed(const Resolved& resolved, MergeStep step, std::initializer_list<std::pair<const char*, Json>> members) {
+    if (resolved.request.progress == nullptr) return;
+    Json result = Json::object();
+    for (const auto& [key, value] : members)
+        if (!js::nullish(&value)) result[key] = value;
+    resolved.request.progress->passed(step, result);
+}
+
+/**
+ * publish_with, for a merge somebody follows: a connection that breaks during the push does not tell whether the
+ * commit arrived. When the hosting service has it, the rest of the publication (tag, release) is done now.
+ */
+Json publish_followed(const Resolved& resolved, const std::string& expected_base_sha, const std::string& merge_commit_sha,
+                      const std::optional<std::string>& prepared_tag) {
+    MergeProgress* progress = resolved.request.progress;
+    if (progress == nullptr) return publish_with(resolved, expected_base_sha, merge_commit_sha, prepared_tag);
+    Json publication;
+    const auto publish = [&] {
+        publication = publish_with(resolved, expected_base_sha, merge_commit_sha, prepared_tag);
+        passed(resolved, MergeStep::Publish,
+               {{"mergeCommitSha", merge_commit_sha}, {"publication", is_deferred_publication(&publication) ? "deferred" : "published"},
+                {"tag", release_tag_of(publication)}});
+    };
+    try {
+        publish();
+    } catch (const BaseMovedError&) {
+        progress->publish_failed(PublishEffect::None);
+        throw;
+    } catch (const std::exception&) {
+        const PublishEffect effect = read_back_publication(resolved, expected_base_sha, merge_commit_sha);
+        progress->publish_failed(effect);
+        if (effect != PublishEffect::Committed) throw;
+        publish();
+    }
+    return publication;
+}
+
 Json attempt_squash_merge(const Resolved& resolved) {
     const SquashMergeRequest& request = resolved.request;
     const Json& repository = request.repository;
@@ -299,6 +353,7 @@ Json attempt_squash_merge(const Resolved& resolved) {
         }
         worker::recover_merge_index_lock(repository, recovery);
     }
+    passed(resolved, MergeStep::Prepare, {{"baseSha", base_sha}});
     const std::string reviewed_text = reviewed == nullptr ? std::string("undefined") : js::to_string(reviewed);
     if (!bypass && lower(head_sha) != lower(reviewed_text)) {
         resolved.log_event("merge_head_moved_since_review", with({{"baseSha", base_sha}, {"headSha", head_sha}}), "info");
@@ -314,7 +369,9 @@ Json attempt_squash_merge(const Resolved& resolved) {
             const std::string expected_base_sha = worker::git(root, {"rev-parse", prepared_sha + "^"});
             const Json tag = prepared["tag"];
             resolved.log_event("merge_prepared_reused", with({{"mergeCommitSha", prepared_sha}, {"tag", tag}}), "info");
-            const Json publication = publish_with(
+            passed(resolved, MergeStep::Reland, {{"preparedSha", prepared_sha}, {"reused", true}});
+            passed(resolved, MergeStep::Security, {{"findings", 0}, {"reused", true}});
+            const Json publication = publish_followed(
                 resolved, expected_base_sha, prepared_sha,
                 tag.is_string() ? std::optional<std::string>(tag.get<std::string>()) : std::nullopt);
             record_deferred_publication(root, local_pr_id, prepared_sha, publication, resolved.log);
@@ -359,6 +416,10 @@ Json attempt_squash_merge(const Resolved& resolved) {
             if (!bypass) assert_reviewed_content_already_landed(root, reviewed, base_sha);
             resolved.log("Local PR " + text_of(pr, "id") + ": no remaining diff after re-landing on " + base_ref + ".");
             worker::cleanup_worktrees(root, worktrees);
+            // The base has it all: nothing to scan or to send.
+            passed(resolved, MergeStep::Reland, {{"preparedSha", base_sha}, {"reused", true}});
+            passed(resolved, MergeStep::Security, {{"findings", 0}, {"reused", true}});
+            passed(resolved, MergeStep::Publish, {{"mergeCommitSha", base_sha}, {"publication", "published"}});
             return base_sha;
         }
         if (!bypass && lower(head_sha) != lower(reviewed_text)) {
@@ -371,10 +432,12 @@ Json attempt_squash_merge(const Resolved& resolved) {
         const std::string merge_commit_sha = worker::git(worktrees.head, {"rev-parse", "HEAD"});
         resolved.log_event("merge_squash_committed", with({{"baseSha", base_sha}, {"mergeCommitSha", merge_commit_sha}}),
                            "info");
-        assert_merge_security_scan(worktrees.head, base_sha, request.env, request.scan,
-                                   request.allow_system_failure_override || bypass);
+        passed(resolved, MergeStep::Reland, {{"preparedSha", merge_commit_sha}, {"reused", false}});
+        const Json findings = assert_merge_security_scan(worktrees.head, base_sha, request.env, request.scan,
+                                                         request.allow_system_failure_override || bypass);
+        passed(resolved, MergeStep::Security, {{"findings", findings}, {"reused", false}});
         remember_prepared_merge(root, local_pr_id, merge_commit_sha);
-        const Json publication = publish_with(resolved, base_sha, merge_commit_sha, std::nullopt);
+        const Json publication = publish_followed(resolved, base_sha, merge_commit_sha, std::nullopt);
         record_deferred_publication(root, local_pr_id, merge_commit_sha, publication, resolved.log);
         worker::advance_local_branch(root, base_ref, base_sha, merge_commit_sha);
         forget_prepared_merge(root, local_pr_id, merge_commit_sha);

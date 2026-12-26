@@ -22,6 +22,10 @@ public:
 
     /** ReviewContext::call on the lane of `name`. */
     std::optional<Json> call(std::string_view name, const Json& args);
+    /** ReviewContext::merge on the lane of the merges. */
+    Json merge(const std::string& id, const Json& options, merge::MergeProgress& progress);
+    /** Whether a merge of the pull request is running in this process. */
+    bool merging(const std::string& id) const;
 
 private:
     enum Lane : std::size_t {

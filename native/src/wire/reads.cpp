@@ -2,19 +2,14 @@
 #include "wire/reads.hpp"
 
 #include "common/js_ops.hpp"
-#include "common/js_string.hpp"
-#include "common/js_value.hpp"
 #include "server/request_handler.hpp"
-
-#include "lapilli/text.hpp"
+#include "wire/params.hpp"
 
 #include <portus/cbor.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 namespace revisor::wire {
@@ -29,40 +24,9 @@ constexpr std::int64_t kMaxLimit = 200;
 constexpr std::size_t kMaxCursor = 256;
 /** A page ends before it passes this, so that one answer stays far below the frame's limit. */
 constexpr std::size_t kMaxPageBytes = std::size_t{256} * 1024;
-constexpr double kMaxInteger = 9007199254740991.0;
 
 /** What a record holds beside its state: the analysis (megabytes) and the texts of the review. */
 constexpr std::array<std::string_view, 3> kBodies = {"anatomia", "reviewReport", "reviewerOutput"};
-
-[[noreturn]] void refuse(const std::string& message) { throw Refused(ErrorCode::InvalidArgument, false, message); }
-
-/** The transport has no fractions: a number with one travels as its decimal text. */
-Json number_to_wire(double value) {
-    if (!std::isfinite(value)) return nullptr;
-    if (std::floor(value) == value && std::fabs(value) <= kMaxInteger) return value;
-    return js::number_to_string(value);
-}
-
-Json to_wire(const Record& value) {
-    if (value.is_boolean()) return value.get<bool>();
-    if (value.is_number()) return number_to_wire(value.get<double>());
-    if (value.is_string()) return lapilli::text::sanitize_utf8(value.get<std::string>());
-    if (value.is_array()) {
-        Json::Array items;
-        items.reserve(value.size());
-        for (const Record& item : value) items.push_back(to_wire(item));
-        return items;
-    }
-    if (value.is_object()) {
-        Json::Object members;
-        members.reserve(value.size());
-        for (const auto& [key, member] : value.items()) {
-            if (!member.is_discarded()) members.emplace_back(lapilli::text::sanitize_utf8(key), to_wire(member));
-        }
-        return Json::from_members(std::move(members));
-    }
-    return nullptr;
-}
 
 /** The record without its bodies. */
 Record without_bodies(const Record& pull_request) {
@@ -109,27 +73,6 @@ struct ListQuery {
     std::optional<Place> after;
 };
 
-void known_members(const Json& params, std::initializer_list<std::string_view> names) {
-    for (const auto& [name, value] : params.members()) {
-        if (std::ranges::find(names, std::string_view(name)) == names.end()) refuse("unknown member");
-    }
-}
-
-std::optional<std::string> optional_text(const Json& params, const char* name, std::size_t max) {
-    const Json* value = params.find(name);
-    if (value == nullptr) return std::nullopt;
-    if (!value->is_string() || value->as_string().empty() || value->as_string().size() > max) refuse(std::string(name) + " is not valid");
-    return value->as_string();
-}
-
-std::optional<std::int64_t> optional_integer(const Json& params, const char* name, std::int64_t min, std::int64_t max) {
-    const Json* value = params.find(name);
-    if (value == nullptr) return std::nullopt;
-    const double number = value->as_number(-1);
-    if (!value->is_number() || number < static_cast<double>(min) || number > static_cast<double>(max)) refuse(std::string(name) + " is out of range");
-    return static_cast<std::int64_t>(number);
-}
-
 /** UTC as `YYYY-MM-DDThh:mm:ss.sssZ`, the form every time of a record has: its order is the order of the texts. */
 bool is_time(const std::string& text) {
     constexpr std::string_view kShape = "0000-00-00T00:00:00.000Z";
@@ -142,27 +85,22 @@ ListQuery read_list_query(const Json& params) {
     known_members(params, {"view", "state", "updatedAfter", "limit", "cursor"});
     ListQuery out;
     if (const auto view = optional_text(params, "view", 16)) {
-        if (*view != "summary" && *view != "full") refuse("view must be summary or full");
+        if (*view != "summary" && *view != "full") refuse_params("view must be summary or full");
         out.summary = *view == "summary";
     }
     if (const auto state = optional_text(params, "state", 16)) {
-        if (*state != "open" && *state != "merged" && *state != "closed" && *state != "all") refuse("state must be open, merged, closed or all");
+        if (*state != "open" && *state != "merged" && *state != "closed" && *state != "all") refuse_params("state must be open, merged, closed or all");
         out.state = *state;
     }
     out.updated_after = optional_text(params, "updatedAfter", 32);
-    if (out.updated_after && !is_time(*out.updated_after)) refuse("updatedAfter must be a time in UTC");
+    if (out.updated_after && !is_time(*out.updated_after)) refuse_params("updatedAfter must be a time in UTC");
     out.limit = static_cast<std::size_t>(optional_integer(params, "limit", 1, kMaxLimit).value_or(kDefaultLimit));
     if (const auto cursor = optional_text(params, "cursor", kMaxCursor)) {
         const std::size_t split = cursor->find('|');
-        if (split == std::string::npos) refuse("cursor is not valid");
+        if (split == std::string::npos) refuse_params("cursor is not valid");
         out.after = Place(cursor->substr(0, split), cursor->substr(split + 1));
     }
     return out;
-}
-
-std::string text_of(const Record& record, const char* name) {
-    const Record* value = js::get(&record, name);
-    return value != nullptr && value->is_string() ? value->get<std::string>() : std::string();
 }
 
 Json list_page(const Record& pull_requests, const ListQuery& query) {
@@ -219,7 +157,7 @@ Json read_pull_request(const ReadSources& sources, const Json& params) {
     known_members(params, {"localPrId", "number"});
     std::optional<std::string> id = optional_text(params, "localPrId", 96);
     const std::optional<std::int64_t> number = optional_integer(params, "number", 1, 9007199254740991);
-    if (id.has_value() == number.has_value()) refuse("give either localPrId or number");
+    if (id.has_value() == number.has_value()) refuse_params("give either localPrId or number");
     if (number) id = id_of_number(sources, *number);
     const Record record = id ? sources.pull_request(*id) : Record(nullptr);
     if (!record.is_object()) throw Refused(ErrorCode::LocalPrNotFound, false, "the pull request was not found");

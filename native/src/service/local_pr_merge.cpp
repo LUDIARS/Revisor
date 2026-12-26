@@ -96,34 +96,35 @@ Json LocalPrService::record_checkout_sync(const Json& pull_request, const Json& 
     return options_.store->update_pull_request(*get(pull_request, "id"), patch);
 }
 
-void LocalPrService::announce_lifecycle(const std::string& event, const Json& pull_request) {
+bool LocalPrService::announce_lifecycle(const std::string& event, const Json& pull_request) {
     const Json event_name = event;
     Json record = Json::object();
     record["event"] = event;
     record["message"] = worker::pull_request_lifecycle_message(&event_name, &pull_request);
     record["tone"] = worker::pull_request_lifecycle_tone(&event_name);
     options_.store->append_pull_request_event(*get(pull_request, "id"), record);
-    if (!options_.notify_lifecycle) return;
+    if (!options_.notify_lifecycle) return true;
     try {
         options_.notify_lifecycle(event, pull_request);
+        return true;
     } catch (const std::exception&) {
         // Discord status is observability only; it must not change PR admission.
+        return false;
     }
 }
 
-Json LocalPrService::merge_pull_request(const Json& id, const Json& options) {
+Json LocalPrService::merge_pull_request(const Json& id, const Json& options, merge::MergeProgress* progress) {
     const Json* human = get(options, "humanApproved");
     const bool human_approved = human == nullptr || human->is_discarded() ? true : js::truthy(human);
     const Json bypass = coalesce(get(options, "bypass"), nullptr);
-    const bool defer_push = js::truthy(get(options, "deferPush"));
     const Json bypass_reason = coalesce(get(bypass, "reason"), "");
     if (js::truthy(&bypass) && js::trim(text(&bypass_reason)).empty()) {
         fail("A bypass merge requires a reason.", failure_code::invalid_argument);
     }
     const auto once = [&]() -> Json {
-        if (!lifecycle_lock_path_) return merge_once(id, human_approved, bypass, defer_push);
+        if (!lifecycle_lock_path_) return merge_once(id, human_approved, bypass, options, progress);
         Json result;
-        cli::with_file_lock(*lifecycle_lock_path_, [&] { result = merge_once(id, human_approved, bypass, defer_push); },
+        cli::with_file_lock(*lifecycle_lock_path_, [&] { result = merge_once(id, human_approved, bypass, options, progress); },
                             "merge-pull-request");
         return result;
     };
@@ -131,12 +132,16 @@ Json LocalPrService::merge_pull_request(const Json& id, const Json& options) {
     return options_.publication_coordinator->run(once);
 }
 
-Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json& bypass, bool defer_push) {
+Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json& bypass, const Json& options, merge::MergeProgress* progress) {
+    if (progress != nullptr && !progress->entered()) fail("The merge was given up while it waited for its turn.", failure_code::publication_busy);
     const Json pull_request = options_.store->get_pull_request(id);
     if (missing(pull_request)) fail("Local PR '" + text(&id) + "' was not found.", failure_code::local_pr_not_found);
     if (!js::equals(get(pull_request, "status"), "open")) {
         fail("Only an open local PR can be merged (it is '" + text(get(pull_request, "status")) + "').",
              js::equals(get(pull_request, "status"), "merged") ? failure_code::pr_already_merged : failure_code::pr_not_open);
+    }
+    if (progress != nullptr && !js::equals(get(pull_request, "headSha"), text(get(options, "headSha")))) {
+        fail("The head of the local PR is not the one that was judged.", failure_code::head_changed);
     }
     const Json repository = options_.store->get_repository(coalesce(get(pull_request, "repository"), undefined()));
     if (missing(repository)) fail("Repository '" + text(get(pull_request, "repository")) + "' is not registered.", failure_code::repository_not_found);
@@ -172,7 +177,8 @@ Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json&
         call.pull_request = approved;
         call.allow_system_failure_override = allow_override;
         call.auto_merge = !human_approved && !is_bypass;
-        call.defer_push = defer_push;
+        call.defer_push = js::truthy(get(options, "deferPush"));
+        call.progress = progress;
         call.bypass = is_bypass ? bypass : Json(undefined());
         const Json publication = options_.merge(call);
         const Json merge_commit_sha = publication.is_string()
@@ -204,6 +210,12 @@ Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json&
             patch["bypassMerge"] = std::move(record);
         }
         const Json merged = options_.store->update_pull_request(id, patch);
+        const auto step_done = [progress](merge::MergeStep step, bool ok, const char* member, const Json& value) {
+            if (progress == nullptr) return;
+            if (ok) progress->passed(step, {{member, value}});
+            else progress->missed(step);
+        };
+        step_done(merge::MergeStep::Settle, true, "prStatus", "merged");
         try {
             settle_obsolete_review_jobs(merged, "The local PR was merged; Revisor settled the review job that was still in flight.");
         } catch (const std::exception& error) {
@@ -227,7 +239,9 @@ Json LocalPrService::merge_once(const Json& id, bool human_approved, const Json&
         }
         const Json settled = record_checkout_sync(merged, repository, merge_commit_sha.is_discarded() ? Json(nullptr) : merge_commit_sha,
                                                   synced ? Json(nullptr) : coalesce(get(sync, "reason"), nullptr));
-        announce_lifecycle(is_bypass ? "bypass_merged" : "merged", settled);
+        step_done(merge::MergeStep::CheckoutSync, synced, "synced", true);
+        const bool announced = announce_lifecycle(is_bypass ? "bypass_merged" : "merged", settled);
+        step_done(merge::MergeStep::Announce, announced, "sent", true);
         const Json risk = logic::effective_merge_risk(&pull_request);
         const Json* score = js::get(&risk, "score");
         if (!js::nullish(score) && js::to_number(score) >= 60) {
