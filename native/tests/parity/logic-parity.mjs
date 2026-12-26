@@ -378,6 +378,15 @@ function buildCalls(options) {
     calls.push({ fn: "host-policy.isAllowedHost", args: [host, ["dev-pc", "example.com"]] });
     calls.push({ fn: "host-policy.isLoopbackAddress", args: [host] });
     calls.push({ fn: "host-policy.normalizeAllowedHosts", args: [[host]] });
+    calls.push({ fn: "host-policy.isCrossSiteRequest", args: [{ host, origin: `http://${host}` }] });
+    calls.push({ fn: "host-policy.isCrossSiteRequest", args: [{ host: "127.0.0.1:4240", origin: host }] });
+  }
+  for (const site of [undefined, "", "none", "same-origin", "same-site", "cross-site", "None", "none, none"]) {
+    for (const origin of [undefined, "", "null", "http://127.0.0.1:4240", "HTTP://127.0.0.1:4240/a", "http://127.0.0.1", "https://example.com", "http://[::1]:4240"]) {
+      for (const host of ["127.0.0.1:4240", "127.0.0.1", "[::1]:4240", undefined]) {
+        calls.push({ fn: "host-policy.isCrossSiteRequest", args: [{ host, origin, "sec-fetch-site": site }] });
+      }
+    }
   }
   const hostLines = new Set(EDGE_HOST_LINES);
   for (const { diff } of patches) {

@@ -189,7 +189,7 @@ repository.register
 | `durable`、`cancel` | `false`、`cooperative` |
 | 同時に進める数 | 4。超えたら `CHAIN_BUSY` |
 
-要求: `repositoryId` (必須)、`from`、`to` (git の版、任意。版の名前でない値は `REVISOR_INVALID_ARGUMENT`)。
+要求: `repositoryId` (必須)、`from`、`to` (git の版、任意。SHA か、タグやブランチの名前でない値は `REVISOR_INVALID_ARGUMENT`)。
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|

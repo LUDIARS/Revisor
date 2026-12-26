@@ -300,6 +300,14 @@ const std::map<std::string, Handler>& handlers() {
              if (v.is_null() || (v.is_string() && v.get<std::string>().empty())) return true;
              return v.is_string() && logic::is_loopback_address(v.get<std::string>());
          }},
+        {"host-policy.isCrossSiteRequest",
+         [](const Json& a) -> Json {
+             const auto header = [&](const char* name) -> std::optional<std::string> {
+                 const Json* value = js::get(&arg(a, 0), name);
+                 return js::is_string(value) ? std::optional(value->get<std::string>()) : std::nullopt;
+             };
+             return logic::is_cross_site_request(header("sec-fetch-site"), header("origin"), header("host").value_or(""));
+         }},
         {"host-policy.normalizeAllowedHosts",
          [](const Json& a) -> Json {
              if (!arg(a, 0).is_array()) js::throw_type_error("Allowed hosts must be an array.");

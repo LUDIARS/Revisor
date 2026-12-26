@@ -34,6 +34,22 @@ export function isLoopbackAddress(address) {
     || address.startsWith("::ffff:127.");
 }
 
+/**
+ * ブラウザの別サイトのページから来た要求か。 `<img>` などの読み込みには Origin が付かないので、
+ * ブラウザが付ける Sec-Fetch-Site も見る。 どちらも付けないサーバ間の要求と CLI は false。
+ */
+export function isCrossSiteRequest(headers) {
+  const site = headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin" && site !== "none") return true;
+  const origin = headers.origin;
+  if (origin === undefined) return false;
+  try {
+    return new URL(origin).host.toLowerCase() !== String(headers.host ?? "").toLowerCase();
+  } catch {
+    return true;
+  }
+}
+
 export function normalizeAllowedHosts(values) {
   if (!Array.isArray(values)) {
     throw new TypeError("Allowed hosts must be an array.");

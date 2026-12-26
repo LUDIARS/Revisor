@@ -121,7 +121,7 @@ Node 版に新しい口は足さない。
 
 | 口 | 今 | これから |
 |---|---|---|
-| `/v1/…` | loopback の相手だけ。GET は `Host` も loopback なら資格なし (push handoff は除く)。ほかは共通の workflow token | transport の相互認証と、サービスごとの資格。どのサービスが呼んだかを分け、定義の「使う相手」だけを通す。CLI は同じ PC の `cli` として資格を持つ |
+| `/v1/…` | loopback の相手だけ。GET は `Host` も loopback で、別サイトのページから出た物でなければ資格なし (push handoff は除く)。ほかは共通の workflow token | transport の相互認証と、サービスごとの資格。どのサービスが呼んだかを分け、定義の「使う相手」だけを通す。CLI は同じ PC の `cli` として資格を持つ |
 | `/api/…`、画面のページ | 許可された `Host` と、起動ごとに変わる `x-revisor-session` | HTTPS と、利用者のログイン。それまでは今のまま。**ほかのサービスは `/api/…` を使わない** |
 
 サービス間の相手の確かめ方は [service-link.md](./service-link.md)。画面のほうの方式は AIFormat の [service-transport.md](https://github.com/LUDIARS/AIFormat/blob/main/protocol/service-transport.md) の「未確定」が

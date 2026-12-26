@@ -11,7 +11,7 @@ import {
 } from "./local-contracts.mjs";
 import { validateManualRelease } from "./release-contracts.mjs";
 import { RevisorError } from "./errors.mjs";
-import { isLoopbackAddress, isLoopbackHost } from "./host-policy.mjs";
+import { isCrossSiteRequest, isLoopbackAddress, isLoopbackHost } from "./host-policy.mjs";
 import { PrEventStream } from "./pr-event-stream.mjs";
 import { attachPrWebSocket } from "./pr-websocket.mjs";
 import { PullRequestDiffService } from "./pull-request-diff-service.mjs";
@@ -128,7 +128,9 @@ export function createRequestHandler({
     // 攻撃者のページが自ドメインを 127.0.0.1 に向ければ、 接続元は loopback かつ
     // ブラウザから見て same-origin になり、 CORS ヘッダが無くても本文が読める。
     // Host が 127.0.0.1 / localhost でない読み取りは、 従来どおり token を要求する。
+    // ブラウザの別サイトのページから出た読み取りも同じ。
     const tokenFreeRead = request.method === "GET" && isLoopbackHost(host)
+      && !isCrossSiteRequest(request.headers)
       && !cliApiRequiresTokenForRead(url.pathname);
     if (!tokenFreeRead) {
       let expected;
