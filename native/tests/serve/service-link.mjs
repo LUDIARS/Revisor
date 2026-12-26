@@ -12,7 +12,7 @@ import { bin, checkout, cleanUp, expect, finish, serve, waitFor } from "./harnes
 const program = (name) => join(dirname(bin), process.platform === "win32" ? `${name}.exe` : name);
 const LIST = 0x0801;
 const READ = 0x0802;
-const MERGE = 0x0803;
+const MERGE = 0x0805;
 const free = checkout("Free");
 
 const seed = async (store) => {
@@ -76,7 +76,7 @@ try {
   // The other one is left; its branch is the ready one. A third PR clashes with what it brings.
   const merge = { localPrId: second.id, headSha: second.headSha, deferPush: true };
   const moved = await call("concordia", MERGE, { ...merge, headSha: "0".repeat(40) }, "c-moved");
-  expect("a merge of another head is refused", moved.code === 0x0809, moved);
+  expect("a merge of another head is refused", moved.code === 0x080b, moved);
   const merged = await call("concordia", MERGE, merge, "c-merge");
   expect("the merge ends as a chain", merged.state === "succeeded" && merged.data.prStatus === "merged" && merged.data.publication === "deferred"
     && merged.units.settle === "succeeded committed", merged);

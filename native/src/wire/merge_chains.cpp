@@ -36,10 +36,10 @@ struct Step {
 /** Indexed by MergeStep. Each waits for the one before it, the two optional ones for "settle". */
 constexpr std::array<Step, 8> kSteps{{
     {"turn", true, UnitEffect::none, "interrupted"},
-    {"prepare", true, UnitEffect::none, "prepare-failed"},
-    {"reland", true, UnitEffect::none, "reland-failed"},
+    {"prepare", true, UnitEffect::none, "git-unavailable"},
+    {"reland", true, UnitEffect::none, "git-unavailable"},
     {"security", true, UnitEffect::none, "scan-failed"},
-    {"publish", true, UnitEffect::committed, "publish-failed"},
+    {"publish", true, UnitEffect::committed, "push-rejected"},
     {"settle", true, UnitEffect::committed, "store-failed"},
     {"checkout-sync", false, UnitEffect::committed, "checkout-dirty"},
     {"announce", false, UnitEffect::committed, "notice-failed"},
@@ -58,7 +58,7 @@ constexpr std::array<Kind, 12> kKinds{{
     {failure_code::gate_not_passed, "gate-not-passed", false},
     {failure_code::head_changed, "head-changed", false},
     {failure_code::pr_not_open, "pr-not-open", false},
-    {failure_code::pr_already_merged, "pr-not-open", false},
+    {failure_code::pr_already_merged, "pr-already-merged", false},
     {failure_code::publication_busy, "publication-busy", true},
     {failure_code::message_blocked, "message-blocked", false},
     {failure_code::merge_conflict, "merge-conflict", false},
@@ -282,8 +282,9 @@ std::optional<celeritas::Refusal> MergeChains::check(const celeritas::Request& r
         if (is_known(request, advance_)) return std::nullopt;
         const Record record = sources_.pull_request(order.local_pr_id);
         if (!record.is_object()) throw Refused(ErrorCode::LocalPrNotFound, false, "the pull request was not found");
+        if (text_of(record, "status") == "merged") throw Refused(ErrorCode::PrAlreadyMerged, false, "the pull request is merged");
         if (text_of(record, "status") != "open") throw Refused(ErrorCode::PrNotOpen, false, "the pull request is not open");
-        if (text_of(record, "headSha") != order.head_sha) throw Refused(ErrorCode::HeadChanged, false, "the pull request has another head");
+        if (text_of(record, "headSha") != order.head_sha) throw Refused(ErrorCode::StaleReview, false, "the pull request has another head");
         const std::lock_guard lock(mutex_);
         if (stopped_) return celeritas::Refusal{.code = contract_errors().unavailable, .retryable = true, .message = "the server is stopping"};
         if (busy_.contains(order.local_pr_id) || sources_.merging(order.local_pr_id)) {

@@ -129,7 +129,7 @@ LAPILLI_TEST("a merge ends with the merged record, and the same chain is not mer
     f.open();
     LAPILLI_CHECK(f.merge("c-1") == outcome);
     LAPILLI_CHECK(f.merges == 1);
-    LAPILLI_CHECK(f.merge("c-2").at("code") == Json(number(wire::ErrorCode::PrNotOpen)));
+    LAPILLI_CHECK(f.merge("c-2").at("code") == Json(number(wire::ErrorCode::PrAlreadyMerged)));
 }
 
 LAPILLI_TEST("a conflict fails its step, what follows is skipped, and the caller learns the new state") {
@@ -180,7 +180,7 @@ LAPILLI_TEST("what must not be merged is refused before anything starts") {
     const auto memoria = f.caller("memoria");
     f.open();
     const auto code = [&](Json params) { return f.merge("c-" + test::unique_name("x"), std::move(params)).at("code"); };
-    LAPILLI_CHECK(code(Json::object({{"localPrId", "pr-1"}, {"headSha", std::string(40, 'c')}})) == Json(number(wire::ErrorCode::HeadChanged)));
+    LAPILLI_CHECK(code(Json::object({{"localPrId", "pr-1"}, {"headSha", std::string(40, 'c')}})) == Json(number(wire::ErrorCode::StaleReview)));
     LAPILLI_CHECK(code(Json::object({{"localPrId", "none"}, {"headSha", kHead}})) == Json(number(wire::ErrorCode::LocalPrNotFound)));
     LAPILLI_CHECK(code(Json::object({{"localPrId", "pr-1"}})) == Json(number(wire::ErrorCode::InvalidArgument)));
     LAPILLI_CHECK(code(Json::object({{"localPrId", "pr-1"}, {"headSha", "HEAD"}})) == Json(number(wire::ErrorCode::InvalidArgument)));

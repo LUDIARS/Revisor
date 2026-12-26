@@ -287,7 +287,7 @@ local-pr.submit
 | 項目 | 内容 |
 |---|---|
 | 目的 | 人か Concordia が、審査を通った PR を base へ入れて公開し、どこまで進んだかを受け取る |
-| 口 | サービス間 transport の `0x0803` ([service-link.md](./service-link.md)、C++ 版だけ) |
+| 口 | サービス間 transport の `0x0805` ([service-link.md](./service-link.md)、C++ 版だけ) |
 | 版 | 1。`error.kind` の意味の変更は互換でない |
 | 認証と認可 | サービスの資格。利用者のマージの権限 (`merge_pr`) は、Concordia が頼む前に確かめる。`bypassReason` を付けられるのは `cli` だけ |
 | 副作用 | base の枝を進め、GitHub へ push し、`merged` を保存し、通知を送る |
@@ -326,11 +326,11 @@ local-pr.merge
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
 | `gate` | - | 必須 | `headSha:文字列, bypass:真偽` | `gate-not-passed`、`merge-in-progress` (再試行不可)。`none` | 自分 (DB) | 0.1 秒、上限 5 秒 |
-| `turn` | `gate` | 必須 | `waitedMs:整数` | `publication-busy` (再試行可)、`head-changed`、`pr-not-open` (待つ間に変わった。再試行不可)。`none` | 自分 (公開の順番の錠) | 0.1 秒、上限 600 秒 |
-| `prepare` | `turn` | 必須 | `baseSha:文字列` | `prepare-failed` (再試行可)、`message-blocked` (題か本文に公開できない語がある)、`gate-not-passed` (再試行不可)。`none` | 自分 (複製の clone か fetch、版の file と秘匿語の確認) | 5 秒、上限 900 秒 |
-| `reland` | `prepare` | 必須 | `preparedSha:文字列, reused:真偽` | `merge-conflict`、`stale-review` (再試行不可)、`reland-failed` (再試行可)。`none` | 自分 (今の base へ載せ直し、審査した内容と同じかを確かめる) | 5 秒、上限 300 秒 |
+| `turn` | `gate` | 必須 | `waitedMs:整数` | `publication-busy` (再試行可)、`head-changed`、`pr-not-open`、`pr-already-merged` (待つ間に変わった。再試行不可)。`none` | 自分 (公開の順番の錠) | 0.1 秒、上限 600 秒 |
+| `prepare` | `turn` | 必須 | `baseSha:文字列` | `git-unavailable` (再試行可)、`message-blocked` (題か本文に公開できない語がある)、`gate-not-passed` (再試行不可)。`none` | 自分 (複製の clone か fetch、版の file と秘匿語の確認) | 5 秒、上限 900 秒 |
+| `reland` | `prepare` | 必須 | `preparedSha:文字列, reused:真偽` | `merge-conflict`、`stale-review` (再試行不可)、`git-unavailable` (再試行可)。`none` | 自分 (今の base へ載せ直し、審査した内容と同じかを確かめる) | 5 秒、上限 300 秒 |
 | `security` | `reland` | 必須 | `findings:整数, reused:真偽` | `scan-failed` (再試行可)、`security-blocked` (再試行不可)。`none` | 自分 (`codex-security`) | 使い回せば 0 秒、上限 30 分 |
-| `publish` | `security` | 必須 | `mergeCommitSha:文字列, publication:文字列, tag?:文字列` | `base-moved`、`push-rejected`、`publish-failed` (再試行可)。base を合わせ直した後は `prepare`〜`security` の理由もここに出る。`effect` は GitHub の base を読んで決め、読めなければ `unknown` | 外 (GitHub への push。`deferPush` なら送らずに記録だけ) | 5 秒、上限 360 秒 |
+| `publish` | `security` | 必須 | `mergeCommitSha:文字列, publication:文字列, tag?:文字列` | `base-moved`、`push-rejected` (再試行可)。base を合わせ直した後は `prepare`〜`security` の理由もここに出る。`effect` は GitHub の base を読んで決め、読めなければ `unknown` | 外 (GitHub への push。`deferPush` なら送らずに記録だけ) | 5 秒、上限 360 秒 |
 | `settle` | `publish` | 必須 | `prStatus:文字列` | `store-failed` (再試行可)。`publish` の効果は残る | 自分 (base を進め、`merged` を保存し、残った審査を片付ける) | 0.5 秒、上限 60 秒 |
 | `checkout-sync` | `settle` | 任意 | `synced:真偽` | `checkout-dirty` (再試行不可)。`none` | 自分 (元の checkout の早送り) | 1 秒、上限 120 秒 |
 | `announce` | `settle` | 任意 | `sent:真偽` | `notice-failed` (再試行可)。`none` | 外 (リポジトリの通知先) | 1 秒、上限 30 秒 |
@@ -361,7 +361,8 @@ local-pr.merge
 | 共通の `code` | - | [README.md](./README.md#エラー) | 同じ |
 | `REVISOR_LOCAL_PR_NOT_FOUND`、`REVISOR_PR_NOT_OPEN` | 0 | `local-pr.review` と同じ | 同じ |
 | `REVISOR_FORBIDDEN` | 0 | 使う相手でない、`bypassReason` がある | 要求を直す |
-| `REVISOR_HEAD_CHANGED` | 0 | `headSha` が今の head と違う | 詳細を読み直して、判定を確かめる |
+| `REVISOR_PR_ALREADY_MERGED` | 0 | もうマージ済み | 詳細を読む |
+| `REVISOR_STALE_REVIEW` | 0 | `headSha` が今の head と違う | 詳細を読み直して、判定を確かめる |
 | `REVISOR_MERGE_IN_PROGRESS` | 0 | 同じ PR のマージが動いている | 今の `chain` を読む |
 
 根の失敗は `child-failed`。理由は、失敗した単位の `error.kind` で読む。文章では分けない。
@@ -682,7 +683,8 @@ local-pr.publish-pending
 | `REVISOR_INVALID_ARGUMENT` | 0 | 本文が契約に合わない | 本文を直す |
 | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 | PR が無い | 番号を確かめる |
 | `REVISOR_PR_NOT_OPEN` | 0 | `open` でない | 記録しない |
-| `REVISOR_HEAD_CHANGED` | 0 | `headSha` が今の head と違う | 今の head で走らせ直す |
+| `REVISOR_PR_ALREADY_MERGED` | 0 | もうマージ済み | 詳細を読む |
+| `REVISOR_STALE_REVIEW` | 0 | `headSha` が今の head と違う | 今の head で走らせ直す |
 
 | 入力・状況 | 期待結果 |
 |---|---|
