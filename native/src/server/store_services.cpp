@@ -321,7 +321,7 @@ Json StoreServices::dispatch(std::string_view name, const Json& args, std::strin
     not_ported(name);
 }
 
-Json StoreServices::list_pull_requests(std::string* identity) {
+const Json& StoreServices::list_pull_requests(std::string* identity) {
     const Json settings = options_.load_settings();
     // Read the version before records so a concurrent write cannot pair a fresh token with old data.
     const Json version = store_.list_version();
@@ -330,12 +330,15 @@ Json StoreServices::list_pull_requests(std::string* identity) {
         if (identity != nullptr) *identity = "decided:" + lapilli::json::stringify(version) + "|" + key;
         return decided_.value;
     }
-    Json value = logic::decide_pull_requests(store_.list_pull_requests(), &settings);
-    if (!version.is_null()) {
-        decided_ = {version, key, value, true};
-        if (identity != nullptr) *identity = "decided:" + lapilli::json::stringify(version) + "|" + key;
-    }
-    return value;
+    // A store without a version is read again every time.
+    decided_ = {version, key, logic::decide_pull_requests(store_.list_pull_requests(), &settings), !version.is_null()};
+    if (decided_.filled && identity != nullptr) *identity = "decided:" + lapilli::json::stringify(version) + "|" + key;
+    return decided_.value;
+}
+
+void StoreServices::read_pull_requests(const std::function<void(const Json& pull_requests)>& reader) {
+    std::lock_guard lock(mutex_);
+    reader(list_pull_requests(nullptr));
 }
 
 Json StoreServices::stored_pull_requests() {

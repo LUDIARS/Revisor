@@ -10,6 +10,7 @@
 #include "cli/config_store.hpp"
 #include "cli/context.hpp"
 #include "cli/file_lock.hpp"
+#include "cli/service_link_config.hpp"
 #include "cli/service_versions.hpp"
 #include "server/http_server.hpp"
 #include "server/request_handler.hpp"
@@ -29,6 +30,8 @@
 #include "worker/review_worker.hpp"
 #include "worker/workspace.hpp"
 #include "worker/worker_spawn.hpp"
+#include "wire/reads.hpp"
+#include "wire/service_link.hpp"
 
 #include "lapilli/crypto.hpp"
 #include "lapilli/json.hpp"
@@ -246,6 +249,26 @@ std::optional<int> parse_port(const std::vector<std::string>& args) {
     return std::nullopt;
 }
 
+/** Opens the link between services when `revisor config service-link` was set, and leaves it shut otherwise. */
+std::unique_ptr<wire::ServiceLink> open_service_link(std::optional<cli::ServiceLinkConfig> config, const cli::Env& env,
+                                                     server::StoreServices& services, chain::ReviewChains& chains) {
+    if (!config) return nullptr;
+    wire::ReadSources sources;
+    sources.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
+    sources.pull_request = [&services](const std::string& id) { return services.call("localPrService.getPullRequest", Json::array({id})); };
+    sources.review_chain = [&chains](const std::string& id) { return chains.current(id); };
+    wire::ServiceLinkOptions options;
+    options.config = *std::move(config);
+    options.operations = wire::read_operations(std::move(sources), log_line);
+    options.log = log_line;
+    // Only for servers that run side by side in a test; both names are the services' codes otherwise.
+    options.local_name = env.get("REVISOR_SERVICE_LINK_NAME").value_or("");
+    options.cernere_local_name = env.get("REVISOR_SERVICE_LINK_CERNERE_NAME").value_or("");
+    auto link = std::make_unique<wire::ServiceLink>(std::move(options));
+    log_line("Revisor service link: open on this machine; own key sha256 " + link->key_sha256());
+    return link;
+}
+
 } // namespace
 
 int run_serve(const std::vector<std::string>& args) {
@@ -256,6 +279,7 @@ int run_serve(const std::vector<std::string>& args) {
         const cli::Env env = cli::Env::current();
         const std::string cwd = std::filesystem::current_path().string();
         const std::optional<int> requested = parse_port(args);
+        std::optional<cli::ServiceLinkConfig> link_config = cli::read_service_link_config(env);
         const int port = requested ? *requested : cli::catalog::resolve_managed_service_port(cwd, env);
 
         EventFanOut events;
@@ -391,6 +415,8 @@ int run_serve(const std::vector<std::string>& args) {
             log_line("Revisor writes no notices for Concordia: no key is configured (revisor config concordia-notice-token set --stdin).");
         }
 
+        const std::unique_ptr<wire::ServiceLink> link = open_service_link(std::move(link_config), env, services, chains);
+
         std::signal(SIGINT, on_stop_signal);
         std::signal(SIGTERM, on_stop_signal);
         std::cout << "Revisor: http://127.0.0.1:" << bound << "/\n" << std::flush;
@@ -421,6 +447,7 @@ int run_serve(const std::vector<std::string>& args) {
         }
         while (!g_stop_requested.load()) std::this_thread::sleep_for(200ms);
 
+        if (link) link->stop();
         notices.stop();
         retention.stop();
         relay.stop();

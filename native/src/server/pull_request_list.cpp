@@ -31,26 +31,6 @@ const Json* report_version_of(const Json& pull_request) {
     return js::nullish(nested) ? nullptr : nested;
 }
 
-Json summary_projection(const Json& pr) {
-    Json out = Json::object();
-    out["id"] = value_or_undefined(pr, "id");
-    out["number"] = value_or_undefined(pr, "number");
-    out["repository"] = value_or_undefined(pr, "repository");
-    out["title"] = value_or_undefined(pr, "title");
-    out["status"] = value_or_undefined(pr, "status");
-    out["checkStatus"] = value_or_undefined(pr, "checkStatus");
-    out["reviewLane"] = value_or_null(pr, "reviewLane");
-    out["headSha"] = value_or_undefined(pr, "headSha");
-    const Json* version = report_version_of(pr);
-    out["reviewReportVersion"] = version == nullptr ? Json(nullptr) : *version;
-    out["mergeCommitSha"] = value_or_null(pr, "mergeCommitSha");
-    out["externalVerification"] = value_or_null(pr, "externalVerification");
-    out["createdAt"] = value_or_undefined(pr, "createdAt");
-    out["updatedAt"] = value_or_undefined(pr, "updatedAt");
-    out["decision"] = value_or_undefined(pr, "decision");
-    return out;
-}
-
 Json full_projection(const Json& pr) {
     Json out = Json::object();
     for (const auto& [key, value] : pr.items())
@@ -99,6 +79,26 @@ std::optional<bool> parse_list_includes(const std::vector<std::string>& values) 
 
 } // namespace
 
+Json pull_request_summary(const Json& pr) {
+    Json out = Json::object();
+    out["id"] = value_or_undefined(pr, "id");
+    out["number"] = value_or_undefined(pr, "number");
+    out["repository"] = value_or_undefined(pr, "repository");
+    out["title"] = value_or_undefined(pr, "title");
+    out["status"] = value_or_undefined(pr, "status");
+    out["checkStatus"] = value_or_undefined(pr, "checkStatus");
+    out["reviewLane"] = value_or_null(pr, "reviewLane");
+    out["headSha"] = value_or_undefined(pr, "headSha");
+    const Json* version = report_version_of(pr);
+    out["reviewReportVersion"] = version == nullptr ? Json(nullptr) : *version;
+    out["mergeCommitSha"] = value_or_null(pr, "mergeCommitSha");
+    out["externalVerification"] = value_or_null(pr, "externalVerification");
+    out["createdAt"] = value_or_undefined(pr, "createdAt");
+    out["updatedAt"] = value_or_undefined(pr, "updatedAt");
+    out["decision"] = value_or_undefined(pr, "decision");
+    return out;
+}
+
 Json deferred_publications(const Json* pull_requests) {
     Json out = Json::array();
     if (pull_requests == nullptr) return out;
@@ -136,7 +136,7 @@ std::string list_response_body(const Json& pull_requests, const std::string& vie
     for (const Json& pr : pull_requests) {
         if (!keep_state(pr, state)) continue;
         if (view == "summary") {
-            projected.push_back(summary_projection(pr));
+            projected.push_back(pull_request_summary(pr));
         } else if (include_review_report) {
             const Json* stored = map_get(reports, js::get(&pr, "id"));
             const Json* report = js::nullish(stored) ? js::get(&pr, "reviewReport") : stored;

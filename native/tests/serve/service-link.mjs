@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+// `revisor-native serve` with the link between services: it opens only when it was configured, other services read
+// the pull requests of the state DB through it, and a configuration that is not valid stops the start.
+//
+//   node native/tests/serve/service-link.mjs --bin <build>/revisor-native
+import { execFileSync, spawn } from "node:child_process";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { bin, checkout, cleanUp, expect, finish, serve } from "./harness.mjs";
+
+const program = (name) => join(dirname(bin), process.platform === "win32" ? `${name}.exe` : name);
+const LIST = 0x0801;
+const READ = 0x0802;
+const free = checkout("Free");
+
+const seed = async (store) => {
+  const created = [];
+  for (const title of ["一つ目", "二つ目"]) {
+    const { id } = await store.createPullRequest({ repository: "Example/Free", title, body: "本文", author: "author",
+      headRef: "feat/ready", baseRef: "main", baseSha: free.base, headSha: free.ready });
+    // Reviewed, so that no worker takes it.
+    created.push(await store.updatePullRequest(id, { checkStatus: "test_ok", reviewedHeadSha: free.ready }));
+  }
+  return created;
+};
+const configure = (value) => (environment) => {
+  const run = (args, input) => execFileSync(program("revisor"), ["config", "service-link", ...args],
+    { input, encoding: "utf8", env: { ...process.env, ...environment }, stdio: ["pipe", "pipe", "pipe"] });
+  run(["set", "--stdin"], JSON.stringify(value));
+  expect("the configuration is stored, and only that is shown", run(["status"]) === "configured\n");
+};
+
+const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria"], { stdio: ["pipe", "pipe", "inherit"] });
+const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]();
+const next = async () => JSON.parse((await lines.next()).value);
+const call = (service, operation, params) => { peer.stdin.write(`${JSON.stringify({ service, operation, params })}\n`); return next(); };
+
+try {
+  const setup = await next();
+  process.env.REVISOR_SERVICE_LINK_NAME = setup.name;
+  process.env.REVISOR_SERVICE_LINK_CERNERE_NAME = setup.cernereName;
+
+  const shut = await serve("shut", { "Example/Free": free }, seed);
+  expect("without a configuration it stays shut", !shut.output().includes("service link"), shut.output());
+  await shut.stop();
+
+  const open = await serve("open", { "Example/Free": free }, seed, configure(setup.config));
+  expect("it opens and names its own key", open.output().includes(`own key sha256 ${setup.fingerprint}`), open.output());
+  expect("the output holds no secret", !open.output().includes(setup.config.clientSecret) && !open.output().includes("PRIVATE KEY"));
+  const [first, second] = open.seeded;
+
+  const page = await call("memoria", LIST, { view: "summary", limit: 1 });
+  expect("a page holds the newest one and says that more follow", page.body?.items?.length === 1 && Boolean(page.body.next), page);
+  const rest = await call("memoria", LIST, { view: "summary", limit: 1, cursor: page.body?.next });
+  const ids = [...(page.body?.items ?? []), ...(rest.body?.items ?? [])].map(({ id }) => id);
+  expect("the pages hold every one once", ids.length === 2 && ids.includes(first.id) && ids.includes(second.id) && !rest.body.next, rest);
+
+  const http = await open.send("GET", `/v1/local-prs/${first.id}`);
+  const read = await call("concordia", READ, { localPrId: first.id });
+  const same = ["id", "number", "title", "status", "checkStatus", "headSha", "updatedAt"].every((key) => read.body?.[key] === http.value.pullRequest[key]);
+  expect("one read is the record of the HTTP API", same && read.body.decision?.state === http.value.pullRequest.decision?.state, read);
+  expect("the number finds it too", (await call("concordia", READ, { number: first.number })).body?.id === first.id);
+  expect("an unknown one has its number", (await call("concordia", READ, { localPrId: "none" })).code === 0x0807);
+  expect("a service that is not a caller is refused", (await call("memoria", READ, { localPrId: first.id })).code === 0x0803);
+
+  const closed = await open.send("POST", `/v1/local-prs/${first.id}/close`, { reason: "試験" });
+  const after = await call("concordia", LIST, { view: "summary", state: "open" });
+  expect("a write is seen by the next read", closed.status === 200 && after.body?.items?.map(({ id }) => id).join() === second.id, [closed, after]);
+
+  const started = performance.now();
+  await open.stop();
+  expect("it stops at once", performance.now() - started < 10_000);
+
+  const refused = await serve("bad", {}, null, (environment) => {
+    configure(setup.config)(environment);
+    process.env.REVISOR_SERVICE_LINK_NAME = "not a name/";
+  }).then(() => null, (error) => error.message);
+  expect("it does not start when the link cannot open", /exited with 1/.test(refused ?? ""), refused);
+} finally {
+  peer.stdin.end();
+  cleanUp();
+}
+finish("service link");

@@ -1,0 +1,62 @@
+// Domain: service-link
+// @spec サービス間の接続
+// The numbers of Revisor's contract, and the operations that answer once (spec/interface/service-link.md).
+// The contract number 0x08 is provisional until AIFormat's registry has it.
+#pragma once
+
+#include <celeritas/operation.hpp>
+#include <portus/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace revisor::wire {
+
+using Log = std::function<void(const std::string& line)>;
+
+inline constexpr std::uint16_t kContractVersion = 1;
+
+enum class OperationNumber : std::uint16_t {
+    LocalPrList = 0x0801,
+    LocalPrRead = 0x0802,
+};
+
+enum class ErrorCode : std::uint16_t {
+    VersionUnsupported = 0x0801,
+    Unauthenticated = 0x0802,
+    Forbidden = 0x0803,
+    InvalidArgument = 0x0804,
+    Busy = 0x0805,
+    Internal = 0x0806,
+    LocalPrNotFound = 0x0807,
+};
+
+/** Refuses a request. The message holds no secret, no absolute path and no output of a child process. */
+class Refused : public std::runtime_error {
+public:
+    Refused(ErrorCode code, bool retryable, const std::string& message)
+        : std::runtime_error(message), code(code), retryable(retryable) {}
+    const ErrorCode code;
+    const bool retryable;
+};
+
+struct SingleCall {
+    OperationNumber number;
+    /** The services that may call it; any other one is Forbidden. */
+    std::vector<std::string> callers;
+    /** How many run at once; one more is Busy. */
+    std::size_t at_once;
+    /**
+     * Reads the params (a map) and answers. Called from several threads. An exception that is not Refused becomes
+     * Internal, and only the log has its text.
+     */
+    std::function<portus::Json(const portus::Json& params)> answer;
+};
+
+celeritas::Operation single_call(SingleCall call, Log log);
+
+} // namespace revisor::wire

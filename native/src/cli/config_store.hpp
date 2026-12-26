@@ -46,6 +46,12 @@ void write_concordia_notice_token(std::string_view token, const Env& env);
 void remove_concordia_notice_token(const Env& env);
 /** nullopt when unset; throws CliError when set but unreadable. */
 std::optional<std::string> optional_concordia_notice_token(const Env& env);
+/** `secrets.serviceLink` (native only): the sealed text of cli/service_link_config.hpp, which checks it. */
+bool has_service_link(const Env& env);
+void write_service_link(std::string_view text, const Env& env);
+void remove_service_link(const Env& env);
+/** nullopt when unset; throws CliError when set but unreadable. */
+std::optional<std::string> optional_service_link(const Env& env);
 void write_github_app_credentials(std::string_view app_id, std::string_view private_key, const Env& env);
 void remove_github_app_credentials(const Env& env);
 void write_webhook_secret(std::string_view name, std::string_view url, const Env& env);

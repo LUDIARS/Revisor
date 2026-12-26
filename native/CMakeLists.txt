@@ -43,6 +43,15 @@ function(revisor_configure_target target)
   lorica_harden_target(${target})
 endfunction()
 
+# Windows has no rpath: the contracts runtime of Lorica (a DLL) goes beside the executable. Without it the process
+# stops at its start with a dialog.
+function(revisor_place_runtime_dlls target)
+  if(WIN32)
+    add_custom_command(TARGET ${target} POST_BUILD COMMAND_EXPAND_LISTS
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>)
+  endif()
+endfunction()
+
 # What differs between Windows and the POSIX systems is one source file per side (<name>_win.cpp,
 # <name>_posix.cpp), picked here.
 if(WIN32)
@@ -103,6 +112,7 @@ add_library(revisor_native_cli STATIC
   src/cli/github_access.cpp
   src/cli/file_lock.cpp
   src/cli/push_command.cpp
+  src/cli/service_link_config.cpp
   src/cli/service_versions.cpp
   src/cli/cloud_build.cpp
   src/cli/cloud_build_exchange.cpp
@@ -233,6 +243,11 @@ if(REVISOR_NATIVE_SQLITE)
   target_link_libraries(revisor_native_chain PUBLIC revisor_native_worker_store portus::portus)
   revisor_configure_target(revisor_native_chain)
 
+  # The link between services (Celeritas, spec/interface/service-link.md): who may connect, and the operations it serves.
+  add_library(revisor_native_wire STATIC src/wire/contract.cpp src/wire/reads.cpp src/wire/service_link.cpp)
+  target_link_libraries(revisor_native_wire PUBLIC revisor_native_server Celeritas::celeritas portus::portus)
+  revisor_configure_target(revisor_native_wire)
+
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
   add_library(revisor_native_service STATIC src/service/local_pr_service.cpp src/service/local_pr_merge.cpp
     src/service/local_pr_review.cpp src/service/local_pr_values.cpp src/service/review_context.cpp src/service/review_lanes.cpp
@@ -258,8 +273,9 @@ if(REVISOR_NATIVE_SQLITE)
     src/tools/worker_command.cpp
     src/tools/shadow_command.cpp src/tools/quiz_runner.cpp)
   target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service revisor_native_quiz
-    revisor_native_chain)
+    revisor_native_chain revisor_native_wire)
   target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_HAS_SQLITE=1)
+  revisor_place_runtime_dlls(revisor-native)
 endif()
 target_compile_definitions(revisor-native PRIVATE REVISOR_NATIVE_VERSION="${PROJECT_VERSION}"
   REVISOR_PACKAGE_VERSION="${REVISOR_PACKAGE_VERSION}")
@@ -310,6 +326,14 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(server/worker_event_relay DOMAIN ui-http-boundary LIBRARIES revisor_native_server_store)
     revisor_add_test(chain/review_chain DOMAIN review-chain LIBRARIES revisor_native_chain)
     revisor_add_test(chain/review_chains DOMAIN review-chain LIBRARIES revisor_native_chain)
+    revisor_add_test(wire/service_link DOMAIN service-link LIBRARIES revisor_native_wire)
+    # The other services beside `serve`, for tests/serve/service-link.mjs.
+    add_executable(revisor_native_link_peer tests/wire/link_peer.cpp)
+    target_link_libraries(revisor_native_link_peer PRIVATE Celeritas::celeritas portus::portus OpenSSL::Crypto)
+    revisor_configure_target(revisor_native_link_peer)
+    add_dependencies(revisor_native_link_peer revisor-native)
+    add_dependencies(revisor_native_test_service_link revisor-native) # which puts the DLL into the same directory
+    revisor_add_test(wire/service_link_config DOMAIN service-link LIBRARIES revisor_native_cli OpenSSL::Crypto)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   endif()
   if(REVISOR_NATIVE_SQLITE AND REVISOR_NATIVE_SYSTEM_SQLITE)
