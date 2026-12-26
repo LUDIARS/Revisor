@@ -59,6 +59,11 @@ public:
     std::vector<celeritas::ChainEntrance> entrances();
     /** Before start(): a chain the last run of the server left under way. */
     void resume(const portus::ChainRecord& record);
+    /**
+     * The request that started the chain a ReadChain asks for, when the last run of the server left it and no one has
+     * taken it up yet. Entering it again, with the reply of the ReadChain, answers with the chain as it stands.
+     */
+    std::optional<celeritas::Request> left_request(const celeritas::Request& read);
     /** Before the first request. */
     void start(celeritas::ChainService::Advance advance);
     /** The reviews go on. May be called again. */

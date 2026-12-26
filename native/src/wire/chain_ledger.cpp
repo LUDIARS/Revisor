@@ -29,6 +29,15 @@ constexpr const char* kJobSchema =
     "  PRIMARY KEY (service, chain, call)\n"
     ")";
 
+constexpr const char* kRequestSchema =
+    "CREATE TABLE IF NOT EXISTS service_chain_requests (\n"
+    "  service TEXT NOT NULL,\n"
+    "  chain TEXT NOT NULL,\n"
+    "  call TEXT NOT NULL,\n"
+    "  params TEXT NOT NULL,\n"
+    "  PRIMARY KEY (service, chain, call)\n"
+    ")";
+
 /** The file whose holder has the ledger of the DB, however the path of the DB was written. */
 std::string owner_path(const std::string& state_path, const store::DbTarget& target) {
     return lapilli::fs::to_utf8(std::filesystem::weakly_canonical(lapilli::fs::from_utf8(target.path.value_or(state_path)))) + ".service-chains";
@@ -50,6 +59,7 @@ ChainLedger::ChainLedger(const std::string& state_path, const store::DbTarget& t
     db_ = store::open_revisor_db(state_path, target);
     db_->exec(kSchema);
     db_->exec(kJobSchema);
+    db_->exec(kRequestSchema);
 }
 
 void ChainLedger::save(const portus::ChainRecord& record) {
@@ -57,12 +67,36 @@ void ChainLedger::save(const portus::ChainRecord& record) {
     db_->exec("INSERT INTO service_chains (service, chain, call, record) VALUES (?, ?, ?, ?)\n"
               "ON CONFLICT (service, chain, call) DO UPDATE SET record = excluded.record",
               {record.key.service, record.key.chain, record.key.call, portus::to_json(record).dump()});
+    if (record.finished_at_ms) forget_request(record.key);
 }
 
 void ChainLedger::forget(const portus::ChainKey& key) {
     const std::lock_guard lock(mutex_);
     db_->exec("DELETE FROM service_chains WHERE service = ? AND chain = ? AND call = ?", {key.service, key.chain, key.call});
     db_->exec("DELETE FROM service_chain_jobs WHERE service = ? AND chain = ? AND call = ?", {key.service, key.chain, key.call});
+    forget_request(key);
+}
+
+void ChainLedger::forget_request(const portus::ChainKey& key) {
+    db_->exec("DELETE FROM service_chain_requests WHERE service = ? AND chain = ? AND call = ?", {key.service, key.chain, key.call});
+}
+
+void ChainLedger::remember_request(const portus::ChainKey& key, const portus::Json& params) {
+    const std::lock_guard lock(mutex_);
+    db_->exec("INSERT OR REPLACE INTO service_chain_requests (service, chain, call, params) VALUES (?, ?, ?, ?)",
+              {key.service, key.chain, key.call, params.dump()});
+}
+
+std::optional<portus::Json> ChainLedger::request_of(const portus::ChainKey& key) {
+    std::unique_lock lock(mutex_);
+    const auto rows = db_->query("SELECT params FROM service_chain_requests WHERE service = ? AND chain = ? AND call = ?", {key.service, key.chain, key.call});
+    lock.unlock();
+    if (rows.empty()) return std::nullopt;
+    try {
+        return portus::Json::parse(rows.front().text("params"));
+    } catch (const portus::JsonError&) {
+        return std::nullopt;
+    }
 }
 
 void ChainLedger::remember_job(const portus::ChainKey& key, const std::string& job_id) {

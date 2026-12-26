@@ -88,6 +88,24 @@ void ReviewOrders::resume(const portus::ChainRecord& record) {
     resumable_.emplace(record.key, record);
 }
 
+std::optional<celeritas::Request> ReviewOrders::left_request(const celeritas::Request& read) {
+    const auto wanted = portus::parse_read_chain(read.params).value;
+    if (!wanted) return std::nullopt;
+    const portus::ChainKey key{.service = read.caller.service, .chain = wanted->chain, .call = wanted->call};
+    celeritas::Request request{.caller = read.caller, .received_at = read.received_at};
+    {
+        const std::lock_guard lock(mutex_);
+        const auto left = resumable_.find(key);
+        if (left == resumable_.end() || left->second.subject != read.caller.subject.value_or(std::string())) return std::nullopt;
+        request.operation = left->second.operation;
+        request.contract_version = left->second.contract_version;
+    }
+    auto params = ledger_.request_of(key);
+    if (!params) return std::nullopt;
+    request.params = *std::move(params);
+    return request;
+}
+
 void ReviewOrders::start(celeritas::ChainService::Advance advance) {
     advance_ = std::move(advance);
     runner_ = std::thread([this] { run(); });
@@ -165,6 +183,7 @@ std::optional<celeritas::Refusal> ReviewOrders::check(bool submission, const cel
 void ReviewOrders::begin(bool submission, const portus::ChainKey& key, const celeritas::Request& request) {
     Order order = read(submission, request.params);
     order.key = key;
+    ledger_.remember_request(key, request.params);
     std::optional<std::int64_t> started;
     {
         const std::lock_guard lock(mutex_);

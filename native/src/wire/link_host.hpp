@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace revisor::wire {
 
@@ -52,6 +53,8 @@ public:
 private:
     std::unique_ptr<celeritas::ChainService> make_service();
     void take_back(const portus::ChainRecord& record);
+    /** A ReadChain of a review that the last run of the server left takes it up again, as the request that started it does. */
+    void take_up_when_read(std::vector<celeritas::Operation>& operations);
 
     const Log log_;
     ChainLedger ledger_;

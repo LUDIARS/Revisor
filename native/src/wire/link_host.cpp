@@ -4,7 +4,9 @@
 #include <portus/util.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <exception>
+#include <map>
 #include <utility>
 
 namespace revisor::wire {
@@ -25,6 +27,7 @@ LinkHost::LinkHost(LinkHostOptions options)
     for (celeritas::ChainEntrance& query : queries_.entrances()) entrances.push_back(std::move(query));
     std::vector<celeritas::Operation> operations = chains_->operations(std::move(entrances));
     for (const portus::ChainRecord& record : ledger_.load()) take_back(record);
+    take_up_when_read(operations);
     for (celeritas::Operation& write : write_operations(std::move(options.writes), options.reads, writers_, options.log)) operations.push_back(std::move(write));
     for (celeritas::Operation& read : read_operations(std::move(options.reads), options.log)) operations.push_back(std::move(read));
     merges_.start(ends_.watching(chains_->advancer()));
@@ -50,6 +53,24 @@ void LinkHost::take_back(const portus::ChainRecord& record) {
         break;
     }
     ledger_.forget(record.key);
+}
+
+void LinkHost::take_up_when_read(std::vector<celeritas::Operation>& operations) {
+    using Handle = decltype(celeritas::Operation::handle);
+    std::map<std::uint16_t, Handle> starts;
+    for (const celeritas::Operation& operation : operations) {
+        for (const portus::ChainOperation& declared : {ReviewOrders::submit_declaration(), ReviewOrders::review_declaration()}) {
+            if (operation.number == declared.operation) starts.emplace(operation.number, operation.handle);
+        }
+    }
+    for (celeritas::Operation& operation : operations) {
+        if (operation.number != portus::kReadChainOperation) continue;
+        operation.handle = [this, starts = std::move(starts), read = std::move(operation.handle)](celeritas::Request&& request, const celeritas::Reply& reply) {
+            if (auto left = reviews_.left_request(request)) return starts.at(left->operation)(*std::move(left), reply);
+            read(std::move(request), reply);
+        };
+        return;
+    }
 }
 
 std::unique_ptr<celeritas::ChainService> LinkHost::make_service() {
