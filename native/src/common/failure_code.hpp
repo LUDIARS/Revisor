@@ -30,6 +30,8 @@ inline constexpr const char* push_rejected = "REVISOR_PUSH_REJECTED";
 inline constexpr const char* head_changed = "REVISOR_HEAD_CHANGED";
 /** The head or the base of a submission cannot be read. */
 inline constexpr const char* head_not_found = "REVISOR_HEAD_NOT_FOUND";
+/** A version given to a read of the changes is not one of the repository. */
+inline constexpr const char* revision_not_found = "REVISOR_REVISION_NOT_FOUND";
 /** The submission touches the version file, which only a release does. */
 inline constexpr const char* version_changed = "REVISOR_VERSION_CHANGED";
 /** The turn to publish did not come in time. */

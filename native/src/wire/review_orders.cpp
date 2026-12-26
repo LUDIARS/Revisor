@@ -1,16 +1,15 @@
 // Domain: service-link
 #include "wire/review_orders.hpp"
 
-#include "common/failure_code.hpp"
 #include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/js_value.hpp"
 #include "logic/local_contracts.hpp"
+#include "wire/failures.hpp"
 #include "wire/params.hpp"
 #include "worker/local_reporter.hpp"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <string_view>
 #include <utility>
@@ -28,29 +27,6 @@ namespace {
 constexpr std::chrono::milliseconds kJournalInterval{200};
 /** The unit numbers are the order in which they are added: "accept" is the first below the root. */
 constexpr const char* kAccept = ".1";
-
-struct Known {
-    std::string_view code;
-    ErrorCode number;
-    const char* kind;
-};
-constexpr std::array<Known, 10> kKnown{{
-    {failure_code::repository_not_found, ErrorCode::RepositoryNotFound, "repository-not-found"},
-    {failure_code::base_mismatch, ErrorCode::BaseMismatch, "base-mismatch"},
-    {failure_code::fast_lane_unavailable, ErrorCode::FastLaneUnavailable, "fast-lane-unavailable"},
-    {failure_code::local_pr_not_found, ErrorCode::LocalPrNotFound, "local-pr-not-found"},
-    {failure_code::pr_not_open, ErrorCode::PrNotOpen, "pr-not-open"},
-    {failure_code::pr_already_merged, ErrorCode::PrAlreadyMerged, "pr-already-merged"},
-    {failure_code::review_in_progress, ErrorCode::ReviewInProgress, "review-in-progress"},
-    {failure_code::merge_in_progress, ErrorCode::MergeInProgress, "merge-in-progress"},
-    {failure_code::head_not_found, ErrorCode::InvalidArgument, "head-not-found"},
-    {failure_code::version_changed, ErrorCode::InvalidArgument, "version-changed"},
-}};
-
-const Known* known(const std::string& code) {
-    const auto found = std::ranges::find(kKnown, std::string_view(code), &Known::code);
-    return found == kKnown.end() ? nullptr : &*found;
-}
 
 bool in_flight(const Record& record) {
     const std::string status = text_of(record, "checkStatus");
@@ -180,7 +156,7 @@ std::optional<celeritas::Refusal> ReviewOrders::check(bool submission, const cel
     } catch (const Refused& refused) {
         return to_refusal(refused);
     } catch (const js::ThrownError& error) {
-        const Known* found = known(error.code());
+        const KnownFailure* found = known_failure(error.code());
         if (found == nullptr) throw;
         return to_refusal(Refused(found->number, false, error.what()));
     }
@@ -246,7 +222,7 @@ void ReviewOrders::run(const Order& order) {
     } catch (const std::exception& error) {
         log_("Revisor service link: a review was not started: " + std::string(error.what()));
     }
-    const Known* found = known(code);
+    const KnownFailure* found = known_failure(code);
     const ChainProblem problem{found != nullptr ? found->kind : order.submission ? "accept-failed" : "review-not-started", found == nullptr, std::nullopt};
     (void)advance_(order.key, [&](ChainTree& tree, std::int64_t now) {
         if (order.submission) {

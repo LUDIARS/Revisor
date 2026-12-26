@@ -4,6 +4,7 @@
 #include "cli/config_store.hpp"
 #include "cli/local_pr_commands.hpp"
 #include "cli/simple_commands.hpp"
+#include "common/failure_code.hpp"
 #include "common/js_date.hpp"
 #include "common/js_json.hpp"
 #include "common/js_ops.hpp"
@@ -158,6 +159,31 @@ Json sync_package_version(const std::string& root_path, const std::string& versi
     return Json{{"synced", true}, {"from", from}, {"to", version}};
 }
 
+namespace {
+
+/** `git log` of the range. A failure that comes from a version the caller named has a code. */
+std::string log_of_changes(const std::string& root, const std::string& range, const std::vector<std::string>& named) {
+    for (const std::string& version : named) {
+        if (version.starts_with('-')) throw worker::WorkspaceError("this is not the name of a version", std::nullopt, "Error", failure_code::invalid_argument);
+    }
+    try {
+        return worker::git(root, {"log", "--format=%H%x09%s", range});
+    } catch (const worker::WorkspaceError& error) {
+        if (!error.exit_code() || !error.code().empty()) throw;
+        for (const std::string& version : named) {
+            try {
+                (void)worker::git(root, {"rev-parse", "--verify", "--quiet", version + "^{commit}"});
+            } catch (const worker::WorkspaceError& missing) {
+                if (!missing.exit_code()) break;
+                throw worker::WorkspaceError(error.what(), error.exit_code(), error.name(), failure_code::revision_not_found);
+            }
+        }
+        throw;
+    }
+}
+
+} // namespace
+
 Json collect_repository_changes(const Json& repository, const std::optional<std::string>& from,
                                 const std::optional<std::string>& to, const Json& pull_requests, const ListTags& list_tags) {
     const std::string root = js::to_string(js::get(&repository, "rootPath"));
@@ -167,7 +193,10 @@ Json collect_repository_changes(const Json& repository, const std::optional<std:
     const std::optional<std::string> previous = from ? from : latest_release_tag(list_tags(root, base_ref));
     // `from` may be "": Node keeps it (??) and then treats it as falsy.
     const bool has_previous = previous && !previous->empty();
-    const std::string log = worker::git(root, {"log", "--format=%H%x09%s", has_previous ? *previous + ".." + target : target});
+    std::vector<std::string> named;
+    if (from && has_previous) named.push_back(*from);
+    if (to) named.push_back(*to);
+    const std::string log = log_of_changes(root, has_previous ? *previous + ".." + target : target, named);
     Json commits = Json::array();
     std::vector<ReleaseChange> changes;
     std::set<std::string> shas;

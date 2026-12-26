@@ -22,9 +22,8 @@ updated: 2026-12-25
 書式は AIFormat の [FORMAT_API.md](https://github.com/LUDIARS/AIFormat/blob/main/FORMAT_API.md) に従う。対象は C++ 版 (`native/`) とし、
 Node 版に新しい口は足さない。
 
-- **定義は次の形、「今の口」は動いている形**である。サービス間 transport は、C++ 版で [`local-pr.list`](./local-pr.md#local-prlist) と
-  [`local-pr.read`](./local-pr.md#local-prread)、[`local-pr.submit`](./local-pr.md#local-prsubmit)、
-  [`local-pr.review`](./local-pr.md#local-prreview)、[`local-pr.merge`](./local-pr.md#local-prmerge) を受ける ([service-link.md](./service-link.md)。設定しなければ開かない)。画面の口でチェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
+- **定義は次の形、「今の口」は動いている形**である。サービス間 transport は、C++ 版が、下の一覧で番号の付いた操作だけを受ける
+  ([service-link.md](./service-link.md)。設定しなければ開かない)。画面の口でチェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
   [`local-pr.review`](./local-pr.md#今の実装-c-版の画面の口) だけである。どの定義も、切り替えが済むまで
   今の口を残す。消すのは、使う相手が全部移ったことを確かめ、K.M. の了承を得た後とする。
 - `/v1/…` は CLI とほかのサービス、`/api/…` は画面の口で、同じ仕事が二つに分かれている物が多い。定義は一つにまとめた。
@@ -37,18 +36,18 @@ Node 版に新しい口は足さない。
 
 | 名前 | 口 | 答え方 | `waitMs` / `timeoutMs` | 副作用 | 使う相手 |
 |---|---|---|---|---|---|
-| [`local-pr.submit`](./local-pr.md#local-prsubmit) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs`、`POST /api/local-prs` | チェーン | 1000 / 36000000 | あり | `concordia`、`browser`、`cli` |
-| [`local-pr.review`](./local-pr.md#local-prreview) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/retry`、`POST /v1/local-prs/:id/force-retry`、`POST /api/local-prs/:id/retry` (C++ 版は、本文に `ctx` があればチェーンで返す) | チェーン | 1000 / 35160000 | あり | `concordia`、`browser`、`cli` |
-| [`local-pr.merge`](./local-pr.md#local-prmerge) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/merge`、`POST /v1/local-prs/:id/bypass-merge`、`POST /api/local-prs/:id/merge` | チェーン | 1000 / 4500000 | あり | `concordia`、`browser`、`cli` |
+| [`local-pr.submit`](./local-pr.md#local-prsubmit) | サービス間 transport (`0x0803`)。今は `POST /v1/local-prs`、`POST /api/local-prs` | チェーン | 1000 / 36000000 | あり | `concordia`、`browser`、`cli` |
+| [`local-pr.review`](./local-pr.md#local-prreview) | サービス間 transport (`0x0804`)。今は `POST /v1/local-prs/:id/retry`、`POST /v1/local-prs/:id/force-retry`、`POST /api/local-prs/:id/retry` (C++ 版は、本文に `ctx` があればチェーンで返す) | チェーン | 1000 / 35160000 | あり | `concordia`、`browser`、`cli` |
+| [`local-pr.merge`](./local-pr.md#local-prmerge) | サービス間 transport (`0x0805`)。今は `POST /v1/local-prs/:id/merge`、`POST /v1/local-prs/:id/bypass-merge`、`POST /api/local-prs/:id/merge` | チェーン | 1000 / 4500000 | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.sweep`](./local-pr.md#local-prsweep) | サービス間 transport (未割り当て)。今は `POST /v1/sweep` | チェーン | 1000 / 14400000 | あり | `cli` |
 | [`local-pr.publish-pending`](./local-pr.md#local-prpublish-pending) | サービス間 transport (未割り当て)。今は `POST /v1/publish-pending` | チェーン | 1000 / 3600000 | あり | `cli` |
-| [`local-pr.list`](./local-pr.md#local-prlist) | サービス間 transport (未割り当て)。今は `GET /v1/local-prs`、`GET /api/local-prs` | 単発 | 1000 / - | なし | `concordia`、`memoria`、`augur`、`browser`、`cli` |
-| [`local-pr.read`](./local-pr.md#local-prread) | サービス間 transport (未割り当て)。今は `GET /v1/local-prs/:id`、`GET /v1/local-prs/number/:n`、`GET /api/local-prs/:id` | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
-| [`local-pr.report.read`](./local-pr.md#local-prreportread) | サービス間 transport (未割り当て)。今は `local-pr.read` の応答の中 | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
-| [`local-pr.promote`](./local-pr.md#local-prpromote) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
-| [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
+| [`local-pr.list`](./local-pr.md#local-prlist) | サービス間 transport (`0x0801`)。今は `GET /v1/local-prs`、`GET /api/local-prs` | 単発 | 1000 / - | なし | `concordia`、`memoria`、`augur`、`browser`、`cli` |
+| [`local-pr.read`](./local-pr.md#local-prread) | サービス間 transport (`0x0802`)。今は `GET /v1/local-prs/:id`、`GET /v1/local-prs/number/:n`、`GET /api/local-prs/:id` | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
+| [`local-pr.report.read`](./local-pr.md#local-prreportread) | サービス間 transport (`0x0809`)。今は `local-pr.read` の応答の中 | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
+| [`local-pr.promote`](./local-pr.md#local-prpromote) | サービス間 transport (`0x080a`)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
+| [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (`0x080b`)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.bypass-review.record`](./local-pr.md#local-prbypass-reviewrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/bypass-reviewed` | 単発 | 1000 / - | あり | `cli` |
-| [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
+| [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (`0x080c`)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
 | [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 | [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 
@@ -57,15 +56,15 @@ Node 版に新しい口は足さない。
 | 名前 | 口 | 答え方 | `waitMs` / `timeoutMs` | 副作用 | 使う相手 |
 |---|---|---|---|---|---|
 | [`repository.register`](./repository.md#repositoryregister) | サービス間 transport (未割り当て)。今は `POST /v1/repositories`、`POST /api/repositories` | チェーン | 1000 / 600000 | あり | `browser`、`cli` |
-| [`repository.list`](./repository.md#repositorylist) | サービス間 transport (未割り当て)。今は `GET /v1/repositories`、`GET /api/repositories` | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
+| [`repository.list`](./repository.md#repositorylist) | サービス間 transport (`0x0808`)。今は `GET /v1/repositories`、`GET /api/repositories` | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
 | [`repository.notify.update`](./repository.md#repositorynotifyupdate) | サービス間 transport (未割り当て)。今は `PATCH /v1/repositories/:id/notify` | 単発 | 1000 / - | あり | `cli` |
 | [`repository.workflow.update`](./repository.md#repositoryworkflowupdate) | サービス間 transport (未割り当て)。今は `PATCH /v1/repositories/:id/workflow` | 単発 | 1000 / - | あり | `cli` |
 | [`repository.push-guard.record`](./repository.md#repositorypush-guardrecord) | サービス間 transport (未割り当て)。今は `POST /v1/repositories/:id/push-guard` | 単発 | 1000 / - | あり | `cli` |
-| [`repository.changes.read`](./repository.md#repositorychangesread) | サービス間 transport (未割り当て)。今は `GET /v1/repositories/:id/changes` | チェーン | 1000 / 120000 | なし | 見つかっていない |
+| [`repository.changes.read`](./repository.md#repositorychangesread) | サービス間 transport (`0x0807`)。今は `GET /v1/repositories/:id/changes` | チェーン | 1000 / 120000 | なし | `concordia` |
 | [`release.state.read`](./repository.md#releasestateread) | サービス間 transport (未割り当て)。今は `GET /v1/repositories/:id/release-state`、`GET /api/releases` | チェーン | 1000 / 300000 | なし | `browser`、`cli` |
 | [`release.version.initialize`](./repository.md#releaseversioninitialize) | `POST /api/releases/:id/initialize` | チェーン (HTTPS と WebSocket) | 1000 / 900000 | あり | `browser` |
 | [`release.publish`](./repository.md#releasepublish) | サービス間 transport (未割り当て)。今は `POST /v1/repositories/:id/releases`、`POST /api/releases/:id/publish` | チェーン | 1000 / 1800000 | あり | `browser`、`cli` |
-| [`service.version.read`](./repository.md#serviceversionread) | サービス間 transport (未割り当て)。今は `GET /v1/service-versions` | チェーン | 1000 / 30000 | なし | `concordia` |
+| [`service.version.read`](./repository.md#serviceversionread) | サービス間 transport (`0x0806`)。今は `GET /v1/service-versions` | チェーン | 1000 / 30000 | なし | `concordia` |
 
 ### 承認済み push の受け渡し
 
@@ -148,6 +147,7 @@ Node 版に新しい口は足さない。
 | `REVISOR_REPOSITORY_NOT_FOUND`、`REVISOR_LOCAL_PR_NOT_FOUND` | 登録されていない、PR が無い |
 | `REVISOR_BASE_MISMATCH` | 登録された base と違う |
 | `REVISOR_HEAD_NOT_FOUND`、`REVISOR_VERSION_CHANGED` | 提出の head か base を読めない、リリースだけが変える版の file が変わっている |
+| `REVISOR_REVISION_NOT_FOUND` | 変更の一覧 (`/changes`) の `from` か `to` が、リポジトリに無い版 |
 | `REVISOR_PR_NOT_OPEN`、`REVISOR_PR_ALREADY_MERGED` | もう終わっている。後のほうは、マージ済みの PR をマージしようとしたとき |
 | `REVISOR_NOT_QUEUED`、`REVISOR_FAST_LANE_UNAVAILABLE` | 優先に移せない |
 | `REVISOR_REVIEW_IN_PROGRESS`、`REVISOR_MERGE_IN_PROGRESS` | 審査かマージの途中 |

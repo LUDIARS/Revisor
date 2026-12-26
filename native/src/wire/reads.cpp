@@ -6,6 +6,7 @@
 #include "wire/params.hpp"
 
 #include <portus/cbor.hpp>
+#include <portus/crypto.hpp>
 
 #include <algorithm>
 #include <array>
@@ -155,32 +156,62 @@ std::optional<std::string> id_of_number(const ReadSources& sources, std::int64_t
 
 Json read_pull_request(const ReadSources& sources, const Json& params) {
     known_members(params, {"localPrId", "number"});
-    std::optional<std::string> id = optional_text(params, "localPrId", 96);
-    const std::optional<std::int64_t> number = optional_integer(params, "number", 1, 9007199254740991);
-    if (id.has_value() == number.has_value()) refuse_params("give either localPrId or number");
-    if (number) id = id_of_number(sources, *number);
-    const Record record = id ? sources.pull_request(*id) : Record(nullptr);
-    if (!record.is_object()) throw Refused(ErrorCode::LocalPrNotFound, false, "the pull request was not found");
+    const Record record = named_pull_request(sources, params);
     Json out = to_wire(without_bodies(record));
     if (const Json outline = review_outline(js::get(&record, "reviewReport")); outline.is_object()) out.set("review", outline);
-    if (const auto chain = sources.review_chain(*id)) out.set("reviewChain", *chain);
+    if (const auto chain = sources.review_chain(text_of(record, "id"))) out.set("reviewChain", *chain);
+    return out;
+}
+
+// --- local-pr.report.read --------------------------------------------------------------------------
+
+bool inside_a_character(const std::string& text, std::size_t at) {
+    return at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0U) == 0x80U;
+}
+
+Json read_report(const ReadSources& sources, const Json& params) {
+    known_members(params, {"localPrId", "part", "offset"});
+    const std::string id = required_text(params, "localPrId", 96);
+    const std::string part = required_text(params, "part", 16);
+    if (part != "review" && part != "anatomia") refuse_params("part must be review or anatomia");
+    const auto offset = static_cast<std::size_t>(optional_integer(params, "offset", 0, 9007199254740991).value_or(0));
+    const Record record = sources.pull_request(id);
+    if (!record.is_object()) throw Refused(ErrorCode::LocalPrNotFound, false, "the pull request was not found");
+    const Record* report = js::get(&record, part == "review" ? "reviewReport" : "anatomia");
+    if (js::nullish(report)) throw Refused(ErrorCode::ReportNotReady, true, "the review has not written it yet");
+    const std::string text = lapilli::json::stringify(*report);
+    if (offset > text.size() || inside_a_character(text, offset)) refuse_params("offset is not one that an answer gave");
+    std::size_t end = std::min(text.size(), offset + kMaxPageBytes);
+    while (inside_a_character(text, end)) --end;
+    Json out = Json::object({{"headSha", text_of(record, "headSha")}, {"digest", portus::hex(portus::sha256(text))}, {"text", text.substr(offset, end - offset)}});
+    if (end < text.size()) out.set("next", static_cast<std::int64_t>(end));
     return out;
 }
 
 } // namespace
 
+Record named_pull_request(const ReadSources& sources, const Json& params) {
+    std::optional<std::string> id = optional_text(params, "localPrId", 96);
+    const std::optional<std::int64_t> number = optional_integer(params, "number", 1, 9007199254740991);
+    if (id.has_value() == number.has_value()) refuse_params("give either localPrId or number");
+    if (number) id = id_of_number(sources, *number);
+    Record record = id ? sources.pull_request(*id) : Record(nullptr);
+    if (!record.is_object()) throw Refused(ErrorCode::LocalPrNotFound, false, "the pull request was not found");
+    return record;
+}
+
 std::vector<celeritas::Operation> read_operations(ReadSources sources, const Log& log) {
     std::vector<celeritas::Operation> out;
-    out.push_back(single_call({.number = OperationNumber::LocalPrList,
-                               .callers = {"concordia", "memoria", "augur"},
-                               .at_once = kReadsAtOnce,
-                               .answer = [sources](const Json& params) { return list_pull_requests(sources, params); }},
-                              log));
-    out.push_back(single_call({.number = OperationNumber::LocalPrRead,
-                               .callers = {"concordia"},
-                               .at_once = kReadsAtOnce,
-                               .answer = [sources = std::move(sources)](const Json& params) { return read_pull_request(sources, params); }},
-                              log));
+    const auto add = [&](OperationNumber number, std::vector<std::string> callers, std::function<Json(const Json& params)> answer) {
+        out.push_back(single_call({.number = number, .callers = std::move(callers), .at_once = kReadsAtOnce, .answer = std::move(answer)}, log));
+    };
+    add(OperationNumber::LocalPrList, {"concordia", "memoria", "augur"}, [sources](const Json& params) { return list_pull_requests(sources, params); });
+    add(OperationNumber::LocalPrRead, {"concordia"}, [sources](const Json& params) { return read_pull_request(sources, params); });
+    add(OperationNumber::LocalPrReportRead, {"concordia"}, [sources](const Json& params) { return read_report(sources, params); });
+    add(OperationNumber::RepositoryList, {"concordia"}, [sources = std::move(sources)](const Json& params) {
+        known_members(params, {});
+        return Json::object({{"repositories", to_wire(sources.repositories())}});
+    });
     return out;
 }
 

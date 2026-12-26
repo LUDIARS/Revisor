@@ -547,8 +547,8 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | 審査の本文と解析の結果を、分けて読む |
-| 口 | サービス間 transport (番号は未割り当て)。今は `local-pr.read` の応答と、一覧の `include=reviewReport` に入っている |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x0809` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `local-pr.read` の応答と、一覧の `include=reviewReport` に入っている |
+| 番号と版 | `operation` `0x0809`、`contractVersion` 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
 | 使う相手 | `concordia`、`browser`、`cli` |
@@ -557,25 +557,28 @@ local-pr.publish-pending
 
 要求: `localPrId` (Id、必須)、`part` (`review` か `anatomia`、必須)、`offset` (0 以上の整数、任意)。
 
-応答: `headSha`、`text` (最大 256 KiB)、`next` (続きの `offset`、無ければ省く)。
+応答: `headSha`、`digest` (全文の SHA-256、hex 64 桁)、`text` (最大 256 KiB)、`next` (続きの `offset`、無ければ省く)。
+
+全文は、記録の `reviewReport` か `anatomia` を JSON にした文字列。`offset` は UTF-8 の byte で数え、応答の `next` をそのまま渡す。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
 | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 | PR が無い | 一覧を読み直す |
+| `REVISOR_INVALID_ARGUMENT` | 0 | `offset` が全文より後ろか、文字の途中 | 最初から読み直す |
 | `REVISOR_REPORT_NOT_READY` | 1 | まだ本文が無い | 審査の終わりを待つ |
 
 | 入力・状況 | 期待結果 |
 |---|---|
 | 3 MB の解析 | 12 回ほどに分けて読める。各回は 1 秒以内 |
-| 読む間に審査し直された | `headSha` が変わる。呼び出し元は最初から読み直す |
+| 読む間に審査し直された | `digest` が変わる (同じ head の再審査でも)。呼び出し元は最初から読み直す |
 
 ## local-pr.promote
 
 | 項目 | 内容 |
 |---|---|
 | 目的 | 待っている審査を優先の枠へ移す |
-| 口 | サービス間 transport (番号は未割り当て)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x080a` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` |
+| 番号と版 | `operation` `0x080a`、`contractVersion` 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | 待ち行列の順番と `reviewLane` を変える |
 | 使う相手 | `concordia`、`browser`、`cli` |
@@ -604,25 +607,27 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | マージせずに PR を終える |
-| 口 | サービス間 transport (番号は未割り当て)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x080b` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` |
+| 番号と版 | `operation` `0x080b`、`contractVersion` 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | `closed` と理由を保存し、通知を送る |
 | 使う相手 | `concordia`、`browser`、`cli` |
 | `waitMs` | 1000 |
 | 同時に進める数 | 一覧の「共通の決まり」 |
 
-要求: `localPrId` (Id、必須)、`reason` (文字列、**必須**、空は不可)。
+要求: `localPrId` (Id、必須)、`reason` (文字列、**必須**、空は不可。4 KiB まで)。
 
-応答: `prStatus:文字列`。通知の結果は待たない。
+応答: `prStatus:文字列`。
 
-今の口は、ほかの PR のマージの錠を待ち、通知 (3 秒) を待ってから答える。理由は必須で、無ければ `REVISOR_INVALID_ARGUMENT` で断る。
+今の口と同じく、ほかの PR のマージの錠 (60 秒まで) と通知 (3 秒) を待ってから答える。待つ間も、ほかの操作は進む。
+呼び出し元が先に諦めても取り下げは進むので、出し直しに `REVISOR_PR_NOT_OPEN` が返ったら `local-pr.read` で `closed` を確かめる。理由は必須で、無ければ `REVISOR_INVALID_ARGUMENT` で断る。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
 | `REVISOR_INVALID_ARGUMENT` | 0 | 理由が無い | 理由を付ける |
+| `REVISOR_LOCAL_PR_NOT_FOUND` | 0 | PR が無い | 一覧を読み直す |
 | `REVISOR_PR_NOT_OPEN` | 0 | もう終わっている | 詳細を読む |
-| `REVISOR_REVIEW_IN_PROGRESS`、`REVISOR_MERGE_IN_PROGRESS` | 1 | 審査かマージの途中 | 終わりを待つか、審査を取り消す |
+| `REVISOR_REVIEW_IN_PROGRESS`、`REVISOR_MERGE_IN_PROGRESS` | 0 | 審査かマージの途中 | 終わりを待つか、審査を取り消す |
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -662,8 +667,8 @@ local-pr.publish-pending
 | 項目 | 内容 |
 |---|---|
 | 目的 | Augur が、受理したテスト実行を PR に付ける |
-| 口 | サービス間 transport (番号は未割り当て)。今は `POST /v1/local-prs/:id/verification` (workflow token。C++ 版だけ)、`POST /api/local-prs/:id/verification` (画面の印) |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x080c` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `POST /v1/local-prs/:id/verification` (workflow token。C++ 版だけ)、`POST /api/local-prs/:id/verification` (画面の印) |
+| 番号と版 | `operation` `0x080c`、`contractVersion` 1 |
 | 認証と認可 | `augur` のサービスの資格だけ |
 | 副作用 | `externalVerification` を上書きする |
 | 使う相手 | `augur` |
@@ -687,8 +692,8 @@ local-pr.publish-pending
 | 入力・状況 | 期待結果 |
 |---|---|
 | 今の head の受理済みの実行 | 記録する。動作確認の保留が解ける |
-| 古い head | `REVISOR_HEAD_CHANGED`。記録しない |
-| 同じ `runId` を二度送る | 同じ中身なら同じ答え |
+| 古い head | `REVISOR_STALE_REVIEW`。記録しない |
+| 同じ `runId` を二度送る | 同じ中身なら同じ答え。`recordedAt` も変わらない |
 
 ## local-pr.files.list
 

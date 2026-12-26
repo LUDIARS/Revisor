@@ -251,7 +251,8 @@ std::optional<int> parse_port(const std::vector<std::string>& args) {
 
 /** Opens the link between services when `revisor config service-link` was set, and leaves it shut otherwise. */
 std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLinkConfig> config, const cli::Env& env, const std::string& state_path,
-                                                  server::StoreServices& services, service::ReviewLanes& context, chain::ReviewChains& chains) {
+                                                  const std::string& cwd, server::StoreServices& services, service::ReviewLanes& context,
+                                                  chain::ReviewChains& chains) {
     if (!config) return nullptr;
     const auto pull_request = [&services](const std::string& id) { return services.call("localPrService.getPullRequest", Json::array({id})); };
     wire::LinkHostOptions options;
@@ -261,6 +262,7 @@ std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLink
     options.reads.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
     options.reads.pull_request = pull_request;
     options.reads.review_chain = [&chains](const std::string& id) { return chains.current(id); };
+    options.reads.repositories = [&services] { return services.call("localPrService.listRepositories", Json::array()); };
     options.merges.pull_request = pull_request;
     options.merges.merging = [&context](const std::string& id) { return context.merging(id); };
     options.merges.merge = [&context](const std::string& id, const Json& merge_options, merge::MergeProgress& progress) {
@@ -286,6 +288,34 @@ std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLink
     };
     options.reviews.retry = [&context](const std::string& id, const Json& retry_options) {
         return context.call("localPrService.retryPullRequest", Json::array({id, retry_options})).value_or(Json());
+    };
+    options.queries.repository = [&services](const std::string& id) -> Json {
+        for (const Json& repository : services.call("localPrService.store.listRepositories", Json::array())) {
+            if (js::equals(js::get(&repository, "id"), id) || js::equals(js::get(&repository, "repository"), id)) return repository;
+        }
+        return nullptr;
+    };
+    options.queries.changes = [&context](const Json& repository, const std::optional<std::string>& from, const std::optional<std::string>& to) {
+        Json input = {{"repository", repository}, {"from", nullptr}, {"to", nullptr}};
+        if (from) input["from"] = *from;
+        if (to) input["to"] = *to;
+        return context.call("collectRepositoryChanges", Json::array({input})).value_or(Json());
+    };
+    options.queries.versions = [&services, &context, cwd](const std::string& service) {
+        const Json input = {{"services", Json::array({service})}, {"cwd", cwd},
+                            {"repositories", services.call("localPrService.store.listRepositories", Json::array())}};
+        return collect_versions(context, Json::array({input})).at(0);
+    };
+    options.writes.promote = [&context](const std::string& id, const std::optional<std::string>& session_id) {
+        Json promotion = {{"sessionId", nullptr}};
+        if (session_id) promotion["sessionId"] = *session_id;
+        return context.call("localPrService.promotePullRequest", Json::array({id, promotion})).value_or(Json());
+    };
+    options.writes.close = [&context](const std::string& id, const std::string& reason) {
+        return context.call("localPrService.closePullRequest", Json::array({id, Json{{"reason", reason}}})).value_or(Json());
+    };
+    options.writes.record_verification = [&services](const std::string& id, const Json& verification) {
+        return services.call("localPrService.recordExternalVerification", Json::array({id, verification}));
     };
     options.log = log_line;
     // Only for servers that run side by side in a test; both names are the services' codes otherwise.
@@ -442,7 +472,7 @@ int run_serve(const std::vector<std::string>& args) {
             log_line("Revisor writes no notices for Concordia: no key is configured (revisor config concordia-notice-token set --stdin).");
         }
 
-        const std::unique_ptr<wire::LinkHost> link = open_service_link(std::move(link_config), env, state.path(), services, context, chains);
+        const std::unique_ptr<wire::LinkHost> link = open_service_link(std::move(link_config), env, state.path(), cwd, services, context, chains);
 
         std::signal(SIGINT, on_stop_signal);
         std::signal(SIGTERM, on_stop_signal);
