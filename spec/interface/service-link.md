@@ -8,6 +8,7 @@ status: implemented
 related:
   - ./README.md
   - ./local-pr.md
+  - ./repository.md
   - ./cli.md
 updated: 2026-12-26
 ---
@@ -58,6 +59,15 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x0803` | [`local-pr.submit`](./local-pr.md#local-prsubmit) (チェーン) | `concordia` |
 | `0x0804` | [`local-pr.review`](./local-pr.md#local-prreview) (チェーン) | `concordia` |
 | `0x0805` | [`local-pr.merge`](./local-pr.md#local-prmerge) (チェーン) | `concordia` |
+| `0x0806` | [`service.version.read`](./repository.md#serviceversionread) (チェーン) | `concordia` |
+| `0x0807` | [`repository.changes.read`](./repository.md#repositorychangesread) (チェーン) | `concordia` |
+| `0x0808` | [`repository.list`](./repository.md#repositorylist) | `concordia` |
+| `0x0809` | [`local-pr.report.read`](./local-pr.md#local-prreportread) | `concordia` |
+| `0x080a` | [`local-pr.promote`](./local-pr.md#local-prpromote) | `concordia` |
+| `0x080b` | [`local-pr.close`](./local-pr.md#local-prclose) | `concordia` |
+| `0x080c` | [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | `augur` |
+
+ほかの操作は、画面と CLI だけが使い、呼ぶサービスが無いので、ここに載せない。`quiz.…` も、C++ 版の Concordia は呼んでいない。
 
 | `code` | 名前 | `retryable` |
 |---|---|---|
@@ -76,12 +86,14 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x080d` | `REVISOR_REVIEW_IN_PROGRESS` | 0 |
 | `0x080e` | `REVISOR_FAST_LANE_UNAVAILABLE` | 0 |
 | `0x080f` | `REVISOR_BASE_MISMATCH` | 0 |
+| `0x0810` | `REVISOR_NOT_QUEUED` | 0 |
+| `0x0811` | `REVISOR_REPORT_NOT_READY` | 1 |
 
 ## チェーン
 
 チェーンの操作は、`ReadChain` と `CancelChain` も受ける。封筒と番号は AIFormat の
 [ステートフルプロセスチェーン](https://github.com/LUDIARS/AIFormat/blob/main/protocol/stateful-process-chain.md) のとおり。受け付けたチェーンは、状態 DB の
-表 `service_chains` に置き、`retainMs` の間残す。一つの DB のチェーンは、一度に一つのプロセスだけが持つ。
+表 `service_chains` に置き、`retainMs` の間残す (読むだけの `service.version.read` と `repository.changes.read` は、メモリにだけ置く)。一つの DB のチェーンは、一度に一つのプロセスだけが持つ。
 同じ `chain` で送り直すと、PR がその後どう変わっていても、前に受け付けたチェーンの今の姿を返す。
 
 再起動の時に途中だったチェーンは、操作によって次のようになる。
@@ -90,6 +102,7 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 |---|---|
 | `local-pr.merge` | `interrupted` で終わったものとして読める |
 | `local-pr.submit`、`local-pr.review` | 審査は別のプロセスで続いている。`ReadChain` は `CHAIN_NOT_FOUND` を返すので、同じ `chain` で同じ要求を出し直すと、続きを読める。中身の違う要求は `CHAIN_CONFLICT` |
+| `service.version.read`、`repository.changes.read` | 残らない。もう一度頼む |
 
 ## 値の形
 

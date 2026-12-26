@@ -17,27 +17,35 @@ constexpr std::uint16_t number(ErrorCode code) { return static_cast<std::uint16_
 /** One of the places of an operation, for as long as a request runs. */
 class Seat {
 public:
-    Seat(std::atomic<std::size_t>& taken, std::size_t limit) : taken_(taken) {
-        if (taken_.fetch_add(1) < limit) return;
-        --taken_;
+    Seat(std::shared_ptr<std::atomic<std::size_t>> taken, std::size_t limit) : taken_(std::move(taken)) {
+        if (taken_->fetch_add(1) < limit) return;
+        --*taken_;
         throw Refused(ErrorCode::Busy, true, "too many requests of this kind; try again shortly");
     }
-    ~Seat() { --taken_; }
+    ~Seat() { --*taken_; }
     Seat(const Seat&) = delete;
     Seat& operator=(const Seat&) = delete;
 
 private:
-    std::atomic<std::size_t>& taken_;
+    const std::shared_ptr<std::atomic<std::size_t>> taken_;
 };
 
-std::string answer_of(const SingleCall& call, std::atomic<std::size_t>& taken, const celeritas::Request& request) {
-    if (std::ranges::find(call.callers, request.caller.service) == call.callers.end()) {
-        throw Refused(ErrorCode::Forbidden, false, "the service is not a caller of this operation");
-    }
-    const Seat seat(taken, call.at_once);
+std::string answer_of(const SingleCall& call, const celeritas::Request& request) {
     portus::CborEncoded body = portus::cbor_encode(call.answer(request.params));
     if (!body.bytes) throw std::runtime_error(std::string("cannot encode the answer: ") + portus::to_string(body.failure));
     return *std::move(body.bytes);
+}
+
+/** Runs `act`, and answers what it throws. */
+void answering(const celeritas::Reply& reply, std::uint16_t operation, const Log& log, const std::function<void()>& act) {
+    try {
+        act();
+    } catch (const Refused& refused) {
+        reply.refuse(to_refusal(refused));
+    } catch (const std::exception& error) {
+        log("Revisor service link: operation " + std::to_string(operation) + " failed: " + error.what());
+        reply.refuse({.code = number(ErrorCode::Internal), .retryable = true, .message = "internal error"});
+    }
 }
 
 } // namespace
@@ -63,16 +71,21 @@ celeritas::Operation single_call(SingleCall call, Log log) {
     out.number = static_cast<std::uint16_t>(call.number);
     out.contract_versions = {kContractVersion};
     out.errors = contract_errors();
-    out.handle = [call = std::move(call), log = std::move(log), taken = std::make_shared<std::atomic<std::size_t>>(0)](
-                     celeritas::Request&& request, const celeritas::Reply& reply) {
-        try {
-            reply.finish(answer_of(call, *taken, request));
-        } catch (const Refused& refused) {
-            reply.refuse(to_refusal(refused));
-        } catch (const std::exception& error) {
-            log("Revisor service link: operation " + std::to_string(request.operation) + " failed: " + error.what());
-            reply.refuse({.code = number(ErrorCode::Internal), .retryable = true, .message = "internal error"});
-        }
+    out.handle = [call = std::make_shared<const SingleCall>(std::move(call)), log = std::move(log),
+                  taken = std::make_shared<std::atomic<std::size_t>>(0)](celeritas::Request&& request, const celeritas::Reply& reply) {
+        answering(reply, request.operation, log, [&] {
+            if (std::ranges::find(call->callers, request.caller.service) == call->callers.end()) {
+                throw Refused(ErrorCode::Forbidden, false, "the service is not a caller of this operation");
+            }
+            const auto seat = std::make_shared<const Seat>(taken, call->at_once);
+            if (call->crew == nullptr) {
+                reply.finish(answer_of(*call, request));
+                return;
+            }
+            call->crew->post([call, log, seat, request = std::move(request), reply] {
+                answering(reply, request.operation, log, [&] { reply.finish(answer_of(*call, request)); });
+            });
+        });
     };
     return out;
 }

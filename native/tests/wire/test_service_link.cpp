@@ -22,6 +22,8 @@ using Record = lapilli::Json;
 namespace {
 
 constexpr auto kList = static_cast<std::uint16_t>(wire::OperationNumber::LocalPrList);
+constexpr auto kReport = static_cast<std::uint16_t>(wire::OperationNumber::LocalPrReportRead);
+constexpr auto kRepositories = static_cast<std::uint16_t>(wire::OperationNumber::RepositoryList);
 constexpr auto kRead = static_cast<std::uint16_t>(wire::OperationNumber::LocalPrRead);
 
 Record pull_request(int number, const std::string& status, std::size_t body = 10) {
@@ -59,6 +61,7 @@ struct Fixture {
             return nullptr;
         };
         sources.review_chain = [](const std::string& id) { return id == "pr-01" ? std::optional<std::string>("c-1") : std::nullopt; };
+        sources.repositories = [] { return Record::array({{{"id", "r-1"}, {"repository", "owner/name"}, {"testCases", Record::array()}}}); };
         const wire::Log log = [this](const std::string& line) {
             const std::lock_guard lock(mutex);
             logged += line + "\n";
@@ -124,6 +127,50 @@ LAPILLI_TEST("a registered service reads one pull request, without the analysis 
     LAPILLI_CHECK(code(broken) == number(wire::ErrorCode::Internal) && broken.refused->message.find("secret") == std::string::npos);
     const std::lock_guard lock(f.mutex);
     LAPILLI_CHECK(f.logged.find("database is locked") != std::string::npos);
+}
+
+LAPILLI_TEST("a report comes in parts that end between characters, and says when it is not there yet") {
+    Fixture f;
+    Record record = pull_request(1, "open");
+    std::string text;
+    for (int i = 0; i < 200'000; ++i) text += "審";
+    record["reviewReport"] = {{"version", 1}, {"text", text}};
+    record["anatomia"] = nullptr;
+    f.records.push_back(record);
+    const auto concordia = f.caller("concordia");
+    f.open();
+    const auto part = [&](Json params) {
+        params.set("localPrId", "pr-01");
+        return concordia->call_once_known(f.request(*concordia, kReport, params));
+    };
+    std::string all;
+    Json params = Json::object({{"part", "review"}});
+    int parts = 0;
+    for (; parts < 9; ++parts) {
+        const celeritas::Answer answer = part(params);
+        LAPILLI_CHECK(answer.body && answer.body->at("headSha") == Json(std::string(40, 'a')) && answer.body->at("digest").as_string().size() == 64);
+        if (!answer.body) return;
+        LAPILLI_CHECK(answer.body->at("text").as_string().size() <= 256 * 1024);
+        all += answer.body->at("text").as_string();
+        const Json* next = answer.body->find("next");
+        if (next == nullptr) break;
+        params.set("offset", *next);
+    }
+    LAPILLI_CHECK(parts == 2 && Record::parse(all) == record["reviewReport"]);
+    const celeritas::Answer early = part(Json::object({{"part", "anatomia"}}));
+    LAPILLI_CHECK(code(early) == number(wire::ErrorCode::ReportNotReady) && early.refused->retryable);
+    for (const Json& wrong : {Json::object({{"part", "all"}}), Json::object({{"part", "review"}, {"offset", 23}}), Json::object({{"part", "review"}, {"offset", 9'000'000}})}) {
+        LAPILLI_CHECK(code(part(wrong)) == number(wire::ErrorCode::InvalidArgument));
+    }
+}
+
+LAPILLI_TEST("the registered repositories are the records of the server") {
+    Fixture f;
+    const auto concordia = f.caller("concordia");
+    f.open();
+    const celeritas::Answer answer = concordia->call_once_known(f.request(*concordia, kRepositories, Json::object()));
+    LAPILLI_CHECK(answer.body && answer.body->at("repositories").items().at(0).at("repository") == Json("owner/name"));
+    LAPILLI_CHECK(code(concordia->call(f.request(*concordia, kRepositories, Json::object({{"extra", 1}})))) == number(wire::ErrorCode::InvalidArgument));
 }
 
 LAPILLI_TEST("the list comes newest first, filtered, in pages that end by count or by size") {

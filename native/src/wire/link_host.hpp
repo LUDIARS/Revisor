@@ -5,11 +5,14 @@
 #include "store/db_port.hpp"
 #include "store/revisor_db.hpp"
 #include "wire/chain_ledger.hpp"
+#include "wire/crew.hpp"
 #include "wire/end_watch.hpp"
 #include "wire/merge_chains.hpp"
+#include "wire/query_chains.hpp"
 #include "wire/reads.hpp"
 #include "wire/review_orders.hpp"
 #include "wire/service_link.hpp"
+#include "wire/writes.hpp"
 
 #include <celeritas/chain_service.hpp>
 
@@ -25,6 +28,8 @@ struct LinkHostOptions {
     ReadSources reads;
     MergeSources merges;
     ReviewSources reviews;
+    QuerySources queries;
+    WriteSources writes;
     Log log;
     /** As in ServiceLinkOptions. */
     std::string local_name{};
@@ -54,6 +59,9 @@ private:
     EndWatch ends_;
     MergeChains merges_;
     ReviewOrders reviews_;
+    QueryChains queries_;
+    /** The writes that answer once. */
+    Crew writers_;
     std::unique_ptr<celeritas::ChainService> chains_;
     std::unique_ptr<ServiceLink> link_;
 };

@@ -4,7 +4,7 @@
 //
 //   node native/tests/serve/service-link.mjs --bin <build>/revisor-native
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { bin, checkout, cleanUp, expect, finish, serve } from "./harness.mjs";
@@ -15,6 +15,13 @@ const READ = 0x0802;
 const SUBMIT = 0x0803;
 const REVIEW = 0x0804;
 const MERGE = 0x0805;
+const VERSIONS = 0x0806;
+const CHANGES = 0x0807;
+const REPOSITORIES = 0x0808;
+const REPORT = 0x0809;
+const PROMOTE = 0x080a;
+const CLOSE = 0x080b;
+const VERIFY = 0x080c;
 const free = checkout("Free");
 
 const seed = async (store) => {
@@ -27,7 +34,9 @@ const seed = async (store) => {
   }
   return created;
 };
-const configure = (value) => (environment) => {
+const configure = (value) => (environment, directory) => {
+  // Where the versions of the services are looked up.
+  mkdirSync(join(directory, "Excubitor", "catalog"), { recursive: true });
   // No scanner is installed where this runs.
   const config = JSON.parse(readFileSync(environment.REVISOR_CONFIG_PATH, "utf8"));
   config.settings = { ...config.settings, securityScanEnabled: false };
@@ -40,7 +49,7 @@ const configure = (value) => (environment) => {
 
 // Two services find each other in the runtime directory of their user; the server's environment names none.
 delete process.env.XDG_RUNTIME_DIR;
-const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria"], { stdio: ["pipe", "pipe", "inherit"] });
+const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria", "augur"], { stdio: ["pipe", "pipe", "inherit"] });
 const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]();
 const next = async () => JSON.parse((await lines.next()).value);
 const call = (service, operation, params, chain) => { peer.stdin.write(`${JSON.stringify({ service, operation, params, chain })}\n`); return next(); };
@@ -73,9 +82,36 @@ try {
   expect("an unknown one has its number", (await call("concordia", READ, { localPrId: "none" })).code === 0x0807);
   expect("a service that is not a caller is refused", (await call("memoria", READ, { localPrId: first.id })).code === 0x0803);
 
-  const closed = await open.send("POST", `/v1/local-prs/${first.id}/close`, { reason: "試験" });
+  const registered = await call("concordia", REPOSITORIES, {});
+  const listed = (await open.send("GET", "/v1/repositories")).value.repositories;
+  expect("the registered repositories are those of the HTTP API", JSON.stringify(registered.body?.repositories.map(({ id, repository, rootPath }) => [id, repository, rootPath]))
+    === JSON.stringify(listed.map(({ id, repository, rootPath }) => [id, repository, rootPath])), registered);
+  const range = { repositoryId: listed[0].id, from: free.base, to: free.ready };
+  const changes = await call("concordia", CHANGES, range, "c-changes");
+  const sameRange = (await open.send("GET", `/v1/repositories/${range.repositoryId}/changes?from=${range.from}&to=${range.to}`)).value;
+  expect("the changes are those of the HTTP API", changes.state === "succeeded" && changes.data.commits.length === 1 && changes.data.truncated === false
+    && ["from", "to", "commits", "pullRequests", "markdown", "notice"].every((key) => JSON.stringify(changes.data[key]) === JSON.stringify(sameRange[key])), changes);
+  const lost = await call("concordia", CHANGES, { ...range, to: "none" }, "c-lost");
+  expect("a version that is not there is said", lost.units?.["repository-changes-read"] === "failed revision-not-found none", lost);
+  const unnamed = await open.send("GET", `/v1/repositories/${range.repositoryId}/changes?to=-v1`);
+  expect("what is not the name of a version is refused", unnamed.status === 400 && unnamed.value.code === "REVISOR_INVALID_ARGUMENT", unnamed);
+  const versions = await call("concordia", VERSIONS, { services: ["nobody"] }, "c-versions");
+  expect("a service that nobody knows fails alone", versions.state === "succeeded" && versions.units.service === "failed service-unknown none"
+    && versions.data.failed === 1, versions);
+
+  expect("a report that is not written yet is said", (await call("concordia", REPORT, { localPrId: first.id, part: "review" })).code === 0x0811);
+  expect("a review that does not wait cannot be promoted", (await call("concordia", PROMOTE, { localPrId: first.id })).code === 0x0810);
+  const run = { source: "augur", headSha: first.headSha, runId: "run-1", decision: "accept", by: "tester", at: "2026-12-26T00:00:00.000Z",
+    summary: { total: 1, passed: 1, failed: 0, skipped: 0, error: 0 }, bundle: { kind: "tests", testIds: ["t-1"] }, reportUrl: null, note: null };
+  const verified = await call("augur", VERIFY, { number: first.number, ...run });
+  const noted = (await open.send("GET", `/v1/local-prs/${first.id}`)).value.pullRequest.externalVerification;
+  expect("a verification is recorded", verified.body?.current === true && noted?.recordedAt === verified.body.recordedAt && noted.runId === "run-1", [verified, noted]);
+  expect("the same run again is the same record", JSON.stringify(await call("augur", VERIFY, { number: first.number, ...run })) === JSON.stringify(verified));
+
+  const closed = await call("concordia", CLOSE, { localPrId: first.id, reason: "試験" });
+  expect("a closed one cannot be closed again", (await call("concordia", CLOSE, { localPrId: first.id, reason: "試験" })).code === 0x0809);
   const after = await call("concordia", LIST, { view: "summary", state: "open" });
-  expect("a write is seen by the next read", closed.status === 200 && after.body?.items?.map(({ id }) => id).join() === second.id, [closed, after]);
+  expect("a write is seen by the next read", closed.body?.prStatus === "closed" && after.body?.items?.map(({ id }) => id).join() === second.id, [closed, after]);
 
   // The other one is left; its branch is the ready one. A third PR clashes with what it brings.
   const merge = { localPrId: second.id, headSha: second.headSha, deferPush: true };
@@ -91,6 +127,8 @@ try {
   const clash = await call("concordia", SUBMIT, submission, "c-clash");
   expect("a submission that clashes ends with its verdict", clash.state === "succeeded" && clash.data.checkStatus === "action_required"
     && clash.units.accept === "succeeded committed" && clash.units.review === "succeeded committed" && clash.units.checks === undefined, clash);
+  const report = await call("concordia", REPORT, { localPrId: clash.data.localPrId, part: "review" });
+  expect("its report can be read", report.body?.headSha === clash.data.headSha && Array.isArray(JSON.parse(report.body.text).entries), report);
   const again = await call("concordia", SUBMIT, submission, "c-again");
   expect("the same head again is the same pull request", again.data?.localPrId === clash.data.localPrId && again.units.accept === "succeeded none", again);
   const unknown = await call("concordia", SUBMIT, { ...submission, repository: "Example/None" }, "c-none");
@@ -108,8 +146,8 @@ try {
   await open.stop();
   expect("it stops at once", performance.now() - started < 10_000);
 
-  const refused = await serve("bad", {}, null, (environment) => {
-    configure(setup.config)(environment);
+  const refused = await serve("bad", {}, null, (environment, directory) => {
+    configure(setup.config)(environment, directory);
     process.env.REVISOR_SERVICE_LINK_NAME = "not a name/";
   }).then(() => null, (error) => error.message);
   expect("it does not start when the link cannot open", /exited with 1/.test(refused ?? ""), refused);

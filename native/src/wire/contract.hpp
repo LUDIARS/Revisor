@@ -4,6 +4,8 @@
 // The contract number 0x08 is provisional until AIFormat's registry has it.
 #pragma once
 
+#include "wire/crew.hpp"
+
 #include <celeritas/chain_service.hpp>
 #include <celeritas/operation.hpp>
 #include <portus/json.hpp>
@@ -27,6 +29,13 @@ enum class OperationNumber : std::uint16_t {
     LocalPrSubmit = 0x0803,
     LocalPrReview = 0x0804,
     LocalPrMerge = 0x0805,
+    ServiceVersionRead = 0x0806,
+    RepositoryChangesRead = 0x0807,
+    RepositoryList = 0x0808,
+    LocalPrReportRead = 0x0809,
+    LocalPrPromote = 0x080A,
+    LocalPrClose = 0x080B,
+    LocalPrVerificationRecord = 0x080C,
 };
 
 enum class ErrorCode : std::uint16_t {
@@ -45,6 +54,8 @@ enum class ErrorCode : std::uint16_t {
     ReviewInProgress = 0x080D,
     FastLaneUnavailable = 0x080E,
     BaseMismatch = 0x080F,
+    NotQueued = 0x0810,
+    ReportNotReady = 0x0811,
 };
 
 /** Refuses a request. The message holds no secret, no absolute path and no output of a child process. */
@@ -67,6 +78,8 @@ struct SingleCall {
      * Internal, and only the log has its text.
      */
     std::function<portus::Json(const portus::Json& params)> answer;
+    /** Runs `answer` there when it may wait for other work, which would hold up the link's own threads. Outlives the operation. */
+    Crew* crew = nullptr;
 };
 
 celeritas::Operation single_call(SingleCall call, Log log);

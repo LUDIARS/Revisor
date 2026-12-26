@@ -1,7 +1,8 @@
 // Domain: service-link
 // @spec サービス間の接続
-// local-pr.list and local-pr.read for other services (spec/interface/local-pr.md). The records are the ones the HTTP
-// API answers with; the analysis and the text of the review stay out, and a list comes in pages.
+// The reads that answer once: local-pr.list, local-pr.read and local-pr.report.read (spec/interface/local-pr.md), and
+// repository.list (repository.md). The records are the ones the HTTP API answers with; the analysis and the text of the
+// review stay out of them and come in parts, and a list of pull requests comes in pages.
 #pragma once
 
 #include "wire/contract.hpp"
@@ -25,7 +26,12 @@ struct ReadSources {
     std::function<lapilli::Json(const std::string& id)> pull_request;
     /** The chain of the pull request's review that is under way. */
     std::function<std::optional<std::string>(const std::string& id)> review_chain;
+    /** The registered repositories, with the outline of their proposals. */
+    std::function<lapilli::Json()> repositories;
 };
+
+/** The pull request that `localPrId` or `number` names. Refuses when it is not there, or not exactly one of the two is given. */
+lapilli::Json named_pull_request(const ReadSources& sources, const portus::Json& params);
 
 std::vector<celeritas::Operation> read_operations(ReadSources sources, const Log& log);
 

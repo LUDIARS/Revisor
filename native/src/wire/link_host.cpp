@@ -11,19 +11,25 @@ namespace revisor::wire {
 namespace {
 
 constexpr std::chrono::seconds kLastSaveLimit{5};
+/** A close may wait for a merge; the others go on beside it. */
+constexpr std::size_t kWriters = 4;
 
 } // namespace
 
 LinkHost::LinkHost(LinkHostOptions options)
     : log_(options.log), ledger_(options.state_path, options.target), journal_(options.state_path, options.target),
-      merges_(std::move(options.merges), options.log), reviews_(std::move(options.reviews), ledger_, journal_, options.log), chains_(make_service()) {
+      merges_(std::move(options.merges), options.log), reviews_(std::move(options.reviews), ledger_, journal_, options.log),
+      queries_(std::move(options.queries), options.log), writers_(kWriters), chains_(make_service()) {
     std::vector<celeritas::ChainEntrance> entrances = reviews_.entrances();
     entrances.push_back(merges_.entrance());
+    for (celeritas::ChainEntrance& query : queries_.entrances()) entrances.push_back(std::move(query));
     std::vector<celeritas::Operation> operations = chains_->operations(std::move(entrances));
     for (const portus::ChainRecord& record : ledger_.load()) take_back(record);
+    for (celeritas::Operation& write : write_operations(std::move(options.writes), options.reads, writers_, options.log)) operations.push_back(std::move(write));
     for (celeritas::Operation& read : read_operations(std::move(options.reads), options.log)) operations.push_back(std::move(read));
     merges_.start(ends_.watching(chains_->advancer()));
     reviews_.start(ends_.watching(chains_->advancer()));
+    queries_.start(chains_->advancer()); // nothing of theirs is written
     link_ = std::make_unique<ServiceLink>(ServiceLinkOptions{.config = std::move(options.config),
                                                              .operations = std::move(operations),
                                                              .log = std::move(options.log),
@@ -74,6 +80,8 @@ void LinkHost::stop() {
     if (link_) link_->stop();
     merges_.stop();
     reviews_.stop();
+    queries_.stop();
+    writers_.stop();
     ends_.wait(kLastSaveLimit);
     chains_->stop();
 }

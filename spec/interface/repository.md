@@ -78,8 +78,8 @@ repository.register
 | 項目 | 内容 |
 |---|---|
 | 目的 | 登録済みのリポジトリを読む |
-| 口 | サービス間 transport (番号は未割り当て)。今は `GET /v1/repositories`、`GET /api/repositories` |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x0808` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `GET /v1/repositories`、`GET /api/repositories` |
+| 番号と版 | `operation` `0x0808`、`contractVersion` 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
 | 使う相手 | `concordia`、`browser`、`cli` |
@@ -180,16 +180,16 @@ repository.register
 | 項目 | 内容 |
 |---|---|
 | 目的 | 前のリリースから後の変更を、リリースの文面に使える形で読む |
-| 口 | サービス間 transport (番号は未割り当て)。今は `GET /v1/repositories/:id/changes?from&to` |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x0807` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `GET /v1/repositories/:id/changes?from&to` |
+| 番号と版 | `operation` `0x0807`、`contractVersion` 1 |
 | 認証と認可 | 利用者のいないサービスの資格、または画面の共通の決まり |
 | 副作用 | なし |
-| 使う相手 | 呼び出し元は見つかっていない (外の作業用) |
+| 使う相手 | `concordia` (デプロイの知らせの本文) |
 | `waitMs` / `timeoutMs` / `retainMs` | 1000 / 120000 / 600000 |
 | `durable`、`cancel` | `false`、`cooperative` |
 | 同時に進める数 | 4。超えたら `CHAIN_BUSY` |
 
-要求: `repositoryId` (必須)、`from`、`to` (git の版、任意)。
+要求: `repositoryId` (必須)、`from`、`to` (git の版、任意。版の名前でない値は `REVISOR_INVALID_ARGUMENT`)。
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
@@ -197,7 +197,8 @@ repository.register
 
 深さは 1、単位は根だけ。
 
-応答の `data`: `from, to, commits (1,000 件まで), pullRequests, markdown (256 KiB まで), notice, truncated:真偽`。
+応答の `data`: `from, to, commits (1,000 件、128 KiB まで), pullRequests (500 件、64 KiB まで), markdown (行の切れ目で 48 KiB まで), notice, truncated:真偽`。
+どれかを切ったら `truncated` が真になる。
 
 | `code` | `retryable` | 条件 | 復旧 |
 |---|---|---|---|
@@ -208,14 +209,14 @@ repository.register
 |---|---|
 | 変更が 10 件 | 1 秒以内に `succeeded` |
 | 履歴が長く 5 秒かかる | `pending` の後に push |
-| `from` が無い版 | 根は `revision-not-found` で `failed` |
+| `from` か `to` が、リポジトリに無い版 | 根は `revision-not-found` で `failed` |
 
 | 切り替え | 内容 |
 |---|---|
 | 今の口 | 200 で本文。全体の錠と git を待つ |
-| 今の相手 | 見つかっていない |
+| 今の相手 | Concordia (`native/src/deploy/runtime.cpp`) |
 | 変わること | マージの途中でも読める |
-| 並べて動かす間 | 移る相手がいないことを確かめてから、K.M. の了承を得て消す |
+| 並べて動かす間 | Concordia が移ったことを確かめてから、K.M. の了承を得て消す |
 
 ## release.state.read
 
@@ -388,8 +389,8 @@ release.publish
 | 項目 | 内容 |
 |---|---|
 | 目的 | サービスの、動いている版、手元の版、公開した版を並べて読む |
-| 口 | サービス間 transport (番号は未割り当て)。今は `GET /v1/service-versions?service=` |
-| 版 | 1 |
+| 口 | サービス間 transport の `0x0806` ([service-link.md](./service-link.md)。C++ 版だけ)。今は `GET /v1/service-versions?service=` |
+| 番号と版 | `operation` `0x0806`、`contractVersion` 1 |
 | 認証と認可 | 利用者のいないサービスの資格、または画面の共通の決まり |
 | 副作用 | なし |
 | 使う相手 | `concordia` |
@@ -397,7 +398,7 @@ release.publish
 | `durable`、`cancel` | `false`、`cooperative` |
 | 同時に進める数 | 4。超えたら `CHAIN_BUSY` |
 
-要求: `services` (Id の配列、1〜32 件、必須。省略で全部とはしない)。
+要求: `services` (サービスのコード、プロジェクトのコードかリポジトリの名前の配列、1〜32 件、必須。省略で全部とはしない。`,` は使えない)。
 
 ```text
 service.version.read
@@ -406,7 +407,7 @@ service.version.read
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
-| `service`。`key` はサービスコード | - | 任意 | `running?, disk?, released?:文字列` | `health-unreachable` (再試行可)、`service-unknown` (再試行不可)。`none` | 相手の `/api/health` (`/health`) と、自分 (file) | 0.1 秒、上限 5 秒 |
+| `service`。`key` は頼まれた名前 (Id の形でなければ省く) | - | 任意 | `requested:文字列, services`。`services` は、その名前に当たるサービスの行の配列で、行は今の口の `services` から `cwd` を除いたもの | `health-unreachable` (再試行可。`result` に、分かった版を入れる)、`service-unknown` (再試行不可)。`none` | 相手の `/api/health` (`/health`) と、自分 (file) | 0.1 秒、上限 5 秒 |
 
 深さは 2、最大 33。
 

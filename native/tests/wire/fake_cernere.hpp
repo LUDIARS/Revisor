@@ -208,7 +208,7 @@ public:
 
     celeritas::Answer call(celeritas::Outgoing request) const { return revisor_->call(std::move(request), std::chrono::seconds(20)); }
     /**
-     * Starts a durable chain and waits for its end: { state, data, units: { name: "status[ kind][ effect]" } }, or
+     * Starts a durable chain and waits for its end: { state, data, units: { name: "status[ kind][ effect]" }, results: { key: … } }, or
      * { code } when it was refused, or { lost }. `auth` is asked for each request.
      */
     Json follow(std::uint16_t operation, Json params, const std::string& chain, const std::function<std::string()>& auth) const {
@@ -256,13 +256,15 @@ private:
         if (end == celeritas::ChainEnd::Refused) return Json::object({ { "code", refused ? static_cast<int>(refused->code) : 0 } });
         if (end != celeritas::ChainEnd::Finished) return Json::object({ { "lost", std::string(celeritas::to_string(end)) } });
         Json units = Json::object();
+        Json results = Json::object();
         for (const auto& [id, unit] : call.units()) {
             std::string text = portus::to_string(unit.status);
             if (unit.error) text += " " + unit.error->kind;
             if (unit.effect) text += std::string(" ") + portus::to_string(*unit.effect);
             units.set(unit.name, text);
+            if (!unit.key.empty() && unit.result) results.set(unit.key, *unit.result);
         }
-        Json out = Json::object({ { "state", portus::to_string(call.state()) }, { "units", std::move(units) } });
+        Json out = Json::object({ { "state", portus::to_string(call.state()) }, { "units", std::move(units) }, { "results", std::move(results) } });
         if (call.data()) out.set("data", *call.data());
         return out;
     }
