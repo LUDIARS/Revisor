@@ -189,6 +189,29 @@ LAPILLI_TEST("a server that starts again in the middle goes on with the same cha
     LAPILLI_CHECK(f.submissions == 1);
 }
 
+LAPILLI_TEST("after a restart, reading the chain is enough to go on with it") {
+    Fixture f;
+    f.open();
+    std::future<Json> running = f.ask_aside(kSubmit, kSubmission, "c-1");
+    f.wait_for_submission();
+    f.start_review();
+    std::this_thread::sleep_for(std::chrono::milliseconds(600)); // the caller has seen the review begin
+    f.open();
+    const auto read = [&f](const char* chain, const test::Caller& from) {
+        const Json params = Json::object({{"chain", chain}, {"call", "1"}, {"afterSeq", 0}});
+        return from.call_once_known({.operation = portus::kReadChainOperation, .contract_version = portus::kChainContractVersion,
+                                     .service_auth = f.auth(from), .params = test::encoded(params)});
+    };
+    LAPILLI_CHECK(read("c-2", *f.concordia).refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
+    const auto other = f.caller("nexus");
+    LAPILLI_CHECK(read("c-1", *other).refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
+    LAPILLI_CHECK(read("c-1", *f.concordia).body.has_value());
+    f.pass();
+    LAPILLI_CHECK(running.get().at("state") == Json("succeeded"));
+    LAPILLI_CHECK(read("c-1", *f.concordia).body->at("chainState") == Json("succeeded"));
+    LAPILLI_CHECK(f.submissions == 1);
+}
+
 LAPILLI_TEST("another head takes the place of a submission") {
     Fixture f;
     f.open();
