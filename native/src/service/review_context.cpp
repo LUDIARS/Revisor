@@ -83,6 +83,7 @@ LocalPrServiceOptions default_local_pr_service_options(const cli::Env& env, cons
         request.env = env;
         request.defer_push = call.defer_push;
         request.auto_merge = call.auto_merge;
+        request.progress = call.progress;
         request.allow_system_failure_override = call.allow_system_failure_override;
         request.bypass = call.bypass.is_discarded() ? Json(nullptr) : call.bypass;
         return merge::squash_merge_local_pull_request(request);
@@ -409,6 +410,16 @@ std::optional<Json> ReviewContext::call(std::string_view name, const Json& args)
         }
     }
     return std::nullopt;
+}
+
+Json ReviewContext::merge(const std::string& id, const Json& options, merge::MergeProgress& progress) {
+    std::lock_guard lock(calls_);
+    if (closed_) throw js::ThrownError("Error", "The review context is closed.");
+    try {
+        return service_->merge_pull_request(id, options, &progress);
+    } catch (const worker::WorkspaceError& error) {
+        throw js::ThrownError(error.name(), error.what(), error.code());
+    }
 }
 
 } // namespace revisor::service

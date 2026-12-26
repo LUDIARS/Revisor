@@ -4,13 +4,15 @@
 //
 //   node native/tests/serve/service-link.mjs --bin <build>/revisor-native
 import { execFileSync, spawn } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bin, checkout, cleanUp, expect, finish, serve } from "./harness.mjs";
+import { bin, checkout, cleanUp, expect, finish, serve, waitFor } from "./harness.mjs";
 
 const program = (name) => join(dirname(bin), process.platform === "win32" ? `${name}.exe` : name);
 const LIST = 0x0801;
 const READ = 0x0802;
+const MERGE = 0x0805;
 const free = checkout("Free");
 
 const seed = async (store) => {
@@ -24,6 +26,10 @@ const seed = async (store) => {
   return created;
 };
 const configure = (value) => (environment) => {
+  // No scanner is installed where this runs.
+  const config = JSON.parse(readFileSync(environment.REVISOR_CONFIG_PATH, "utf8"));
+  config.settings = { ...config.settings, securityScanEnabled: false };
+  writeFileSync(environment.REVISOR_CONFIG_PATH, JSON.stringify(config));
   const run = (args, input) => execFileSync(program("revisor"), ["config", "service-link", ...args],
     { input, encoding: "utf8", env: { ...process.env, ...environment }, stdio: ["pipe", "pipe", "pipe"] });
   run(["set", "--stdin"], JSON.stringify(value));
@@ -35,7 +41,7 @@ delete process.env.XDG_RUNTIME_DIR;
 const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria"], { stdio: ["pipe", "pipe", "inherit"] });
 const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]();
 const next = async () => JSON.parse((await lines.next()).value);
-const call = (service, operation, params) => { peer.stdin.write(`${JSON.stringify({ service, operation, params })}\n`); return next(); };
+const call = (service, operation, params, chain) => { peer.stdin.write(`${JSON.stringify({ service, operation, params, chain })}\n`); return next(); };
 
 try {
   const setup = await next();
@@ -68,6 +74,25 @@ try {
   const closed = await open.send("POST", `/v1/local-prs/${first.id}/close`, { reason: "試験" });
   const after = await call("concordia", LIST, { view: "summary", state: "open" });
   expect("a write is seen by the next read", closed.status === 200 && after.body?.items?.map(({ id }) => id).join() === second.id, [closed, after]);
+
+  // The other one is left; its branch is the ready one. A third PR clashes with what it brings.
+  const merge = { localPrId: second.id, headSha: second.headSha, deferPush: true };
+  const moved = await call("concordia", MERGE, { ...merge, headSha: "0".repeat(40) }, "c-moved");
+  expect("a merge of another head is refused", moved.code === 0x080b, moved);
+  const merged = await call("concordia", MERGE, merge, "c-merge");
+  expect("the merge ends as a chain", merged.state === "succeeded" && merged.data.prStatus === "merged" && merged.data.publication === "deferred"
+    && merged.units.settle === "succeeded committed", merged);
+  expect("the base has it", free.git("log", "-1", "--format=%s", "main") === second.title, free.git("log", "--oneline", "main"));
+  expect("the same chain again is the same merge", JSON.stringify(await call("concordia", MERGE, merge, "c-merge")) === JSON.stringify(merged));
+
+  const clash = await open.submit("feat/clash");
+  const clashing = clash.value.pullRequest;
+  const returned = await waitFor(async () => {
+    const { value } = await open.send("GET", `/v1/local-prs/${clashing.id}`);
+    return value.pullRequest?.checkStatus === "action_required" ? value.pullRequest : null;
+  }, 30_000);
+  const held = await call("concordia", MERGE, { localPrId: clashing.id, headSha: returned?.headSha }, "c-clash");
+  expect("a PR that did not pass stays out", held.units?.gate === "failed gate-not-passed none" && held.data === undefined, held);
 
   const started = performance.now();
   await open.stop();

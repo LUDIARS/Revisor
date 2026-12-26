@@ -244,8 +244,15 @@ if(REVISOR_NATIVE_SQLITE)
   revisor_configure_target(revisor_native_chain)
 
   # The link between services (Celeritas, spec/interface/service-link.md): who may connect, and the operations it serves.
-  add_library(revisor_native_wire STATIC src/wire/contract.cpp src/wire/reads.cpp src/wire/service_link.cpp)
-  target_link_libraries(revisor_native_wire PUBLIC revisor_native_server Celeritas::celeritas portus::portus)
+  add_library(revisor_native_wire STATIC
+    src/wire/chain_ledger.cpp
+    src/wire/contract.cpp
+    src/wire/link_host.cpp
+    src/wire/merge_chains.cpp
+    src/wire/params.cpp
+    src/wire/reads.cpp
+    src/wire/service_link.cpp)
+  target_link_libraries(revisor_native_wire PUBLIC revisor_native_server revisor_native_store Celeritas::celeritas portus::portus)
   revisor_configure_target(revisor_native_wire)
 
   # Stage 5e: the write paths of LocalPrService (submit, re-review, close, merge, auto-merge).
@@ -333,6 +340,22 @@ if(REVISOR_NATIVE_TESTS)
     revisor_configure_target(revisor_native_link_peer)
     add_dependencies(revisor_native_link_peer revisor-native)
     add_dependencies(revisor_native_test_service_link revisor-native) # which puts the DLL into the same directory
+    revisor_add_test(wire/merge_chains DOMAIN service-link LIBRARIES revisor_native_wire)
+    revisor_add_test(merge/merge_progress DOMAIN remote-publication LIBRARIES revisor_native_merge)
+    if(WIN32)
+      # The server's Git on Windows is its own copy; the test takes the one of this machine.
+      find_package(Git REQUIRED)
+      cmake_path(GET GIT_EXECUTABLE PARENT_PATH git_root)
+      while(NOT EXISTS "${git_root}/cmd/git.exe")
+        cmake_path(GET git_root PARENT_PATH git_parent)
+        if(git_parent STREQUAL git_root)
+          message(FATAL_ERROR "no cmd/git.exe above ${GIT_EXECUTABLE}")
+        endif()
+        set(git_root "${git_parent}")
+      endwhile()
+      set_tests_properties(revisor.native.merge_progress PROPERTIES ENVIRONMENT "REVISOR_GIT_ROOT=${git_root}")
+    endif()
+    add_dependencies(revisor_native_test_merge_chains revisor-native)
     revisor_add_test(wire/service_link_config DOMAIN service-link LIBRARIES revisor_native_cli OpenSSL::Crypto)
     set_tests_properties(revisor.native.worker_spawn PROPERTIES ENVIRONMENT "REVISOR_NATIVE_BIN=$<TARGET_FILE:revisor-native>")
   endif()

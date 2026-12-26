@@ -42,20 +42,33 @@ std::string answer_of(const SingleCall& call, std::atomic<std::size_t>& taken, c
 
 } // namespace
 
+celeritas::ContractErrors contract_errors() {
+    return {.version_unsupported = number(ErrorCode::VersionUnsupported),
+            .unauthenticated = number(ErrorCode::Unauthenticated),
+            .busy = number(ErrorCode::Busy),
+            .unavailable = number(ErrorCode::Internal)};
+}
+
+celeritas::Refusal to_refusal(const Refused& refused) {
+    return {.code = number(refused.code), .retryable = refused.retryable, .message = refused.what()};
+}
+
+bool is_known(const celeritas::Request& request, const celeritas::ChainService::Advance& advance) {
+    const auto context = portus::parse_chain_context(request.params.at("ctx"));
+    return context.value && advance({request.caller.service, context.value->chain, context.value->call}, [](portus::ChainTree&, std::int64_t) {});
+}
+
 celeritas::Operation single_call(SingleCall call, Log log) {
     celeritas::Operation out;
     out.number = static_cast<std::uint16_t>(call.number);
     out.contract_versions = {kContractVersion};
-    out.errors = {.version_unsupported = number(ErrorCode::VersionUnsupported),
-                  .unauthenticated = number(ErrorCode::Unauthenticated),
-                  .busy = number(ErrorCode::Busy),
-                  .unavailable = number(ErrorCode::Internal)};
+    out.errors = contract_errors();
     out.handle = [call = std::move(call), log = std::move(log), taken = std::make_shared<std::atomic<std::size_t>>(0)](
                      celeritas::Request&& request, const celeritas::Reply& reply) {
         try {
             reply.finish(answer_of(call, *taken, request));
         } catch (const Refused& refused) {
-            reply.refuse({.code = number(refused.code), .retryable = refused.retryable, .message = refused.what()});
+            reply.refuse(to_refusal(refused));
         } catch (const std::exception& error) {
             log("Revisor service link: operation " + std::to_string(request.operation) + " failed: " + error.what());
             reply.refuse({.code = number(ErrorCode::Internal), .retryable = true, .message = "internal error"});

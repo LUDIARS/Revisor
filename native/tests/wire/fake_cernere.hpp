@@ -6,6 +6,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -20,6 +21,7 @@
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 
+#include <celeritas/chain_client.hpp>
 #include <celeritas/node.hpp>
 #include <portus/cbor.hpp>
 #include <portus/crypto.hpp>
@@ -205,6 +207,40 @@ public:
     Caller& operator=(const Caller&) = delete;
 
     celeritas::Answer call(celeritas::Outgoing request) const { return revisor_->call(std::move(request), std::chrono::seconds(20)); }
+    /**
+     * Starts a durable chain and waits for its end: { state, data, units: { name: "status[ kind][ effect]" } }, or
+     * { code } when it was refused, or { lost }. `auth` is asked for each request.
+     */
+    Json follow(std::uint16_t operation, Json params, const std::string& chain, const std::function<std::string()>& auth) const {
+        struct State {
+            std::mutex mutex;
+            std::condition_variable wake;
+            std::optional<Json> outcome;
+        };
+        const auto state = std::make_shared<State>();
+        celeritas::ChainClient client(*revisor_, { .first_retry_ms = 20 });
+        celeritas::ChainRequest request;
+        request.operation = operation;
+        request.params = std::move(params);
+        request.context.chain = chain;
+        request.timing.timeout_ms = 60000;
+        request.durable = true;
+        request.credentials = [auth](std::uint16_t) { return celeritas::ChainCredentials{ .service_auth = auth() }; };
+        celeritas::ChainEvents events;
+        events.ended = [state](const portus::ChainCall& call, celeritas::ChainEnd end, const std::optional<celeritas::Refused>& refused) {
+            const std::scoped_lock lock(state->mutex);
+            state->outcome = outcome_of(call, end, refused);
+            state->wake.notify_all();
+        };
+        client.start(std::move(request), std::move(events));
+        std::unique_lock lock(state->mutex);
+        state->wake.wait_for(lock, std::chrono::seconds(40), [&] { return state->outcome.has_value(); });
+        Json out = state->outcome.value_or(Json::object({ { "lost", "no end" } }));
+        lock.unlock();
+        client.stop();
+        return out;
+    }
+
     /** Until the register has reached revisor, it cannot connect. */
     celeritas::Answer call_once_known(const celeritas::Outgoing& request) const {
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
@@ -216,6 +252,21 @@ public:
     }
 
 private:
+    static Json outcome_of(const portus::ChainCall& call, celeritas::ChainEnd end, const std::optional<celeritas::Refused>& refused) {
+        if (end == celeritas::ChainEnd::Refused) return Json::object({ { "code", refused ? static_cast<int>(refused->code) : 0 } });
+        if (end != celeritas::ChainEnd::Finished) return Json::object({ { "lost", std::string(celeritas::to_string(end)) } });
+        Json units = Json::object();
+        for (const auto& [id, unit] : call.units()) {
+            std::string text = portus::to_string(unit.status);
+            if (unit.error) text += " " + unit.error->kind;
+            if (unit.effect) text += std::string(" ") + portus::to_string(*unit.effect);
+            units.set(unit.name, text);
+        }
+        Json out = Json::object({ { "state", portus::to_string(call.state()) }, { "units", std::move(units) } });
+        if (call.data()) out.set("data", *call.data());
+        return out;
+    }
+
     std::unique_ptr<celeritas::Node> node_;
     std::optional<celeritas::Peer> revisor_;
 };

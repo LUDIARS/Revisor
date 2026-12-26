@@ -1,7 +1,8 @@
 // Domain: service-link
 // The other services beside a running `revisor-native serve` (tests/serve/service-link.mjs): a fake Cernere and one
 // caller per service named on the command line, all with keys thrown away at the end. The first line it prints holds
-// what `serve` needs. Then each line of the input, {service, operation, params}, is called, and the answer printed.
+// what `serve` needs. Then each line of the input, {service, operation, params}, is called, and the answer printed. With
+// a `chain` it is started as that chain, and its end is printed.
 #include "fake_cernere.hpp"
 
 #include <iostream>
@@ -29,6 +30,12 @@ int main(int argc, char** argv) {
             const Json request = Json::parse(line);
             const std::string service = request.at("service").as_string();
             const revisor::test::Caller& caller = *callers.at(service);
+            if (const Json* chain = request.find("chain")) {
+                const Json end = caller.follow(static_cast<std::uint16_t>(request.at("operation").as_number()), request.at("params"), chain->as_string(),
+                                               [&] { return cernere.token(service, "revisor", caller.key.fingerprint()); });
+                std::cout << end.dump() << std::endl;
+                continue;
+            }
             const celeritas::Answer answer = caller.call_once_known(
                 {.operation = static_cast<std::uint16_t>(request.at("operation").as_number()), .contract_version = 1,
                  .service_auth = cernere.token(service, "revisor", caller.key.fingerprint()), .params = revisor::test::encoded(request.at("params"))});

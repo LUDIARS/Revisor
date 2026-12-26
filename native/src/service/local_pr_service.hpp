@@ -8,6 +8,7 @@
 #pragma once
 
 #include "cli/context.hpp"
+#include "merge/merge_progress.hpp"
 #include "merge/publication_records.hpp"
 #include "store/job_store.hpp"
 #include "store/state_store.hpp"
@@ -58,6 +59,7 @@ struct MergeCall {
     bool defer_push = false;
     /** { reason, actor? }, or discarded when the merge is not a bypass. */
     Json bypass;
+    merge::MergeProgress* progress = nullptr;
 };
 
 /** What is running right now, shared by the services of one process (each works on its own connections). */
@@ -145,7 +147,8 @@ public:
     Json close_pull_request(const Json& id, const Json& options);
     Json recover_interrupted_reviews();
     /** options: { humanApproved = true, bypass = null, deferPush = false }. */
-    Json merge_pull_request(const Json& id, const Json& options);
+    /** `progress` follows it, unless null. With it, options.headSha has to be the head the merge finds. */
+    Json merge_pull_request(const Json& id, const Json& options, merge::MergeProgress* progress = nullptr);
     Json sweep_auto_merge();
     Json auto_merge_if_eligible(const Json& id);
     /** The records prepare_queued_review needs ({ repository, pullRequest }), or null when the request asks for none. */
@@ -184,8 +187,9 @@ private:
                  const Json& request_options);
     Json record_checkout_sync(const Json& pull_request, const Json& repository, const Json& merge_commit_sha,
                               const Json& sync_reason);
-    void announce_lifecycle(const std::string& event, const Json& pull_request);
-    Json merge_once(const Json& id, bool human_approved, const Json& bypass, bool defer_push);
+    /** False when a notice could not be sent. */
+    bool announce_lifecycle(const std::string& event, const Json& pull_request);
+    Json merge_once(const Json& id, bool human_approved, const Json& bypass, const Json& options, merge::MergeProgress* progress);
     void assert_fast_lane_available();
     worker::ReporterStore reporter_store();
     std::string now();

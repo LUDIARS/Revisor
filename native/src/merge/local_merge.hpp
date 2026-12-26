@@ -8,6 +8,7 @@
 #include "common/node_process.hpp"
 #include "merge/base_reconcile.hpp"
 #include "merge/git_publication.hpp"
+#include "merge/merge_progress.hpp"
 #include "merge/release_publisher.hpp"
 #include "worker/merge_repository.hpp"
 
@@ -56,6 +57,8 @@ struct SquashMergeRequest {
     /** recoverMergeIndexLock's platform and Structor call (process.platform / runProcess by default). */
     bool windows = node_process::is_windows();
     decltype(worker::IndexLockRecovery::execute) index_lock_execute;
+    /** Null: nobody follows. Outlives the call. */
+    MergeProgress* progress = nullptr;
 };
 
 /**

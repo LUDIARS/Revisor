@@ -23,7 +23,7 @@ updated: 2026-12-25
 Node 版に新しい口は足さない。
 
 - **定義は次の形、「今の口」は動いている形**である。サービス間 transport は、C++ 版で [`local-pr.list`](./local-pr.md#local-prlist) と
-  [`local-pr.read`](./local-pr.md#local-prread) だけを受ける ([service-link.md](./service-link.md)。設定しなければ開かない)。チェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
+  [`local-pr.read`](./local-pr.md#local-prread)、[`local-pr.merge`](./local-pr.md#local-prmerge) を受ける ([service-link.md](./service-link.md)。設定しなければ開かない)。画面の口でチェーンで動くのは、C++ 版の画面 (HTTPS と WebSocket) の
   [`local-pr.review`](./local-pr.md#今の実装-c-版の画面の口) だけである。どの定義も、切り替えが済むまで
   今の口を残す。消すのは、使う相手が全部移ったことを確かめ、K.M. の了承を得た後とする。
 - `/v1/…` は CLI とほかのサービス、`/api/…` は画面の口で、同じ仕事が二つに分かれている物が多い。定義は一つにまとめた。
@@ -150,6 +150,7 @@ Node 版に新しい口は足さない。
 | `REVISOR_NOT_QUEUED`、`REVISOR_FAST_LANE_UNAVAILABLE` | 優先に移せない |
 | `REVISOR_REVIEW_IN_PROGRESS`、`REVISOR_MERGE_IN_PROGRESS` | 審査かマージの途中 |
 | `REVISOR_GATE_NOT_PASSED` | 審査を通っていない |
+| `REVISOR_MESSAGE_BLOCKED` | マージの commit に載る題か本文に、公開できない語がある (その確かめができないときも) |
 | `REVISOR_MERGE_CONFLICT`、`REVISOR_STALE_REVIEW` | base と衝突する、審査した後に中身か base が変わった |
 | `REVISOR_SECURITY_BLOCKED`、`REVISOR_SCAN_FAILED` | マージ前の安全の走査に所見がある、走査が終わらない |
 | `REVISOR_BASE_MOVED`、`REVISOR_PUSH_REJECTED` | GitHub の base が別に進んだ、push が断られた |
