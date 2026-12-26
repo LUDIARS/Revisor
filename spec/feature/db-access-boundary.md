@@ -74,7 +74,8 @@ DB の接続 URL (`REVISOR_DATABASE_URL`、KVS の `REVISOR_KVS_URL`) と、テ�
 
 - 場所は Excubitor が注入した `REVISOR_PORT`、無ければ Revisor 自身の置き場から引いた catalog。
   呼び出し元の cwd には依らない (hook は任意の登録 checkout で走る)。
-- 読み取り (GET) は loopback だけで通る。変更系と push handoff の台帳には、サーバと同じ
+- 読み取り (GET) は loopback だけで通る。ただし、ブラウザの別サイトのページから出た読み取り
+  (`Origin` か `Sec-Fetch-Site` で分かる) には workflow token が要る。変更系と push handoff の台帳には、サーバと同じ
   workflow token を付ける。token はローカルの暗号化した設定から読み、引数にもログにも出さない。
 - 期限は 1 本。通常は 2 分、マージ・後送・スイープ・リポジトリ登録はサーバの中で git と GitHub を
   待つので 60 分。fetch の 300 秒の応答ヘッダの打ち切りを避けるため node:http を使う。
