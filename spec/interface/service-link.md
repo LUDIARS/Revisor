@@ -101,7 +101,7 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | 操作 | 再起動の後 |
 |---|---|
 | `local-pr.merge` | `interrupted` で終わったものとして読める |
-| `local-pr.submit`、`local-pr.review` | 審査は別のプロセスで続いている。`ReadChain` でも、同じ `chain` で同じ要求を出し直しても、続きを読める。中身の違う要求は `CHAIN_CONFLICT` |
+| `local-pr.submit`、`local-pr.review` | 審査は別のプロセスで続いている。`ReadChain` でも、同じ `chain` で同じ要求を出し直しても、続きを読める。受け付けただけでまだ提出していなかった要求は、起動の後に提出する。中身の違う要求は `CHAIN_CONFLICT` |
 | `service.version.read`、`repository.changes.read` | 残らない。もう一度頼む |
 
 ## 値の形

@@ -6,7 +6,6 @@
 #include "store/revisor_db.hpp"
 #include "wire/chain_ledger.hpp"
 #include "wire/crew.hpp"
-#include "wire/end_watch.hpp"
 #include "wire/merge_chains.hpp"
 #include "wire/query_chains.hpp"
 #include "wire/reads.hpp"
@@ -53,13 +52,10 @@ public:
 private:
     std::unique_ptr<celeritas::ChainService> make_service();
     void take_back(const portus::ChainRecord& record);
-    /** A ReadChain of a review that the last run of the server left takes it up again, as the request that started it does. */
-    void take_up_when_read(std::vector<celeritas::Operation>& operations);
 
     const Log log_;
     ChainLedger ledger_;
     chain::ReviewJournal journal_;
-    EndWatch ends_;
     MergeChains merges_;
     ReviewOrders reviews_;
     QueryChains queries_;

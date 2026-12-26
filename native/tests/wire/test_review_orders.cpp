@@ -42,6 +42,7 @@ struct Fixture {
     Record record{{"id", "pr-1"}, {"number", 7}, {"status", "open"}, {"checkStatus", "queued"}, {"jobId", "job-1"}, {"headSha", kHead},
                   {"baseSha", std::string(40, 'b')}, {"createdAt", "2099-01-01T00:00:00.000Z"}};
     std::atomic<int> submissions{0};
+    std::chrono::milliseconds submitting{0};
     std::atomic<bool> fast_lane{false};
     std::string refusal;
     const std::filesystem::path directory = std::filesystem::temp_directory_path() / test::unique_name("revisor-review-orders");
@@ -103,6 +104,7 @@ struct Fixture {
         options.reviews.submit = [this](const Record& submission) {
             LAPILLI_CHECK(submission["sessionId"] == "s-1" && submission["reviewLane"] == "standard");
             ++submissions;
+            std::this_thread::sleep_for(submitting);
             return set(Record::object());
         };
         options.reviews.retry = [this](const std::string& id, const Record& retry_options) {
@@ -192,10 +194,13 @@ LAPILLI_TEST("a server that starts again in the middle goes on with the same cha
 LAPILLI_TEST("after a restart, reading the chain is enough to go on with it") {
     Fixture f;
     f.open();
-    std::future<Json> running = f.ask_aside(kSubmit, kSubmission, "c-1");
+    const Json context = Json::object({{"chain", "c-1"}, {"call", "1"}, {"unitLimit", 64}, {"waitMs", 100}});
+    const celeritas::Answer asked = f.concordia->call({.operation = kSubmit, .contract_version = 1, .service_auth = f.auth(*f.concordia),
+                                                       .params = test::encoded(with(kSubmission, "ctx", context))});
+    LAPILLI_CHECK(asked.body.has_value() && asked.body->at("chainState") == Json("pending"));
     f.wait_for_submission();
     f.start_review();
-    std::this_thread::sleep_for(std::chrono::milliseconds(600)); // the caller has seen the review begin
+    std::this_thread::sleep_for(std::chrono::milliseconds(600)); // the review is in the ledger
     f.open();
     const auto read = [&f](const char* chain, const test::Caller& from) {
         const Json params = Json::object({{"chain", chain}, {"call", "1"}, {"afterSeq", 0}});
@@ -205,11 +210,33 @@ LAPILLI_TEST("after a restart, reading the chain is enough to go on with it") {
     LAPILLI_CHECK(read("c-2", *f.concordia).refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
     const auto other = f.caller("nexus");
     LAPILLI_CHECK(read("c-1", *other).refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
-    LAPILLI_CHECK(read("c-1", *f.concordia).body.has_value());
+    LAPILLI_CHECK(read("c-1", *f.concordia).body->at("chainState") == Json("pending"));
     f.pass();
-    LAPILLI_CHECK(running.get().at("state") == Json("succeeded"));
-    LAPILLI_CHECK(read("c-1", *f.concordia).body->at("chainState") == Json("succeeded"));
-    LAPILLI_CHECK(f.submissions == 1);
+    std::optional<Json> state;
+    for (int i = 0; i < 1000 && state != Json("succeeded"); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        state = read("c-1", *f.concordia).body->at("chainState");
+    }
+    LAPILLI_CHECK(state == Json("succeeded") && f.submissions == 1);
+}
+
+LAPILLI_TEST("a submission that a stopped server had not come to is made by the next one, without being asked again") {
+    Fixture f;
+    f.submitting = std::chrono::milliseconds(500);
+    f.open();
+    std::future<Json> first = f.ask_aside(kSubmit, kSubmission, "c-1");
+    f.wait_for_submission();
+    std::future<Json> second = f.ask_aside(kSubmit, kSubmission, "c-2");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // it waits behind the first
+    f.open();
+    while (f.submissions < 2) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    f.start_review();
+    f.pass();
+    for (std::future<Json>* running : {&first, &second}) {
+        const Json outcome = running->get();
+        LAPILLI_CHECK(outcome.at("state") == Json("succeeded") && unit(outcome, "accept") == "succeeded committed");
+    }
+    LAPILLI_CHECK(f.submissions == 2);
 }
 
 LAPILLI_TEST("another head takes the place of a submission") {

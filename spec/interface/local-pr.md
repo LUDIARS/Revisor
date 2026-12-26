@@ -187,7 +187,7 @@ local-pr.submit
 | 登録テストが 95 件ある | 束の単位は 40。`setup` の `bundles` に、どの単位に何件入るかが出る |
 | 審査の途中で head が進む | 根は `superseded` で `failed`。PR の `checkStatus` は `test_ok` にならない |
 | 別の PR のマージが進行中に提出する | `accept` は 1 秒以内に終わる。マージの錠を待つのは `workspace` だけ |
-| Revisor が審査の途中で再起動する | ワーカーが続ける。`ReadChain` は `CHAIN_NOT_FOUND` を返すので、呼び出し元は同じ `chain` で同じ要求を出し直す。二度は提出されず、同じ単位の番号と `seq` のまま続きを読める |
+| Revisor が審査の途中で再起動する | ワーカーが続ける。呼び出し元は `ReadChain` で続きを読める。同じ `chain` で同じ要求を出し直しても、二度は提出されず、同じ単位の番号と `seq` のまま続きを読める |
 | Concordia が切れて 30 分後に戻る | `ReadChain` で今の封筒を読める。`GET /v1/local-prs` の巡回は要らない |
 
 ### 切り替え
@@ -240,7 +240,7 @@ local-pr.submit
 | 安全の走査が誤りで終わる | `security` は `succeeded` で `status` が `error`。`tests` の結果は残り、根は `succeeded`、`checkStatus` は `action_required` |
 | ワーカーが審査の途中で落ちる | 動いていた単位は、その単位の失敗の理由で `failed`。`verdict` は `skipped`、根は `failed`、`checkStatus` は `failed` |
 | head が base と衝突している | `checks` を足さず、`workspace` の後に `verdict`。根は `succeeded`、`checkStatus` は `action_required` |
-| サーバーが審査の途中で再起動する | 同じ `chain` を、同じ単位の番号と `seq` のまま読める (サービス間 transport では、同じ要求を出し直してから)。審査はワーカーが続ける |
+| サーバーが審査の途中で再起動する | 同じ `chain` を、同じ単位の番号と `seq` のまま読める。審査はワーカーが続ける |
 | `force` で打ち切る | 古い `chain` は `superseded`。新しい `chain` が始まる |
 
 | 切り替え | 内容 |
