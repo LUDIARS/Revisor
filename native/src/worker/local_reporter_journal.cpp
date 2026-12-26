@@ -18,7 +18,8 @@ namespace {
 constexpr std::size_t kMaxReasons = 20;
 constexpr std::size_t kMaxReasonUnits = 500;
 
-/** The `data` of the review's chain (spec/interface/local-pr.md, 「応答とエラー」). */
+} // namespace
+
 Json review_data(const Json& pull_request) {
     Json out = Json::object();
     put(out, "localPrId", member(&pull_request, "id"));
@@ -40,8 +41,6 @@ Json review_data(const Json& pull_request) {
     out["merged"] = js::equals(member(&pull_request, "status"), "merged");
     return out;
 }
-
-} // namespace
 
 void LocalPrReporter::tell(const Json* job_id, Json fact, const Json* local_pr_id) const {
     if (!options_.journal || js::nullish(job_id)) return;

@@ -28,6 +28,10 @@ inline constexpr const char* base_moved = "REVISOR_BASE_MOVED";
 inline constexpr const char* push_rejected = "REVISOR_PUSH_REJECTED";
 /** The pull request has another head than the caller judged. */
 inline constexpr const char* head_changed = "REVISOR_HEAD_CHANGED";
+/** The head or the base of a submission cannot be read. */
+inline constexpr const char* head_not_found = "REVISOR_HEAD_NOT_FOUND";
+/** The submission touches the version file, which only a release does. */
+inline constexpr const char* version_changed = "REVISOR_VERSION_CHANGED";
 /** The turn to publish did not come in time. */
 inline constexpr const char* publication_busy = "REVISOR_PUBLICATION_BUSY";
 

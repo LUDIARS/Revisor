@@ -1,6 +1,7 @@
 // Domain: service-bootstrap
 #include "tools/serve_runner.hpp"
 
+#include "common/failure_code.hpp"
 #include "common/js_date.hpp"
 #include "common/js_ops.hpp"
 #include "common/numbers.hpp"
@@ -264,6 +265,27 @@ std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLink
     options.merges.merging = [&context](const std::string& id) { return context.merging(id); };
     options.merges.merge = [&context](const std::string& id, const Json& merge_options, merge::MergeProgress& progress) {
         return context.merge(id, merge_options, progress);
+    };
+    options.reviews.pull_request = pull_request;
+    options.reviews.fast_lane = [env] {
+        const Json settings = cli::config::read_settings(env);
+        const Json* slots = js::get(&settings, "fastLaneSlots");
+        if (js::nullish(slots) || js::to_number(slots) < 1) throw js::ThrownError("Error", "No lane is kept free for it.", failure_code::fast_lane_unavailable);
+    };
+    options.reviews.admit = [&services, fast_lane = options.reviews.fast_lane](const Json& submission) {
+        const Json repository = services.call("localPrService.getRepository", Json::array({submission["repository"]}));
+        if (!js::truthy(&repository)) throw js::ThrownError("Error", "The repository is not registered.", failure_code::repository_not_found);
+        const Json* base = js::get(&submission, "baseRef");
+        if (!js::nullish(base) && !js::strict_equals(base, js::get(&repository, "baseRef"))) {
+            throw js::ThrownError("Error", "The base is not the registered one.", failure_code::base_mismatch);
+        }
+        if (js::equals(js::get(&submission, "reviewLane"), "fast")) fast_lane();
+    };
+    options.reviews.submit = [&context](const Json& submission) {
+        return context.call("localPrService.submitPullRequest", Json::array({submission})).value_or(Json());
+    };
+    options.reviews.retry = [&context](const std::string& id, const Json& retry_options) {
+        return context.call("localPrService.retryPullRequest", Json::array({id, retry_options})).value_or(Json());
     };
     options.log = log_line;
     // Only for servers that run side by side in a test; both names are the services' codes otherwise.

@@ -181,6 +181,21 @@ Json LocalPrService::reuse_submitted_pull_request(const Json& existing, const Js
     return repaired;
 }
 
+namespace {
+
+/** Gives a failure of `work` that has no code yet this one. */
+template <std::invocable Work>
+void with_code(const char* code, Work work) {
+    try {
+        work();
+    } catch (const worker::WorkspaceError& error) {
+        if (!error.code().empty()) throw;
+        throw worker::WorkspaceError(error.what(), error.exit_code(), error.name(), code);
+    }
+}
+
+} // namespace
+
 Json LocalPrService::submit_pull_request(const Json& submission) {
     if (js::equals(get(submission, "reviewLane"), "fast")) assert_fast_lane_available();
     const Json repository = options_.store->get_repository(coalesce(get(submission, "repository"), undefined()));
@@ -190,8 +205,13 @@ Json LocalPrService::submit_pull_request(const Json& submission) {
         fail("Local PR base_ref must match the registered base '" + text(get(repository, "baseRef")) + "'.", failure_code::base_mismatch);
     }
     const std::string root_path = text(get(repository, "rootPath"));
-    const Json refs = worker::inspect_local_pull_request(root_path, text(get(submission, "headRef")), text(&base_ref));
-    merge::assert_local_version_unchanged(root_path, text(get(refs, "baseSha")), text(get(refs, "headSha")));
+    Json refs;
+    with_code(failure_code::head_not_found, [&] {
+        refs = worker::inspect_local_pull_request(root_path, text(get(submission, "headRef")), text(&base_ref));
+    });
+    with_code(failure_code::version_changed, [&] {
+        merge::assert_local_version_unchanged(root_path, text(get(refs, "baseSha")), text(get(refs, "headSha")));
+    });
     const Json existing = options_.store->find_exact_pull_request(*get(repository, "repository"), *get(refs, "headSha"));
     if (!missing(existing)) return reuse_submitted_pull_request(existing, submission, repository);
     const Json merged = options_.store->find_merged_pull_request_by_head(*get(repository, "repository"), *get(refs, "headSha"));

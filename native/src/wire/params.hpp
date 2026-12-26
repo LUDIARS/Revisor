@@ -27,6 +27,8 @@ bool flag(const portus::Json& params, const char* name);
 
 /** A number with a fraction becomes its decimal text: the transport has none. Undefined members stay out. */
 portus::Json to_wire(const lapilli::Json& value);
+/** A value of the transport as the server's code reads it. */
+lapilli::Json from_wire(const portus::Json& value);
 /** The text of a record's member, or "". */
 std::string text_of(const lapilli::Json& record, const char* name);
 

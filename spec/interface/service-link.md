@@ -55,6 +55,8 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 |---|---|---|
 | `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur` |
 | `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia` |
+| `0x0803` | [`local-pr.submit`](./local-pr.md#local-prsubmit) (チェーン) | `concordia` |
+| `0x0804` | [`local-pr.review`](./local-pr.md#local-prreview) (チェーン) | `concordia` |
 | `0x0805` | [`local-pr.merge`](./local-pr.md#local-prmerge) (チェーン) | `concordia` |
 
 | `code` | 名前 | `retryable` |
@@ -66,10 +68,14 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x0805` | `REVISOR_BUSY` | 1 |
 | `0x0806` | `REVISOR_INTERNAL` | 1。待っても変わらない失敗 (応答が 1 MiB を超えたなど) では 0 |
 | `0x0807` | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 |
+| `0x0808` | `REVISOR_REPOSITORY_NOT_FOUND` | 0 |
 | `0x0809` | `REVISOR_PR_NOT_OPEN` | 0 |
 | `0x080a` | `REVISOR_PR_ALREADY_MERGED` | 0 |
 | `0x080b` | `REVISOR_STALE_REVIEW` | 0 |
 | `0x080c` | `REVISOR_MERGE_IN_PROGRESS` | 0 |
+| `0x080d` | `REVISOR_REVIEW_IN_PROGRESS` | 0 |
+| `0x080e` | `REVISOR_FAST_LANE_UNAVAILABLE` | 0 |
+| `0x080f` | `REVISOR_BASE_MISMATCH` | 0 |
 
 ## チェーン
 
@@ -77,6 +83,13 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 [ステートフルプロセスチェーン](https://github.com/LUDIARS/AIFormat/blob/main/protocol/stateful-process-chain.md) のとおり。受け付けたチェーンは、状態 DB の
 表 `service_chains` に置き、`retainMs` の間残す。一つの DB のチェーンは、一度に一つのプロセスだけが持つ。
 同じ `chain` で送り直すと、PR がその後どう変わっていても、前に受け付けたチェーンの今の姿を返す。
+
+再起動の時に途中だったチェーンは、操作によって次のようになる。
+
+| 操作 | 再起動の後 |
+|---|---|
+| `local-pr.merge` | `interrupted` で終わったものとして読める |
+| `local-pr.submit`、`local-pr.review` | 審査は別のプロセスで続いている。`ReadChain` は `CHAIN_NOT_FOUND` を返すので、同じ `chain` で同じ要求を出し直すと、続きを読める。中身の違う要求は `CHAIN_CONFLICT` |
 
 ## 値の形
 

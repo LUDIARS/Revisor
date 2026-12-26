@@ -10,12 +10,14 @@
 #include <portus/chain_host.hpp>
 
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace revisor::wire {
 
-/** Thread-safety: not thread-safe. */
+/** Thread-safety: thread-safe. */
 class ChainLedger {
 public:
     /** Throws std::runtime_error when another process has the ledger. */
@@ -23,10 +25,14 @@ public:
 
     void save(const portus::ChainRecord& record);
     void forget(const portus::ChainKey& key);
+    /** The review a chain follows, for a server that goes on with it. */
+    void remember_job(const portus::ChainKey& key, const std::string& job_id);
+    std::optional<std::string> job_of(const portus::ChainKey& key);
     /** Deletes the rows that cannot be read. */
     std::vector<portus::ChainRecord> load();
 
 private:
+    std::mutex mutex_;
     std::unique_ptr<store::ExclusiveFile> owner_;
     std::unique_ptr<store::Db> db_;
 };

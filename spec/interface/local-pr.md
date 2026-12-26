@@ -41,16 +41,16 @@ updated: 2026-12-25
 | 項目 | 内容 |
 |---|---|
 | 目的 | 作業のセッションが、枝を提出して、審査の判定までを一つの仕事として受け取る |
-| 口 | サービス間 transport (番号は未割り当て) |
+| 口 | サービス間 transport の `0x0803` ([service-link.md](./service-link.md)、C++ 版だけ) |
 | 版 | 1。`data` と単位の `result` への項目の追加は互換。`checkStatus` の語の変更は互換でない |
-| 認証と認可 | サービスの資格と、対象のリポジトリへの提出の権限。画面はログイン中の利用者 |
+| 認証と認可 | サービスの資格。対象のリポジトリへの提出の権限は、Concordia が頼む前に確かめる |
 | 副作用 | PR の記録を作り、待ち行列に入れ、審査の結果を保存する。自動マージの条件を満たせば base を進めて公開する |
-| 使う相手 | `concordia`、`browser`、`cli` |
+| 使う相手 | `concordia`。`browser` と `cli` は、まだ HTTP の口を使う |
 | `waitMs` | 1000 |
 | `timeoutMs` | 36000000 (10 時間)。テストの束の登録値の上限 4 時間、分析と LLM と安全の走査の上限の合計 約 3 時間、自動マージ 75 分に、待ち行列の分を足した。ふだんの時間は計っていない |
 | `retainMs` | 86400000。セッションが翌日に読み直すことがあるため、既定の 1 時間より長くする |
 | `durable` | `true` |
-| `cancel` | `cooperative`。`verdict` の保存より前だけ受け付ける。`auto-merge` が始まった後は受け付けない |
+| `cancel` | 今は受け付けない (`CHAIN_CANCEL_UNSUPPORTED`)。動いている審査を止める仕組みがワーカーに無いため |
 | 同時に進める数 | 同じリポジトリの同じ head は一つ (二度目は今の仕事を返す)。全体は審査ワーカーの枠に従い、超えた分は `queue` で待つ |
 
 ### 要求
@@ -73,11 +73,9 @@ updated: 2026-12-25
 ```text
 local-pr.submit
 ├─ accept                                  head と base を読み、PR を記録する
-├─ base-sync      after accept             マージ用の複製を base へ合わせる
-├─ probe          after base-sync          衝突の有無を確かめる
-└─ review         after probe              審査 (local-pr.review と同じ形)
+└─ review         after accept             審査 (local-pr.review と同じ形)
    ├─ queue                                枠が空くのを待つ
-   ├─ workspace   after queue              head の worktree と差分を作る
+   ├─ workspace   after queue              複製を base へ合わせ、衝突を確かめ、head の worktree と差分を作る
    ├─ narrative   after workspace          変更の説明文 (任意)
    ├─ checks      after workspace          検査
    │  ├─ leakage                           漏洩の走査
@@ -97,17 +95,15 @@ local-pr.submit
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
-| `accept` | - | 必須 | `localPrId:Id, number:整数, headSha:文字列, baseSha:文字列, reused:真偽` | `head-not-found`、`version-changed` (再試行不可)。`none` | 自分 (git の読取と DB) | 0.5 秒、上限 120 秒 |
-| `base-sync` | `accept` | 必須 | `baseSha:文字列` | `git-unavailable` (再試行可)。`none` | 自分 (マージ用の複製への clone か fetch) | 3 秒、上限 600 秒 |
-| `probe` | `base-sync` | 必須 | `mergeable:真偽, reason?:文字列` | `git-unavailable` (再試行可)。`none` | 自分 (git) | 1 秒、上限 120 秒 |
-| `review` | `probe` | 必須 | 審査の根と同じ `data` | 下の「審査の単位」 | 自分 (審査ワーカー) | 下の「審査の単位」 |
+| `accept` | - | 必須 | `localPrId:Id, number:整数, headSha:文字列, baseSha:文字列, reused:真偽` | `head-not-found`、`version-changed` (再試行不可)、`accept-failed` (再試行可。`effect` は `unknown`)。ほかは `none` | 自分 (git の読取と DB) | 0.5 秒、上限 120 秒 |
+| `review` | `accept` | 必須 | 審査の根と同じ `data` | 下の「審査の単位」 | 自分 (審査ワーカー) | 下の「審査の単位」 |
 
 審査の単位:
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
 | `queue` | - | 必須 | `lane:文字列, ahead:整数` | `superseded` (再試行不可)。`none` | 自分 (待ち行列) | 空いていれば 1 秒、上限は根の期限 |
-| `workspace` | `queue` | 必須 | `headSha:文字列, changedFiles:整数, scope:文字列` | `git-unavailable` (再試行可)。`none` | 自分 (worktree と差分) | 10 秒、上限 600 秒 |
+| `workspace` | `queue` | 必須 | `headSha:文字列, changedFiles:整数, scope:文字列` | `git-unavailable` (再試行可)。`none` | 自分 (審査ワーカー。マージ用の複製の clone か fetch、衝突の確認、worktree と差分) | 10 秒、上限 1200 秒 |
 | `checks` | `workspace` | 必須 | なし。中身は子の `result` で読む | 子の失敗 | 自分 | 子のうち一番遅い並び |
 | `checks` の子 `leakage` | - | 必須 | `findings:整数` | `scan-failed` (再試行可)。`none` | 自分 | 2 秒、上限 120 秒 |
 | `checks` の子 `analysis` | `leakage` | 必須 | `gate:文字列, violations:整数` | 子の失敗 | 自分 | 子のうち長い方 |
@@ -121,7 +117,7 @@ local-pr.submit
 | `verdict` | `checks` | 必須 | `checkStatus:文字列, reasons:整数` | `superseded` (再試行不可)、`store-failed` (再試行可)。`none` | 自分 (今の head との照合と保存) | 1 秒、上限 60 秒 |
 | `auto-merge` | `verdict` | 任意 | `merged:真偽, reason?:文字列` | `merge-failed` (再試行可)。`none` | 自分 ([local-pr.merge](#local-prmerge)。自動マージの条件を満たしたときだけ足す) | マージと同じ、上限 75 分 |
 
-- 深さは 5。単位の数は最大 59 (根 1、提出 4、審査の直下 6、`checks` の子 5、解析の子 2、テストの子 41)。
+- 深さは 5。単位の数は最大 57 (根 1、`accept` と `review`、審査の直下 6、`checks` の子 5、解析の子 2、テストの子 41)。
   自動マージの中の段は子として足さず、`auto-merge` の `result` にまとめる。
 - 束は、登録テスト 1 件か、`augur` の動作ブロック 1 つである。40 を超えるときは、隣どうしを同じ単位にまとめて 40 にする。
   一つの単位の件数は、多くても 1 しか違わない。
@@ -135,10 +131,11 @@ local-pr.submit
   `failed` として保存する。
 - 自動修正 (テストの失敗を直して走らせ直す) があるときは、失敗した束を終わりにせず、直して走らせ直した後の結果で終える。
   もう合格で終わった束は、走らせ直しても変えない。`tests` の結果は、最後の試行の件数である。
-- `probe` で衝突が見つかったら、`review` を足さず、根は `succeeded`、`data.checkStatus` は `action_required` で終わる。
+- `workspace` で衝突が見つかったら、`checks` を足さず、根は `succeeded`、`data.checkStatus` は `action_required` で終わる。
 - **単位は、始まった時に木へ足す。** 審査がどの段を通るか (説明文、LLM のレビュー、自動マージ、一部だけの審査) は、進むまで決まらない。
   先に見えるのは、待っている `workspace` と、`checks` が始まった後の `verdict` だけである。
 - 表の `after` は、一度に全部を審査するときの順である。一部だけの審査は順が違うので、始まる時に終わっていない兄弟は `after` に書かない。
+- 審査がもう終わっている head を提出したら、`review` を足さず、保存済みの判定で `succeeded` になる。
 - どの単位の失敗でもない所で審査が止まったら、`checks` か根を `review-aborted` で `failed` にする。`queue` のまま
   ワーカーが居なくなったら `interrupted` とする。
 - 途中の結果は案である。呼び出し元は表示にだけ使い、合格や差し戻しとして記録しない。
@@ -164,6 +161,7 @@ local-pr.submit
 |---|---|---|---|
 | 共通の `code` | - | [README.md](./README.md#エラー) | 同じ |
 | `REVISOR_REPOSITORY_NOT_FOUND` | 0 | `repository` が登録されていない | `repository.register` で登録する |
+| `REVISOR_INVALID_ARGUMENT` | 0 | 要求の表に合わない。題と本文の決まりは HTTP の口と同じ | 要求を直す |
 | `REVISOR_BASE_MISMATCH` | 0 | `baseRef` が登録と違う | 登録の base に合わせる |
 | `REVISOR_FAST_LANE_UNAVAILABLE` | 0 | 優先の枠が設定されていない | `fastLane` を外す |
 
@@ -188,8 +186,8 @@ local-pr.submit
 | テストを走らせているプロセスが途中で落ちる | 動いていた束は `test-aborted` で `failed`。根は `failed`、`checkStatus` は `failed` |
 | 登録テストが 95 件ある | 束の単位は 40。`setup` の `bundles` に、どの単位に何件入るかが出る |
 | 審査の途中で head が進む | 根は `superseded` で `failed`。PR の `checkStatus` は `test_ok` にならない |
-| 別の PR のマージが進行中に提出する | `accept` は 1 秒以内に終わる。マージの錠を待つのは `base-sync` だけ |
-| Revisor が審査の途中で再起動する | ワーカーが続けられれば続き、できなければ `interrupted` で `failed`。`ReadChain` で読める |
+| 別の PR のマージが進行中に提出する | `accept` は 1 秒以内に終わる。マージの錠を待つのは `workspace` だけ |
+| Revisor が審査の途中で再起動する | ワーカーが続ける。`ReadChain` は `CHAIN_NOT_FOUND` を返すので、呼び出し元は同じ `chain` で同じ要求を出し直す。二度は提出されず、同じ単位の番号と `seq` のまま続きを読める |
 | Concordia が切れて 30 分後に戻る | `ReadChain` で今の封筒を読める。`GET /v1/local-prs` の巡回は要らない |
 
 ### 切り替え
@@ -209,13 +207,13 @@ local-pr.submit
 | 項目 | 内容 |
 |---|---|
 | 目的 | 差し戻しや失敗の後、または止まった審査を、投げ直す |
-| 口 | サービス間 transport (番号は未割り当て) |
+| 口 | サービス間 transport の `0x0804` ([service-link.md](./service-link.md)、C++ 版だけ)。画面の口は下の「今の実装」 |
 | 版 | 1 |
 | 認証と認可 | `local-pr.submit` と同じ。`force` は `cli` だけ |
 | 副作用 | 審査の結果を保存する。自動マージの条件を満たせばマージする |
-| 使う相手 | `concordia`、`browser`、`cli` |
+| 使う相手 | `concordia`、`browser`。`cli` は、まだ HTTP の口を使う |
 | `ctx` の上限 | `unitLimit` は 55 以上 (足りなければ `CHAIN_LIMIT_EXCEEDED`)。この定義の木がいちばん大きいときの数で、途中で足りなくなって、合格の審査を失敗にしないため |
-| `waitMs` / `timeoutMs` / `retainMs` | 1000 / 35160000 / 86400000。期限は提出から `accept`、`base-sync`、`probe` の分を引いた |
+| `waitMs` / `timeoutMs` / `retainMs` | 1000 / 35160000 / 86400000。期限は提出から `accept` の分を引いた |
 | `durable`、`cancel` | `durable` は `true`。`cancel` は、今は受け付けない (`CHAIN_CANCEL_UNSUPPORTED`)。動いている審査を止める仕組みがワーカーに無いためで、足した時に `local-pr.submit` と同じにする |
 | 同時に進める数 | 一つの PR に一つ。審査中なら `REVISOR_REVIEW_IN_PROGRESS`。`force` を付けたときだけ、今の審査を打ち切って始める |
 
@@ -230,10 +228,10 @@ local-pr.submit
 |---|---|---|---|
 | 共通の `code` | - | [README.md](./README.md#エラー) | 同じ |
 | `REVISOR_LOCAL_PR_NOT_FOUND` | 0 | PR が無い | 一覧を読み直す |
-| `REVISOR_PR_NOT_OPEN` | 0 | マージ済みか、取り下げ済み | 詳細を読む |
+| `REVISOR_PR_NOT_OPEN`、`REVISOR_PR_ALREADY_MERGED` | 0 | 取り下げ済み、マージ済み | 詳細を読む |
 | `REVISOR_REVIEW_IN_PROGRESS` | 0 | 同じ PR の審査が動いている | 今の `chain` を読む。応答に `chain` は入らないので、`local-pr.read` の `reviewChain` を使う |
 | `REVISOR_FAST_LANE_UNAVAILABLE` | 0 | 優先の枠が無い | `fastLane` を外す |
-| `REVISOR_REVIEW_NOT_STARTED` | 0 | ほかの理由で始められない (git が読めないなど)。`message` に理由 | 理由を直して、新しい `chain` で出し直す |
+| `REVISOR_REVIEW_NOT_STARTED` | 0 | ほかの理由で始められない (git が読めないなど)。`message` に理由。サービス間 transport では error にせず、根を `review-not-started` で `failed` にする | 理由を直して、新しい `chain` で出し直す |
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -242,7 +240,7 @@ local-pr.submit
 | 安全の走査が誤りで終わる | `security` は `succeeded` で `status` が `error`。`tests` の結果は残り、根は `succeeded`、`checkStatus` は `action_required` |
 | ワーカーが審査の途中で落ちる | 動いていた単位は、その単位の失敗の理由で `failed`。`verdict` は `skipped`、根は `failed`、`checkStatus` は `failed` |
 | head が base と衝突している | `checks` を足さず、`workspace` の後に `verdict`。根は `succeeded`、`checkStatus` は `action_required` |
-| サーバーが審査の途中で再起動する | 同じ `chain` を、同じ単位の番号と `seq` のまま読める。審査はワーカーが続ける |
+| サーバーが審査の途中で再起動する | 同じ `chain` を、同じ単位の番号と `seq` のまま読める (サービス間 transport では、同じ要求を出し直してから)。審査はワーカーが続ける |
 | `force` で打ち切る | 古い `chain` は `superseded`。新しい `chain` が始まる |
 
 | 切り替え | 内容 |

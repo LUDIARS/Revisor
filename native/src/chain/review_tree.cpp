@@ -132,7 +132,7 @@ void ReviewTree::place(ChainTree& tree, std::string_view step, bool start, std::
         spec.after = *unit;
         break;
     }
-    const ChainTree::Added added = tree.add(parent_unit != nullptr ? *parent_unit : tree.call(), spec, now_ms);
+    const ChainTree::Added added = tree.add(parent_unit != nullptr ? *parent_unit : root(tree), spec, now_ms);
     if (added.change == portus::ChainChange::ok) units_.push_back({std::string(step), added.unit});
 }
 
@@ -184,20 +184,21 @@ void ReviewTree::fail(ChainTree& tree, std::int64_t now_ms) {
         }
         blamed = true;
     }
-    if (blamed) (void)tree.finish(tree.call(), now_ms, UnitEffect::none);
-    else (void)tree.fail(tree.call(), {"review-aborted", true, std::nullopt}, UnitEffect::none, now_ms);
+    if (blamed) (void)tree.finish(root(tree), now_ms, UnitEffect::none);
+    else (void)tree.fail(root(tree), {"review-aborted", true, std::nullopt}, UnitEffect::none, now_ms);
 }
 
 void ReviewTree::supersede(ChainTree& tree, std::int64_t now_ms) {
     for (const Unit& unit : units_ | std::views::reverse) (void)tree.fail(unit.unit, superseded(), UnitEffect::none, now_ms);
-    (void)tree.fail(tree.call(), superseded(), UnitEffect::none, now_ms);
+    (void)tree.fail(root(tree), superseded(), UnitEffect::none, now_ms);
 }
 
 void ReviewTree::apply(ChainTree& tree, const ReviewFact& fact) {
-    if (tree.finished()) return;
+    const portus::ChainUnit* top = tree.find(root(tree));
+    if (top == nullptr || portus::is_terminal(top->status)) return;
     const std::int64_t now_ms = fact.at_ms;
     if (const Json* data = js::get(&fact.body, "data"); data != nullptr && data->is_object()) (void)tree.set_data(to_portus(*data), now_ms);
-    (void)tree.start(tree.call(), now_ms);
+    (void)tree.start(root(tree), now_ms);
     const std::string type = text(fact.body, "type");
     const std::string step = text(fact.body, "step");
     if (type == fact_type::queued) {
@@ -215,7 +216,7 @@ void ReviewTree::apply(ChainTree& tree, const ReviewFact& fact) {
         settle(tree, fact.body, now_ms);
     } else if (type == fact_type::closed) {
         end_running(tree, now_ms);
-        (void)tree.finish(tree.call(), now_ms, UnitEffect::committed);
+        (void)tree.finish(root(tree), now_ms, UnitEffect::committed);
     } else if (type == fact_type::failed) {
         fail(tree, now_ms);
     } else if (type == fact_type::superseded) {
