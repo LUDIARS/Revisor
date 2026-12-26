@@ -5,6 +5,7 @@
 #include "store/db_port.hpp"
 #include "store/revisor_db.hpp"
 #include "wire/chain_ledger.hpp"
+#include "wire/end_watch.hpp"
 #include "wire/merge_chains.hpp"
 #include "wire/reads.hpp"
 #include "wire/service_link.hpp"
@@ -47,6 +48,7 @@ private:
     const Log log_;
     /** Until the link opens the constructor's thread has it; then the thread of the chain service. */
     ChainLedger ledger_;
+    EndWatch ends_;
     MergeChains merges_;
     std::unique_ptr<celeritas::ChainService> chains_;
     std::unique_ptr<ServiceLink> link_;
