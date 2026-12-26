@@ -30,6 +30,8 @@ const configure = (value) => (environment) => {
   expect("the configuration is stored, and only that is shown", run(["status"]) === "configured\n");
 };
 
+// Two services find each other in the runtime directory of their user; the server's environment names none.
+delete process.env.XDG_RUNTIME_DIR;
 const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria"], { stdio: ["pipe", "pipe", "inherit"] });
 const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]();
 const next = async () => JSON.parse((await lines.next()).value);

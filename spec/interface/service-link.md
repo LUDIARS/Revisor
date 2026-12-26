@@ -33,6 +33,7 @@ Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Ce
 
 - 証明書は、起動のたびに秘密鍵から作る。相手は公開鍵の指紋だけを見る。Revisor の指紋は、起動のときに `Revisor service link: open …` の行に出る。
 - 受けるのは同じ PC からの接続だけ。
+- 相手とは、同じ利用者の実行時の置き場で落ち合う。Linux では、環境変数 `XDG_RUNTIME_DIR` が、どのサービスでも同じ (または、どこにも無い) ようにする。
 
 ## 相手の確かめ方
 

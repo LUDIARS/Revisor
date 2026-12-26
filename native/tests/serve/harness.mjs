@@ -121,7 +121,7 @@ export const waitFor = async (check, ms) => {
 let failures = 0;
 export const expect = (label, ok, detail) => {
   if (!ok) failures += 1;
-  console.log(`${ok ? "ok" : "FAIL"} ${label}${ok ? "" : `: ${JSON.stringify(detail).slice(0, 800)}`}`);
+  console.log(`${ok ? "ok" : "FAIL"} ${label}${ok ? "" : `: ${String(JSON.stringify(detail)).slice(0, 800)}`}`);
 };
 /** Prints the count and ends the process with it. */
 export function finish(title) {
