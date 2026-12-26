@@ -33,7 +33,11 @@ LAPILLI_TEST("a version that is not there has a code, and what is not the name o
     LAPILLI_CHECK(read("main", std::nullopt, std::nullopt) == "1" && read("main", "main", "HEAD") == "0");
     LAPILLI_CHECK(read("main", "v9", std::nullopt) == failure_code::revision_not_found);
     LAPILLI_CHECK(read("main", std::nullopt, "none") == failure_code::revision_not_found);
-    LAPILLI_CHECK(read("main", "-v1", std::nullopt) == failure_code::invalid_argument);
+    LAPILLI_CHECK(read("main", "", "refs/heads/main") == "1");
+    for (const char* value : {"-v1", "--all", "main..main", "main@{1}", "main other", "main\nother"}) {
+        LAPILLI_CHECK(read("main", value, std::nullopt) == failure_code::invalid_argument);
+        LAPILLI_CHECK(read("main", std::nullopt, value) == failure_code::invalid_argument);
+    }
     LAPILLI_CHECK(read("none", std::nullopt, std::nullopt) == "no code");
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);

@@ -2,6 +2,7 @@
 #include "logic/host_policy.hpp"
 
 #include "common/js_regex.hpp"
+#include "common/js_string.hpp"
 #include "common/js_value.hpp"
 
 #include "lapilli/text.hpp"
@@ -38,6 +39,15 @@ bool is_loopback_host(std::string_view value) { return is_loopback_name(host_nam
 
 bool is_loopback_address(std::string_view address) {
     return address.empty() || address == "::1" || address == "127.0.0.1" || lapilli::text::starts_with(address, "::ffff:127.");
+}
+
+bool is_cross_site_request(const std::optional<std::string>& fetch_site, const std::optional<std::string>& origin, std::string_view host) {
+    if (fetch_site && *fetch_site != "same-origin" && *fetch_site != "none") return true;
+    if (!origin) return false;
+    const auto parsed = lapilli::url::parse(*origin);
+    if (!parsed) return true;
+    const std::string from = parsed->hostname + (parsed->port.empty() ? std::string() : ":" + parsed->port);
+    return js::to_lower_case(from) != js::to_lower_case(std::string(host));
 }
 
 std::vector<std::string> normalize_allowed_hosts(const std::vector<std::string>& values) {

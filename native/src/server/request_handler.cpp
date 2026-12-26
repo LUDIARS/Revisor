@@ -151,6 +151,7 @@ HttpResponse RequestRouter::handle(HttpRequest& request) {
     if (!is_local_api(url->pathname)) return handle_ui(request);
     if (!logic::is_loopback_address(request.remote_address)) return error_json(403, "Loopback client required.");
     const bool token_free_read = request.method == "GET" && logic::is_loopback_host(host)
+        && !logic::is_cross_site_request(request.header("sec-fetch-site"), request.header("origin"), host_header.value_or(""))
         && !starts_with(url->pathname, "/v1/push-handoffs");
     if (!token_free_read) {
         std::string expected;

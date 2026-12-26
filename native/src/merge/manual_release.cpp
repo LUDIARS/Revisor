@@ -163,9 +163,6 @@ namespace {
 
 /** `git log` of the range. A failure that comes from a version the caller named has a code. */
 std::string log_of_changes(const std::string& root, const std::string& range, const std::vector<std::string>& named) {
-    for (const std::string& version : named) {
-        if (version.starts_with('-')) throw worker::WorkspaceError("this is not the name of a version", std::nullopt, "Error", failure_code::invalid_argument);
-    }
     try {
         return worker::git(root, {"log", "--format=%H%x09%s", range});
     } catch (const worker::WorkspaceError& error) {
@@ -189,6 +186,14 @@ Json collect_repository_changes(const Json& repository, const std::optional<std:
     const std::string root = js::to_string(js::get(&repository, "rootPath"));
     const std::string base_ref = js::to_string(js::get(&repository, "baseRef"));
     const std::string name = js::to_string(js::get(&repository, "repository"));
+    for (const auto& [value, label] : {std::pair{from, "from"}, {to, "to"}}) {
+        if (!value || value->empty()) continue;
+        try {
+            worker::assert_safe_ref(*value, label);
+        } catch (const worker::WorkspaceError& error) {
+            throw worker::WorkspaceError(error.what(), std::nullopt, "Error", failure_code::invalid_argument);
+        }
+    }
     const std::string target = to ? *to : worker::git(root, {"rev-parse", base_ref});
     const std::optional<std::string> previous = from ? from : latest_release_tag(list_tags(root, base_ref));
     // `from` may be "": Node keeps it (??) and then treats it as falsy.
