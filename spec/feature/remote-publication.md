@@ -124,7 +124,8 @@ released value at build/runtime but must not maintain a second release line.
 `GET /v1/repositories/:id/changes?from=&to=` exposes the registered repository's
 commit range, merged local PR metadata, release-note-shaped Markdown, and a
 sanitized notification summary. Omitting `from` selects the latest local Release
-tag. The API never returns webhook secrets, raw local paths, or unsafe mentions.
+tag. `from` and `to` accept a commit SHA or a safe tag/branch name; anything else is
+rejected with 400. The API never returns webhook secrets, raw local paths, or unsafe mentions.
 
 Repository registration may declare `notify: { release: ["discord:name",
 "concordia"], merged: ["slack:name"] }`; both lists default to empty. `release`

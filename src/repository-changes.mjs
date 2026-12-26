@@ -1,6 +1,7 @@
 import { composeReleaseNotes } from "./release-notes.mjs";
 import { latestReleaseTag } from "./release-version.mjs";
 import { redactSecretLines } from "./leakage.mjs";
+import { assertSafeRef } from "./workspace.mjs";
 import { contract } from './contract-runtime.mjs'; /* augur-inject:import:fde10c37 */
 import augurContract_36d7e14d from '../contracts/collect-repository-changes.contract.mjs'; /* augur-inject:contract-predicate:eedd71d7 */
 
@@ -32,6 +33,9 @@ export async function collectRepositoryChanges({
   runGit,
   listTags,
 }) {
+  // 要求の値は git の引数になる前に、版の名前 (SHA・タグ・ブランチ) の形だけへ絞る。
+  if (from) assertSafeRef(from, "from");
+  if (to) assertSafeRef(to, "to");
   const target = to ?? await runGit(repository.rootPath, ["rev-parse", repository.baseRef]);
   const previous = from ?? latestReleaseTag(await listTags(repository.rootPath, repository.baseRef));
   const commits = parseLog(await runGit(repository.rootPath, [

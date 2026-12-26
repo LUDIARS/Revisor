@@ -496,6 +496,45 @@ test("requires the token for reads sent through a non-loopback host", async () =
   }
 });
 
+// 別サイトのページから出た読み取りは token を要求し、 サーバ間の要求と CLI はそのまま通す。
+test("requires the token for reads that a page of another site sent", async () => {
+  const state = fixture();
+  writeWorkflowToken("workflow-token", state.env);
+  let reads = 0;
+  const handler = createRequestHandler({
+    env: state.env,
+    sessionToken: "ui-token",
+    queue: { state: () => ({}) },
+    localPrService: { listPullRequests: () => { reads += 1; return []; } },
+  });
+  const read = async (headers) => {
+    const output = response();
+    await handler(request({
+      method: "GET", url: "/v1/local-prs", headers: { host: "127.0.0.1:4240", ...headers },
+    }), output);
+    return output.status;
+  };
+  try {
+    for (const headers of [
+      { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors" },
+      { "sec-fetch-site": "same-site", "sec-fetch-mode": "no-cors" },
+      { origin: "https://example.com" },
+      { origin: "http://127.0.0.1:9999" },
+      { origin: "null" },
+    ]) assert.equal(await read(headers), 401, JSON.stringify(headers));
+    assert.equal(reads, 0);
+    for (const headers of [
+      {},
+      { "sec-fetch-mode": "cors", "x-concordia-actor": "concordia" }, // Node の fetch
+      { "sec-fetch-site": "none", "sec-fetch-mode": "navigate" }, // 人が開いた
+      { "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:4240" },
+      { "sec-fetch-site": "cross-site", authorization: "Bearer workflow-token" },
+    ]) assert.equal(await read(headers), 200, JSON.stringify(headers));
+  } finally {
+    removeFixture(state.directory);
+  }
+});
+
 // token 未設定のマシンでも読み取りは動く (設定不在で一覧まで止めない)。
 test("reads without a configured workflow token", async () => {
   const state = fixture();

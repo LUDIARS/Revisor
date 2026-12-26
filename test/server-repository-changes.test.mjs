@@ -32,3 +32,34 @@ test('changes HTTP route uses the real Git binding and returns deployed commits'
     assert.match(body.notice, /Deployed change/);
   } finally { removeFixture(root); }
 });
+
+test('changes HTTP route accepts only names of versions', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'revisor-changes-names-'));
+  const run = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
+  try {
+    run('init', '--initial-branch=main');
+    run('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', 'Initial');
+    run('tag', 'v1.0.0');
+    run('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', 'Next');
+    const repository = { id: 'repo-1', repository: 'LUDIARS/Fixture', rootPath: root, baseRef: 'main' };
+    const handler = createRequestHandler({ env: {}, sessionToken: 'test', queue: { state: () => ({}) },
+      localPrService: { store: { listRepositories: () => [repository], listPullRequests: () => [] } },
+    });
+    const ask = async (query) => {
+      const output = { status: 0, body: '', writeHead(status) { this.status = status; }, end(body) { this.body = body; } };
+      await handler({ method: 'GET', url: `/v1/repositories/repo-1/changes?${new URLSearchParams(query)}`,
+        socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:4240' } }, output);
+      return output;
+    };
+    for (const query of [{ from: 'v1.0.0', to: 'main' }, { from: 'v1.0.0', to: run('rev-parse', '--short', 'HEAD') }, { from: '', to: 'refs/heads/main' }, {}]) {
+      assert.equal((await ask(query)).status, 200, JSON.stringify(query));
+    }
+    for (const value of ['-1', '--all', '--stat=80', 'main..v1.0.0', 'main@{1}', 'main other', 'main\nother']) {
+      for (const query of [{ to: value }, { from: '', to: value }, { from: value, to: 'main' }]) {
+        const output = await ask(query);
+        assert.equal(output.status, 400, JSON.stringify(query));
+        assert.match(JSON.parse(output.body).error, /is not a safe Git ref/);
+      }
+    }
+  } finally { removeFixture(root); }
+});
