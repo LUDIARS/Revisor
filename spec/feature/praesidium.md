@@ -73,8 +73,10 @@ Only regular files inside the canonical repository boundary are read; malformed 
 files, symlinks escaping the root and size limits fail closed. A collection finds each file's real
 path one component at a time, asking the system once per directory, so files deep in one
 directory cost their own components, not the whole depth again for each. Limits: 30,000 listed files,
-2 MiB per source, 32 MiB aggregate, 4 MiB Git listing; a `.m` is read under its own limits first
-(64 MiB per file and 256 MiB in all, above). Submodule content is not traversed.
+2 MiB per source, 64 MiB aggregate, 4 MiB Git listing; a `.m` is read under its own limits first
+(64 MiB per file and 256 MiB in all, above). The aggregate was 32 MiB until a repository that
+carries its TypeScript and its C++ implementation side by side during a port came to it; it counts
+bytes on disk, so a checkout with CRLF line ends reaches it earlier. Submodule content is not traversed.
 Rule findings retain only rule/file/line/severity, never source snippets or request values.
 Findings are bounded at 200 per source plus a limit marker, and 1000 per report; hitting a cap
 remains a failure and coverage reports the incomplete/truncated policy inspection explicitly.
@@ -780,7 +782,7 @@ read). Each listed file that is the repository's own (inside the root, tracked o
 `git ls-files`, so submodule content, host packages, the toolchain and the baseline are left out)
 but not a native policy source (fragments included, and script sources, which the policy scan
 reads with the script rules only) gets the native policy rules, read as a header (C17,
-C23 and C++), under the collection limits (2 MiB per file, 32 MiB in all, both checked before any
+C23 and C++), under limits of its own (2 MiB per file, 32 MiB in all, both checked before any
 file is read, strict UTF-8, no NUL; a file over them, more than 4,096 such files, or a listed name
 inside the root that is not a file fails closed as an incomplete inspection). A listed file that
 Git ignores is not read, as for any listed name outside that listing (an ignored file the compiler
@@ -1348,7 +1350,8 @@ Native analysis (RV-PRAESIDIUM-03/05), measured with clang 18.1.3 on glibc (Ubun
   about 0.35 s. The include index is built only when a header changes, a fragment changes or some
   line can name a changed file; for those 15 headers (950,000 distinct names in 30 MiB) it takes
   about 1.1 s, and for 16 headers of 2 MiB that hold 2.2 million of the shortest distinct include
-  lines (32 MiB, the most one run collects) about 3.5 s with a changed header and 4.1 s with a
+  lines (32 MiB, the most one run collected when this was measured; twice that, the most now,
+  takes about twice as long) about 3.5 s with a changed header and 4.1 s with a
   changed file one line names, about 0.25 s per 2 MiB header (0.55 s when neither changes; the
   policy rules take about 6.7 s on the same input). Choosing the units for changed files takes at
   most about 0.4 s for 30,000 changed files one unit includes, 16,000 changed files named in one
