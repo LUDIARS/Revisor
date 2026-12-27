@@ -1,0 +1,196 @@
+{
+  "flow": "revisor-test-review",
+  "rev": 1,
+  "summary": "基盤用の合成 PR 審査と長時間テスト",
+  "start": {
+    "by": [
+      "person"
+    ],
+    "once": "entity"
+  },
+  "inputs": {
+    "pr": {
+      "type": "id",
+      "required": true
+    },
+    "head": {
+      "type": "commit",
+      "required": true
+    },
+    "base": {
+      "type": "commit",
+      "required": true
+    },
+    "suite": {
+      "type": "enum",
+      "required": true,
+      "values": [
+        "full",
+        "short"
+      ]
+    },
+    "ttl-ms": {
+      "type": "positive",
+      "required": true
+    },
+    "policy": {
+      "type": "hash",
+      "required": true
+    },
+    "generation": {
+      "type": "positive",
+      "required": true
+    }
+  },
+  "initial": "queue",
+  "states": [
+    {
+      "id": "queue",
+      "summary": "固定版の合成検査を並列実行し、長時間検査を追跡する",
+      "ask": "synthetic.review.run",
+      "with": {
+        "pr": {
+          "input": "pr"
+        },
+        "head": {
+          "input": "head"
+        },
+        "base": {
+          "input": "base"
+        },
+        "suite": {
+          "input": "suite"
+        },
+        "ttl-ms": {
+          "input": "ttl-ms"
+        },
+        "policy": {
+          "input": "policy"
+        },
+        "generation": {
+          "input": "generation"
+        }
+      },
+      "expect": {
+        "head": {
+          "input": "head"
+        },
+        "base": {
+          "input": "base"
+        },
+        "policy": {
+          "input": "policy"
+        },
+        "generation": {
+          "input": "generation"
+        },
+        "pr": {
+          "input": "pr"
+        }
+      },
+      "decision": {
+        "role": "reviewer",
+        "command": "この合成試験を開始する",
+        "reason": "対象と期限を確認してから実行する",
+        "expiresMs": 600000
+      },
+      "result": {
+        "recorded": "verify",
+        "denied": "stop",
+        "expired": "timeout",
+        "failed": "error",
+        "cancelled": "stop",
+        "timed_out": "timeout"
+      }
+    },
+    {
+      "id": "verify",
+      "summary": "結果と模擬通知の受領記録を再確認する",
+      "ask": "synthetic.review.verify",
+      "with": {
+        "head": {
+          "input": "head"
+        },
+        "base": {
+          "input": "base"
+        },
+        "policy": {
+          "input": "policy"
+        },
+        "generation": {
+          "input": "generation"
+        },
+        "pr": {
+          "input": "pr"
+        },
+        "run": {
+          "ref": "run"
+        },
+        "receipt": {
+          "ref": "receipt"
+        }
+      },
+      "expect": {
+        "head": {
+          "input": "head"
+        },
+        "base": {
+          "input": "base"
+        },
+        "policy": {
+          "input": "policy"
+        },
+        "generation": {
+          "input": "generation"
+        },
+        "pr": {
+          "input": "pr"
+        },
+        "run": {
+          "ref": "run"
+        },
+        "receipt": {
+          "ref": "receipt"
+        }
+      },
+      "result": {
+        "confirmed": "done",
+        "failed": "error",
+        "cancelled": "stop",
+        "timed_out": "timeout"
+      }
+    },
+    {
+      "id": "done",
+      "summary": "合成結果と通知を確認済み。正式審査は別途必要",
+      "end": "completed"
+    },
+    {
+      "id": "error",
+      "summary": "検査または照合に失敗",
+      "end": "failed"
+    },
+    {
+      "id": "timeout",
+      "summary": "期限切れ",
+      "end": "timed_out"
+    },
+    {
+      "id": "stop",
+      "summary": "中止",
+      "end": "cancelled"
+    }
+  ],
+  "criteria": [
+    {
+      "id": "record",
+      "state": "queue",
+      "outcome": "recorded"
+    },
+    {
+      "id": "revalidate",
+      "state": "verify",
+      "outcome": "confirmed"
+    }
+  ]
+}

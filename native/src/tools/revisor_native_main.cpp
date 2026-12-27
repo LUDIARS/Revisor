@@ -34,6 +34,7 @@
 #include "tools/quiz_runner.hpp"
 #include "tools/shadow_command.hpp"
 #include "tools/worker_command.hpp"
+#include "tools/review_queue_runner.hpp"
 #endif
 
 #include "lapilli/json.hpp"
@@ -55,7 +56,7 @@
 namespace {
 
 int usage() {
-    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | shadow | review-stage | plan-run ...\n";
+    std::cerr << "usage: revisor-native version | eval [--list] | store | services | local-pr | serve [--port N] | state-retention ... | serve-bridge | workspace | merge | checks | review-tools | run-worker | shadow | review-stage | plan-run ... | review-queue <private-dir>\n";
     return 2;
 }
 
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
     if (command == "plan-run") return revisor::tools::run_plan_command(std::vector<std::string>(argv + 2, argv + argc));
     if (command == "review-stage" && argc == 2) return revisor::worker::run_review_stage_entry(std::cin, std::cout);
 #if REVISOR_NATIVE_HAS_SQLITE
+    if (command == "review-queue" && argc == 3) return revisor::tools::run_review_queue(argv[2]);
     if (command == "store") return revisor::tools::run_store_protocol();
     if (command == "services") return revisor::tools::run_services_protocol();
     if (command == "local-pr") return revisor::tools::run_local_pr_protocol();

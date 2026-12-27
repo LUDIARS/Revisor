@@ -233,6 +233,7 @@ if(REVISOR_NATIVE_SQLITE)
 
   # Stage 5d: waking the review worker (worker-spawn.mjs, persistent-queue.mjs, repository-access.mjs).
   add_library(revisor_native_worker_store STATIC src/worker/worker_spawn.cpp src/worker/concordia_notices.cpp
+    src/worker/review_queue.cpp
     src/chain/review_journal.cpp
     src/worker/worker_spawn_${REVISOR_PLATFORM}.cpp)
   target_link_libraries(revisor_native_worker_store PUBLIC revisor_native_worker revisor_native_store)
@@ -282,7 +283,7 @@ add_executable(revisor-native src/tools/revisor_native_main.cpp src/tools/serve_
 target_link_libraries(revisor-native PRIVATE revisor_native_logic revisor_native_server revisor_native_worker revisor_native_merge vendor_boost_regex)
 if(REVISOR_NATIVE_SQLITE)
   target_sources(revisor-native PRIVATE src/tools/store_runner.cpp src/tools/services_runner.cpp src/tools/serve_runner.cpp src/tools/retention_tool.cpp src/tools/local_pr_runner.cpp
-    src/tools/worker_command.cpp
+    src/tools/worker_command.cpp src/tools/review_queue_runner.cpp
     src/tools/shadow_command.cpp src/tools/quiz_runner.cpp)
   target_link_libraries(revisor-native PRIVATE revisor_native_store revisor_native_server_store revisor_native_worker_store revisor_native_service revisor_native_quiz
     revisor_native_chain revisor_native_wire)
@@ -331,6 +332,7 @@ if(REVISOR_NATIVE_TESTS)
   if(REVISOR_NATIVE_SQLITE)
     revisor_add_test(common/failure_code DOMAIN remote-publication LIBRARIES revisor_native_merge)
     revisor_add_test(quiz/quiz_service DOMAIN service-quiz LIBRARIES revisor_native_quiz)
+    revisor_add_test(worker/review_queue DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker_store)
     revisor_add_test(worker/worker_spawn DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker_store)
     revisor_add_test(store/db_port DOMAIN persistent-review-state LIBRARIES revisor_native_store)
     revisor_add_test(store/exclusive_file DOMAIN persistent-review-state LIBRARIES revisor_native_store)
