@@ -144,8 +144,14 @@ LAPILLI_TEST("round robin across reviews, resource exclusion, failure never unlo
     auto b = q.submit(other);
     auto a = q.claim();
     q.send(event(a, "ack"));
+    // The other review waits for "db"; the free slot goes to a check that does not need it.
+    auto next = q.claim();
+    LAPILLI_CHECK(next.at("run") == a.at("run") && next.at("id") == "next");
+    q.send(event(next, "ack"));
     LAPILLI_CHECK(q.claim().is_null());
     LAPILLI_CHECK(q.send(finish(a, 1)) == "failed");
+    LAPILLI_CHECK(q.status(next.at("run")).at("jobs").at("next").at("state") == "draining");
+    q.send(event(next, "stopped"));
     LAPILLI_CHECK(q.claim().at("run") == b);
     LAPILLI_CHECK(q.claim().is_null());
 }
@@ -168,4 +174,28 @@ LAPILLI_TEST("unknown isolation runs alone; short then long, capacity shared acr
     LAPILLI_CHECK(q.claim().at("id") == "unit");
     LAPILLI_CHECK(q.claim().at("id") == "third");
     LAPILLI_CHECK(q.claim().is_null());
+}
+
+LAPILLI_TEST("a resource wait lets others pass, keeps its turn on the resource, and capacity waits still drain") {
+    Queue q(4);
+    auto db = [](int pr, int cpu) {
+        auto p = plan(pr);
+        p["checks"][0]["exclusive"] = Json::array({"db"});
+        p["checks"][0]["cpu"] = cpu;
+        return p;
+    };
+    q.submit(db(1, 1));
+    auto holder = q.claim();
+    q.send(event(holder, "ack"));
+    auto waiting = q.submit(db(2, 2));
+    q.submit(plan(3));
+    // Needs two cpus while one is free: drain, nobody passes.
+    LAPILLI_CHECK(q.claim().is_null());
+    q.send({{"op", "cancel"}, {"run", waiting}});
+    waiting = q.submit(db(4, 1));
+    auto passed = q.claim();
+    LAPILLI_CHECK(passed.at("plan").at("pr") == 3);
+    q.send(event(passed, "ack"));
+    q.send(finish(holder));
+    LAPILLI_CHECK(q.claim().at("run") == waiting);
 }
