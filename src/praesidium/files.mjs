@@ -43,6 +43,10 @@ const C_FAMILY_DIRECTIVE = /#|<%|%:|\?\?[=<]|\b(?:_Pragma|__pragma)\b/;
 const OPEN_BRACE = 0x7b;
 const AT_SIGN = 0x40;
 const SPLICE_SPACE = new Set([0x20, 0x09, 0x0b, 0x0c]);
+// What one collection reads: each source, and all of them together. A repository that carries
+// its old and its new implementation side by side while it is ported holds both in that sum.
+const SOURCE_FILE_LIMIT = 2 * 1024 * 1024;
+const SOURCE_TOTAL_LIMIT = 64 * 1024 * 1024;
 // A `.m` is read whole before it is known to be a source, so these bound that read.
 const AMBIGUOUS_FILE_LIMIT = 64 * 1024 * 1024;
 const AMBIGUOUS_TOTAL_LIMIT = 256 * 1024 * 1024;
@@ -187,7 +191,7 @@ export function trackedSources(root) {
       if (!mayHoldObjectiveC(raw) && !(configured ??= configuredUnitFiles(root)).has(file)) return [];
     }
     bytes += size;
-    if (size > 2 * 1024 * 1024 || bytes > 32 * 1024 * 1024) throw collectionError("source.size-limit");
+    if (size > SOURCE_FILE_LIMIT || bytes > SOURCE_TOTAL_LIMIT) throw collectionError("source.size-limit");
     const contents = raw ?? readFileSync(path);
     let source;
     try {

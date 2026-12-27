@@ -253,13 +253,25 @@ test("a `{` or `@` only UTF-8 or a line splice can put in code keeps a .m that i
   assert.deepEqual(trackedSources(root), []);
 });
 
+test("the sources of a repository may be 64 MiB in all, and no more", (t) => {
+  const root = repository(t);
+  // One repository can hold two implementations while it is ported, so more than 32 MiB is read.
+  const mebibyte = "// a line of source\n".repeat(52_428) + "// the last line\n".slice(-16);
+  assert.equal(Buffer.byteLength(mebibyte), 1024 * 1024);
+  for (let index = 0; index < 32; index += 1) writeFileSync(join(root, `s${index}.js`), mebibyte.repeat(2));
+  assert.equal(trackedSources(root).length, 32);
+  // One byte more, in any file, is over.
+  writeFileSync(join(root, "one.js"), "\n");
+  assert.throws(() => trackedSources(root), /source size limit/);
+});
+
 test("a .m left out counts toward its own read limits, not the source limits", (t) => {
   const root = repository(t);
   const table = (rows) => `% generated lookup table\nT = [ ...\n${"0.25 0.5 0.75 1.0 ...\n".repeat(rows)}];\n`;
-  // One table over 2 MiB, and tables over 32 MiB in all, are no sources and fit the .m limits.
+  // One table over 2 MiB, and tables over 64 MiB in all, are no sources and fit the .m limits.
   writeFileSync(join(root, "big.m"), table(130_000));
   mkdirSync(join(root, "tables"));
-  for (let index = 0; index < 18; index += 1) writeFileSync(join(root, "tables", `t${index}.m`), table(90_000));
+  for (let index = 0; index < 36; index += 1) writeFileSync(join(root, "tables", `t${index}.m`), table(90_000));
   writeFileSync(join(root, "a.c"), "int f(void) { return 0; }\n");
   assert.deepEqual(trackedSources(root).map(item => item.file), ["a.c"]);
   // A kept .m is a source, with the source limits.
