@@ -1,0 +1,242 @@
+{
+  "schema": "1.0.0",
+  "service": "synthetic",
+  "revision": 1,
+  "summary": "合成試験専用の提供者",
+  "answers": [
+    {
+      "subject": "synthetic.review.run",
+      "version": "1.0.0",
+      "summary": "固定版の合成検査を並列実行し、長時間検査を追跡する",
+      "needs": {
+        "pr": {
+          "type": "id",
+          "required": true
+        },
+        "head": {
+          "type": "commit",
+          "required": true
+        },
+        "base": {
+          "type": "commit",
+          "required": true
+        },
+        "suite": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "full",
+            "short"
+          ]
+        },
+        "ttl-ms": {
+          "type": "positive",
+          "required": true
+        },
+        "policy": {
+          "type": "hash",
+          "required": true
+        },
+        "generation": {
+          "type": "positive",
+          "required": true
+        }
+      },
+      "outcomes": [
+        {
+          "name": "recorded",
+          "gives": {
+            "head": {
+              "type": "commit",
+              "required": true
+            },
+            "base": {
+              "type": "commit",
+              "required": true
+            },
+            "policy": {
+              "type": "hash",
+              "required": true
+            },
+            "generation": {
+              "type": "positive",
+              "required": true
+            },
+            "pr": {
+              "type": "id",
+              "required": true
+            },
+            "run": {
+              "type": "id",
+              "required": true
+            },
+            "receipt": {
+              "type": "hash",
+              "required": true
+            }
+          },
+          "touches": []
+        }
+      ],
+      "errors": [
+        {
+          "name": "refused",
+          "retryable": false,
+          "effect": "none",
+          "recovery": "manual"
+        }
+      ],
+      "events": [],
+      "exec": {
+        "mode": "job",
+        "effect": "write",
+        "dedupe": "durable",
+        "cancel": "cooperative",
+        "waitMs": 800,
+        "timeoutMs": 86400000,
+        "retainMs": 604800000,
+        "maxAttempts": 1,
+        "via": "relay",
+        "report": "self",
+        "heartbeatMs": 10000
+      },
+      "auth": {
+        "actor": "person",
+        "scopes": [
+          "synthetic.review.run"
+        ],
+        "resource": [
+          "project",
+          "pr",
+          "head",
+          "base",
+          "policy",
+          "generation"
+        ],
+        "approval": "human",
+        "role": "reviewer"
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "subject": "synthetic.review.verify",
+      "version": "1.0.0",
+      "summary": "結果と模擬通知の受領記録を再確認する",
+      "needs": {
+        "head": {
+          "type": "commit",
+          "required": true
+        },
+        "base": {
+          "type": "commit",
+          "required": true
+        },
+        "policy": {
+          "type": "hash",
+          "required": true
+        },
+        "generation": {
+          "type": "positive",
+          "required": true
+        },
+        "pr": {
+          "type": "id",
+          "required": true
+        },
+        "run": {
+          "type": "id",
+          "required": true
+        },
+        "receipt": {
+          "type": "hash",
+          "required": true
+        }
+      },
+      "outcomes": [
+        {
+          "name": "confirmed",
+          "gives": {
+            "head": {
+              "type": "commit",
+              "required": true
+            },
+            "base": {
+              "type": "commit",
+              "required": true
+            },
+            "policy": {
+              "type": "hash",
+              "required": true
+            },
+            "generation": {
+              "type": "positive",
+              "required": true
+            },
+            "pr": {
+              "type": "id",
+              "required": true
+            },
+            "run": {
+              "type": "id",
+              "required": true
+            },
+            "receipt": {
+              "type": "hash",
+              "required": true
+            },
+            "notice": {
+              "type": "id",
+              "required": true
+            }
+          },
+          "touches": []
+        }
+      ],
+      "errors": [
+        {
+          "name": "refused",
+          "retryable": false,
+          "effect": "none",
+          "recovery": "manual"
+        }
+      ],
+      "events": [],
+      "exec": {
+        "mode": "reply",
+        "effect": "read",
+        "dedupe": "durable",
+        "cancel": "none",
+        "waitMs": 800,
+        "timeoutMs": 5000,
+        "retainMs": 604800000,
+        "maxAttempts": 1,
+        "via": "relay",
+        "report": "self"
+      },
+      "auth": {
+        "actor": "service",
+        "scopes": [
+          "synthetic.review.verify"
+        ],
+        "resource": [
+          "project",
+          "pr",
+          "head",
+          "base",
+          "policy",
+          "generation"
+        ],
+        "approval": "none"
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    }
+  ],
+  "asks": [],
+  "hears": [],
+  "tells": [],
+  "machines": []
+}
