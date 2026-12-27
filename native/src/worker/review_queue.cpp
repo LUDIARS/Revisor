@@ -143,7 +143,9 @@ struct Candidate {
 };
 
 // Oldest served review first, alternate lanes, preserve plan order within ties.
-// Drain for the next blocked request instead of starving large or exclusive jobs.
+// A request short of slots, cpu or ram, or one that must run alone, drains the pool instead of starving.
+// One that only waits for a named resource keeps its place on that resource; the free capacity goes to the
+// next request, since holding it back would not release the resource any sooner.
 Json claim(Json& pool, Time now) {
     auto& cap = pool.at("capacity");
     auto slots = cap.at("slots").get<int>();
@@ -169,16 +171,23 @@ Json claim(Json& pool, Time now) {
         }
     }
     if (slots <= 0 || ready.empty()) return nullptr;
-    auto next = std::ranges::min_element(ready, {}, [](const Candidate& c) {
+    std::ranges::stable_sort(ready, {}, [](const Candidate& c) {
         return std::pair{c.last, c.other_lane};
     });
+    const auto ticket = cli::new_random_uuid();
+    const Candidate* next = nullptr;
+    for (std::size_t i = 0; i < ready.size() && !next; ++i) {
+        const auto& check = *ready[i].check;
+        if (cpu < check.at("cpu").get<Time>() || ram < check.at("ramMiB").get<Time>()) return nullptr;
+        // A refused holder stays a waiter in the table, so a later request cannot take its resource.
+        if (table.try_acquire(ticket + "/" + std::to_string(i), leases(check))) next = &ready[i];
+        else if (check.at("isolation") != "declared") return nullptr;
+    }
+    if (!next) return nullptr;
     auto& run = *next->run;
     const auto& c = *next->check;
     const auto name = label(c.at("id"));
     auto& job = run.at("jobs").at(name);
-    const auto ticket = cli::new_random_uuid();
-    if (cpu < c.at("cpu").get<Time>() || ram < c.at("ramMiB").get<Time>() ||
-        !table.try_acquire(ticket, leases(c))) return nullptr;
 
     const auto cost = c.at("cpu").get<Time>() * c.at("timeoutMs").get<Time>();
     auto balance = pool.at("remainingCpuMs").get<Time>();
