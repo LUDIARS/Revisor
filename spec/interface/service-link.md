@@ -10,13 +10,13 @@ related:
   - ./local-pr.md
   - ./repository.md
   - ./cli.md
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 # サービス間の接続
 
 ほかのサービスは、HTTP の口のほかに、AIFormat の [サービス間 transport](https://github.com/LUDIARS/AIFormat/blob/main/protocol/service-transport.md) で
-Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Celeritas) で、同じ PC では共有メモリを使う。C++ 版だけにあり、実装は `native/src/wire/`。
+Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Celeritas) で、同じ PC では管 (Windows は名前付きパイプ、Linux は Unix ドメインソケット) を使う。C++ 版だけにあり、実装は `native/src/wire/`。
 
 **設定しなければ開かない。** 開いても、今の HTTP の口の動きは変わらない。
 
@@ -34,6 +34,7 @@ Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Ce
 
 - 証明書は、起動のたびに秘密鍵から作る。相手は公開鍵の指紋だけを見る。Revisor の指紋は、起動のときに `Revisor service link: open …` の行に出る。
 - 受けるのは同じ PC からの接続だけ。
+- 運び方の版は 4 (`ludiars-service/4`)。違う版の相手とはつながらないので、両方のサービスを同じ版にそろえる。
 - 相手とは、同じ利用者の実行時の置き場で落ち合う。Linux では、環境変数 `XDG_RUNTIME_DIR` が、どのサービスでも同じ (または、どこにも無い) ようにする。
 
 ## 相手の確かめ方
@@ -95,6 +96,8 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 [ステートフルプロセスチェーン](https://github.com/LUDIARS/AIFormat/blob/main/protocol/stateful-process-chain.md) のとおり。受け付けたチェーンは、状態 DB の
 表 `service_chains` に置き、`retainMs` の間残す (読むだけの `service.version.read` と `repository.changes.read` は、メモリにだけ置く)。一つの DB のチェーンは、一度に一つのプロセスだけが持つ。
 同じ `chain` で送り直すと、PR がその後どう変わっていても、前に受け付けたチェーンの今の姿を返す。
+
+止めるときは、新しい仕事を始めずに、受けた要求に最長 1 秒の間答えてから接続を閉じる。順番を待っていたマージは、その間に `interrupted` で終わる。
 
 再起動の時に途中だったチェーンは、操作によって次のようになる。
 

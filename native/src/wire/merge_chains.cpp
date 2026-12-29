@@ -259,7 +259,7 @@ void MergeChains::start(celeritas::ChainService::Advance advance) {
     watcher_ = std::thread([this] { watch(); });
 }
 
-void MergeChains::stop() {
+void MergeChains::close() {
     std::vector<JobPtr> waiting;
     {
         const std::lock_guard lock(mutex_);
@@ -270,6 +270,10 @@ void MergeChains::stop() {
     }
     wake_.notify_all();
     for (const JobPtr& job : waiting) job->give_up({"interrupted", true, std::nullopt});
+}
+
+void MergeChains::stop() {
+    close();
     if (runner_.joinable()) runner_.join();
     if (watcher_.joinable()) watcher_.join();
 }

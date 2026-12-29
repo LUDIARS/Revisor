@@ -65,6 +65,10 @@ std::unique_ptr<celeritas::ChainService> LinkHost::make_service() {
 }
 
 void LinkHost::stop() {
+    // The link still answers what it has taken for a moment. Nothing new begins in the meantime.
+    merges_.close();
+    reviews_.close();
+    queries_.close();
     if (link_) link_->stop();
     merges_.stop();
     reviews_.stop();

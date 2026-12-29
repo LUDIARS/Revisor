@@ -64,7 +64,9 @@ public:
     [[nodiscard]] bool resume(const portus::ChainRecord& record, celeritas::ChainService& chains);
     /** Before the first request. */
     void start(celeritas::ChainService::Advance advance);
-    /** The reviews go on. May be called again. */
+    /** Takes no more requests. Does not wait; the reviews go on. */
+    void close();
+    /** Closes, and waits for the submission that runs. May be called again. */
     void stop();
 
 private:

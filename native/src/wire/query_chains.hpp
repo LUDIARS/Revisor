@@ -43,8 +43,10 @@ public:
     std::vector<celeritas::ChainEntrance> entrances();
     /** Before the first request. */
     void start(celeritas::ChainService::Advance advance);
-    /** Waits for the reads that run. May be called again. */
-    void stop() { crew_.stop(); }
+    /** Takes no more chains and drops the reads that have not begun. Does not wait. */
+    void close();
+    /** Closes, and waits for the reads that run. May be called again. */
+    void stop();
 
 private:
     struct Changes;
@@ -65,6 +67,7 @@ private:
     celeritas::ChainService::Advance advance_;
     const Counter changes_ = std::make_shared<std::atomic<std::size_t>>(0);
     const Counter versions_ = std::make_shared<std::atomic<std::size_t>>(0);
+    std::atomic<bool> closed_{false};
     Crew crew_;
 };
 

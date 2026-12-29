@@ -22,7 +22,9 @@ public:
 
     /** `work` must not throw. Dropped when the crew has stopped. */
     void post(std::function<void()> work);
-    /** Waits for what runs and drops the rest. May be called again. */
+    /** Drops what has not begun and takes no more. Does not wait. */
+    void close();
+    /** Closes, and waits for what runs. May be called again. */
     void stop();
 
 private:
