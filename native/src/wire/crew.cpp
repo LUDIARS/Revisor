@@ -19,7 +19,7 @@ void Crew::post(std::function<void()> work) {
     wake_.notify_one();
 }
 
-void Crew::stop() {
+void Crew::close() {
     std::deque<std::function<void()>> dropped;
     {
         const std::lock_guard lock(mutex_);
@@ -27,6 +27,10 @@ void Crew::stop() {
         dropped.swap(queue_);
     }
     wake_.notify_all();
+}
+
+void Crew::stop() {
+    close();
     for (std::thread& thread : threads_) {
         if (thread.joinable()) thread.join();
     }

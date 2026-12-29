@@ -134,12 +134,16 @@ void ReviewOrders::start(celeritas::ChainService::Advance advance) {
     watcher_ = std::thread([this] { watch(); });
 }
 
-void ReviewOrders::stop() {
+void ReviewOrders::close() {
     {
         const std::lock_guard lock(mutex_);
         stopped_ = true;
     }
     wake_.notify_all();
+}
+
+void ReviewOrders::stop() {
+    close();
     if (runner_.joinable()) runner_.join();
     if (watcher_.joinable()) watcher_.join();
 }

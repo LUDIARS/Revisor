@@ -50,7 +50,9 @@ public:
     celeritas::ChainEntrance entrance();
     /** Before the first request. */
     void start(celeritas::ChainService::Advance advance);
-    /** Gives up the merges that still wait for their turn and waits for the one that runs. May be called again. */
+    /** Takes no more merges and gives up those that still wait for their turn. Does not wait. */
+    void close();
+    /** Closes, and waits for the merge that runs. May be called again. */
     void stop();
 
 private:

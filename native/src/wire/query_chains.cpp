@@ -159,6 +159,16 @@ std::vector<celeritas::ChainEntrance> QueryChains::entrances() {
     return out;
 }
 
+void QueryChains::close() {
+    closed_ = true;
+    crew_.close();
+}
+
+void QueryChains::stop() {
+    close();
+    crew_.stop();
+}
+
 std::optional<celeritas::Refusal> QueryChains::check(const celeritas::Request& request, const Counter& counter,
                                                      const std::function<void(const Json& params)>& look_at) {
     try {
@@ -166,6 +176,7 @@ std::optional<celeritas::Refusal> QueryChains::check(const celeritas::Request& r
         // The same request again: the ledger answers with the chain.
         if (is_known(request, advance_)) return std::nullopt;
         look_at(request.params);
+        if (closed_) return celeritas::Refusal{.code = contract_errors().unavailable, .retryable = true, .message = "the server is stopping"};
         if (*counter >= kChainsAtOnce) {
             return celeritas::Refusal{.code = static_cast<std::uint16_t>(portus::ChainError::busy), .retryable = true, .message = "too many chains of this kind"};
         }
