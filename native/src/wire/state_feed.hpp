@@ -67,6 +67,9 @@ private:
     std::int64_t rules_position_ = 0;
 };
 
+/** The answer of state.wait to its params. Refuses what does not fit. */
+portus::Json wait_for_change(StateFeed& feed, const portus::Json& params);
+
 /** state.wait. `feed` and `crew` outlive the operation. */
 celeritas::Operation state_wait_operation(StateFeed& feed, Crew& crew, const Log& log);
 

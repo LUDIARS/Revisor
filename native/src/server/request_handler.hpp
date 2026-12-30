@@ -91,6 +91,17 @@ struct ChainPort {
     std::function<std::optional<std::string>(const std::string& local_pr_id)> current;
 };
 
+/**
+ * What GET /v1/state/… answers (wire/state_http.hpp), given the query without its `?`. Node has none. Empty members: the
+ * paths do not exist.
+ */
+struct StatePort {
+    /** GET /v1/state/wait: may take as long as state.wait. */
+    std::function<JsonAnswer(std::string_view query)> wait;
+    /** GET /v1/state/local-prs */
+    std::function<JsonAnswer(std::string_view query)> list;
+};
+
 struct RequestHandlerOptions {
     cli::Env env;
     std::string cwd;
@@ -100,6 +111,7 @@ struct RequestHandlerOptions {
     /** The page for a pathname of PAGES ("/", "/dashboard" ...), rendered with the session token. */
     std::function<std::optional<std::string>(std::string_view pathname, const std::string& token)> render_page;
     ChainPort chains;
+    StatePort state;
 };
 
 /**
@@ -137,6 +149,7 @@ private:
      */
     HttpResponse record_verification(HttpRequest& request, const std::string& encoded_id);
     std::optional<HttpResponse> handle_cli_api(HttpRequest& request, const std::string& pathname);
+    std::optional<HttpResponse> handle_state(const HttpRequest& request, const std::string& pathname, const std::string& search);
     std::optional<HttpResponse> handle_chains(const HttpRequest& request, const std::string& pathname, const std::string& search);
     std::optional<HttpResponse> handle_quiz(HttpRequest& request, const std::string& pathname,
                                             const std::string& search, std::string_view prefix);

@@ -177,6 +177,7 @@ HttpResponse RequestRouter::handle_api(HttpRequest& request, const std::string& 
     (void)host;
     if (auto handled = handle_cli_api(request, pathname)) return std::move(*handled);
     if (auto handled = handle_quiz(request, pathname, search, "/v1/quizzes")) return std::move(*handled);
+    if (auto handled = handle_state(request, pathname, search)) return std::move(*handled);
     const std::string& method = request.method;
     const auto query = query_of(search);
     if (method == "POST" && pathname == "/v1/repositories") {
@@ -302,6 +303,13 @@ HttpResponse RequestRouter::handle_api(HttpRequest& request, const std::string& 
         return send_json(200, object_of({{"pullRequest", pull_request}}));
     }
     return error_json(404, "Not found.");
+}
+
+std::optional<HttpResponse> RequestRouter::handle_state(const HttpRequest& request, const std::string& pathname, const std::string& search) {
+    const auto& answer = pathname == kStateWaitPath ? options_.state.wait : options_.state.list;
+    if (request.method != "GET" || !is_state_path(pathname) || !answer) return std::nullopt;
+    JsonAnswer out = answer(std::string_view(search).substr(search.empty() ? 0 : 1));
+    return send_serialized_json(out.status, std::move(out.body));
 }
 
 HttpResponse RequestRouter::record_verification(HttpRequest& request, const std::string& encoded_id) {

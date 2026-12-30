@@ -104,6 +104,8 @@ jobs:
         run: node native/tests/serve/screen-chains.mjs --bin native/build/revisor-native
       - name: Other services read through the link between services, which opens only when configured
         run: node native/tests/serve/service-link.mjs --bin native/build/revisor-native
+      - name: A program of this machine reads the state and waits for a change without a key
+        run: node native/tests/serve/state-read.mjs --bin native/build/revisor-native
       - name: One server at a time has the chains of a DB
         run: node native/tests/serve/chain-owner.mjs --bin native/build/revisor-native
       - name: Stage 4 retention tool parity with scripts/state-retention.mjs

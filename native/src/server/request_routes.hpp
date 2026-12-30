@@ -27,6 +27,9 @@ struct CliRoute {
 std::span<const CliRoute> cli_routes();
 /** The segment of `path` that `route` captures (empty for a route without one), or nullopt. */
 std::optional<std::string> route_match(const CliRoute& route, std::string_view path);
+inline constexpr std::string_view kStateWaitPath = "/v1/state/wait";
+inline constexpr std::string_view kStateListPath = "/v1/state/local-prs";
+bool is_state_path(std::string_view path);
 bool is_quiz_path(std::string_view path, std::string_view prefix);
 /** Whether the loopback API answers this path; the pages answer the others. */
 bool is_local_api(std::string_view path);
