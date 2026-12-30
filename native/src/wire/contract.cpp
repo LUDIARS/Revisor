@@ -67,9 +67,9 @@ bool is_known(const celeritas::Request& request, const celeritas::ChainService::
 }
 
 bool is_worker_name(std::string_view service) {
-    constexpr std::string_view kPrefix = "concordia-worker-";
-    return service.starts_with(kPrefix) && service.size() > kPrefix.size() && service.size() <= 64
-        && service.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string_view::npos;
+    constexpr std::string_view kPrefix = "concordia_worker_";
+    return service.starts_with(kPrefix) && service.size() > kPrefix.size() && service.size() <= 50
+        && service.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string_view::npos;
 }
 
 celeritas::Operation single_call(SingleCall call, Log log) {

@@ -489,7 +489,7 @@ local-pr.publish-pending
 | 版 | 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
-| 使う相手 | `concordia`、`concordia-worker-…`、`memoria`、`augur`、`browser`、`cli` |
+| 使う相手 | `concordia`、`concordia_worker_…`、`memoria`、`augur`、`browser`、`cli` |
 | `waitMs` | 1000 |
 | 同時に進める数 | 一覧の「共通の決まり」 |
 
@@ -519,7 +519,7 @@ local-pr.publish-pending
 | 版 | 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
-| 使う相手 | `concordia`、`concordia-worker-…`、`browser`、`cli` |
+| 使う相手 | `concordia`、`concordia_worker_…`、`browser`、`cli` |
 | `waitMs` | 1000 |
 | 同時に進める数 | 一覧の「共通の決まり」 |
 
@@ -558,7 +558,7 @@ local-pr.publish-pending
 | 番号と版 | `operation` `0x080d` (仮)、`contractVersion` 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし。Revisor は、待っている相手も、送った物も覚えない |
-| 使う相手 | `concordia`、`concordia-worker-…` |
+| 使う相手 | `concordia`、`concordia_worker_…` |
 | `waitMs` | 11000。変わらなければ、10 秒で同じ位置を返す |
 | 同時に進める数 | 4。超えたら `REVISOR_BUSY` |
 

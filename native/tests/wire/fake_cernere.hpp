@@ -160,6 +160,11 @@ private:
             .handle = [answer](celeritas::Request&& request, const celeritas::Reply& reply) { reply.finish(encoded(answer(request.params))); } });
     }
     void change(const std::string& service, std::optional<Json> peer) {
+        // What the real one takes for the name of a project.
+        if (service.size() < 2 || service.size() > 50 || service.front() < 'a' || service.front() > 'z' ||
+            service.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) {
+            throw std::runtime_error("Cernere registers no service named " + service);
+        }
         const std::scoped_lock lock(mutex_);
         std::erase_if(peers_, [&](const Json& known) { return known.at("service").as_string() == service; });
         if (peer) peers_.push_back(*std::move(peer));

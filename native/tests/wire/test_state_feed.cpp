@@ -62,7 +62,7 @@ struct Linked {
     const test::ThrowawayKey key;
     test::FakeCernere cernere{key.fingerprint()};
     const std::string local_name = test::unique_name("revisor");
-    const std::unique_ptr<test::Caller> worker = caller("concordia-worker-office");
+    const std::unique_ptr<test::Caller> worker = caller("concordia_worker_office");
     const std::unique_ptr<test::Caller> memoria = caller("memoria");
     std::unique_ptr<wire::LinkHost> link;
 
@@ -225,10 +225,13 @@ LAPILLI_TEST("half a position and an unknown member are refused") {
 }
 
 LAPILLI_TEST("names that only look like a worker are none") {
-    for (const char* name : {"concordia-worker-", "concordia-worker", "concordia-workerx", "xconcordia-worker-a", "concordia-worker-A", "concordia-worker-a/b"}) {
+    for (const char* name : {"concordia_worker_", "concordia_worker", "concordia_workerx", "xconcordia_worker_a", "concordia_worker_A", "concordia_worker_a/b",
+                             "concordia-worker-office", "concordia_worker_office-1"}) {
         LAPILLI_CHECK(!wire::is_worker_name(name));
     }
-    LAPILLI_CHECK(wire::is_worker_name("concordia-worker-office-1"));
+    LAPILLI_CHECK(!wire::is_worker_name("concordia_worker_" + std::string(34, 'a')));
+    LAPILLI_CHECK(wire::is_worker_name("concordia_worker_" + std::string(33, 'a')));
+    LAPILLI_CHECK(wire::is_worker_name("concordia_worker_office_1"));
 }
 
 LAPILLI_TEST("a record tells under which rules and tests it was reviewed, beside those in force") {

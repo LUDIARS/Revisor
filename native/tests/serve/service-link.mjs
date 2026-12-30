@@ -25,7 +25,7 @@ const PROMOTE = 0x080a;
 const CLOSE = 0x080b;
 const VERIFY = 0x080c;
 const WAIT = 0x080d;
-const WORKER = "concordia-worker-test";
+const WORKER = "concordia_worker_test";
 const free = checkout("Free");
 
 const seed = async (store) => {

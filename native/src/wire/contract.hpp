@@ -88,7 +88,7 @@ struct SingleCall {
 
 celeritas::Operation single_call(SingleCall call, Log log);
 
-/** `concordia-worker-…`: the part of Concordia that runs beside the services of one machine. Its register names it. */
+/** `concordia_worker_…`: the part of Concordia that runs beside the services of one machine. The form is that of a name in Cernere's register. */
 bool is_worker_name(std::string_view service);
 
 /** The numbers with which the transport refuses on behalf of this contract. */
