@@ -2,13 +2,16 @@
 // The link between services with real nodes and keys thrown away after the run; only Cernere is a fake.
 #include "wire/contract.hpp"
 #include "wire/reads.hpp"
+#include "wire/review_orders.hpp"
 #include "wire/service_link.hpp"
 
 #include "fake_cernere.hpp"
 
+#include "lapilli/fs.hpp"
 #include "lapilli/test/check.hpp"
 
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -277,4 +280,71 @@ LAPILLI_TEST("request negative: a signed expired token and an obsolete generatio
     };
     reject("expired", portus::now_ms() - 1800000, 1);
     reject("wrong-generation", portus::now_ms(), 2);
+}
+
+LAPILLI_TEST("local admission: the transport, issuer and live registration must agree on every state or review call") {
+    const test::ThrowawayKey issuer, other_issuer, old_peer, new_peer;
+    const std::string worker = "concordia_worker_office";
+    const std::string old_key = old_peer.fingerprint(), new_key = new_peer.fingerprint();
+    portus::ServiceTrust trust(wire::kOwnService);
+    const auto publish = [&](const std::string& key, int generation, bool inbound) {
+        portus::ServiceRegister view;
+        view.signing_keys.push_back({"v1", issuer.public_key()});
+        if (!key.empty()) view.peers.push_back({.service = worker, .keys = {key}, .generation = generation, .inbound = inbound});
+        LAPILLI_CHECK(trust.replace(std::move(view)));
+    };
+    const auto now = portus::now_ms();
+    const auto credential = [&](const test::ThrowawayKey& signer, const std::string& key, int generation, std::int64_t issued) {
+        return signer.sign(Json::object({{"kind", "service"}, {"sub", worker}, {"aud", "revisor"}, {"cnf", Json::object({{"spki", key}})},
+                                         {"gen", generation}, {"iat", portus::iso_time(issued)}, {"exp", portus::iso_time(issued + 900000)}}).dump());
+    };
+    celeritas::Credentials call{.operation = kList, .contract_version = wire::kContractVersion, .route = celeritas::Route::Local,
+                                .connected_service = worker, .connected_key = old_key, .service_auth = credential(issuer, old_key, 1, now)};
+    const auto admitted = [&] { return wire::verify_local_caller(trust, call); };
+    LAPILLI_CHECK(!admitted());
+    publish(old_key, 1, true);
+    LAPILLI_CHECK(admitted().value().service == worker);
+    call.route = celeritas::Route::Remote;
+    for (const auto op : {wire::OperationNumber::StateWait, wire::OperationNumber::LocalPrList, wire::OperationNumber::LocalPrRead,
+                          wire::OperationNumber::LocalPrSubmit, wire::OperationNumber::LocalPrReview}) {
+        call.operation = static_cast<std::uint16_t>(op);
+        LAPILLI_CHECK(!admitted());
+    }
+    call.route = celeritas::Route::Local;
+    call.operation = kList;
+    call.service_auth = credential(other_issuer, old_key, 1, now);
+    LAPILLI_CHECK(!admitted());
+    call.service_auth = credential(issuer, old_key, 1, now - 1800000);
+    LAPILLI_CHECK(!admitted());
+    call.service_auth = credential(issuer, old_key, 1, now);
+    publish(old_key, 1, false);
+    LAPILLI_CHECK(!admitted());
+    publish("", 1, false);
+    LAPILLI_CHECK(!admitted());
+    publish(old_key, 2, true);
+    LAPILLI_CHECK(!admitted());
+    publish(new_key, 2, true);
+    call.service_auth = credential(issuer, new_key, 2, now);
+    LAPILLI_CHECK(!admitted());
+    call.connected_key = new_key;
+    LAPILLI_CHECK(admitted().value().service == worker);
+}
+
+LAPILLI_TEST("local admission: a verified worker cannot submit or order a review") {
+    const auto dir = std::filesystem::temp_directory_path() / test::unique_name("revisor-admission");
+    std::filesystem::create_directory(dir);
+    {
+        const std::string path = lapilli::fs::to_utf8(dir / "state.db");
+        wire::ChainLedger ledger(path);
+        chain::ReviewJournal journal(path);
+        wire::ReviewOrders orders({}, ledger, journal, [](const std::string&) {});
+        const auto entrances = orders.entrances();
+        LAPILLI_CHECK(entrances.size() == 2);
+        for (const auto& entrance : entrances) {
+            const auto denied = entrance.check({.caller = {.service = "concordia_worker_office"}, .params = Json::object()});
+            LAPILLI_CHECK(denied && denied->code == number(wire::ErrorCode::Forbidden) && !denied->retryable);
+        }
+        LAPILLI_CHECK(ledger.load().empty());
+    }
+    std::filesystem::remove_all(dir);
 }

@@ -11,14 +11,20 @@
 
 #include <celeritas/operation.hpp>
 
+#include <portus/service_trust.hpp>
+
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace revisor::wire {
 
 inline constexpr const char* kOwnService = "revisor";
+
+/** Check each incoming call, including calls on a connection we opened to another service. */
+std::optional<celeritas::Caller> verify_local_caller(const portus::ServiceTrust& trust, const celeritas::Credentials& credentials);
 
 struct ServiceLinkOptions {
     cli::ServiceLinkConfig config;
