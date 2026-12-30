@@ -2,6 +2,7 @@
 // run_side_by_side (worker/review_runner.hpp): both analyses run at the same time, and an error of one
 // does not leave the other running.
 #include "worker/review_runner.hpp"
+#include "worker/reviewer.hpp"
 
 #include "lapilli/test/check.hpp"
 
@@ -47,4 +48,27 @@ LAPILLI_TEST("the first error comes out after both ended") {
     }
     LAPILLI_CHECK(ended);
     LAPILLI_CHECK(message == "initial");
+}
+
+LAPILLI_TEST("one-shot preparation failures remain redacted launch failures") {
+    using lapilli::Json;
+    const Json stage = "review";
+    Json result{{"reviewer", "codex-sol"}, {"stderr", "model_role_unresolved:sol"}, {"stdout", ""}, {"exitCode", nullptr}};
+    const auto summary = [&] { return revisor::worker::reviewer_failure_summary(&stage, &result); };
+    const Json expected{{"stage", "review"}, {"reviewer", "codex-sol"}, {"exitCode", nullptr}, {"category", "launch"}};
+    for (const auto role : {"sol", "luna", "astra", "fable"}) {
+        result["stderr"] = std::string("model_role_unresolved:") + role;
+        LAPILLI_CHECK(summary() == expected);
+    }
+    result["stderr"] = "model_role_unresolved:sol";
+    result["exitCode"] = 1;
+    LAPILLI_CHECK(summary().at("category") == "unknown");
+    result["exitCode"] = nullptr;
+    result["stdout"] = "provider output";
+    LAPILLI_CHECK(summary().at("category") == "unknown");
+    result["stdout"] = "";
+    result["stderr"] = "model_role_unresolved:sol-private";
+    LAPILLI_CHECK(summary().at("category") == "unknown");
+    result["stderr"] = "not logged in";
+    LAPILLI_CHECK(summary().at("category") == "authentication");
 }
