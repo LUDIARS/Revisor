@@ -10,6 +10,7 @@
 #include "lapilli/test/check.hpp"
 
 #include <filesystem>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -112,6 +113,8 @@ LAPILLI_TEST("a review that passes: every stage in turn, the verdict, the auto-m
 
     bench.review_until_tests("job_1");
     View half = bench.view("job_1");
+    std::cout << "fixture progress: checks/tests=" << portus::to_string(half.unit("tests").status)
+              << " status=" << half.data("checkStatus") << '\n';
     LAPILLI_CHECK(half.states()["analysis"] == UnitStatus::succeeded);
     LAPILLI_CHECK(half.states()["tests"] == UnitStatus::running);
     LAPILLI_CHECK(half.states()["verdict"] == UnitStatus::accepted);

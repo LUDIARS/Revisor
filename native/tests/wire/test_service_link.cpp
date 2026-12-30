@@ -9,6 +9,7 @@
 #include "lapilli/test/check.hpp"
 
 #include <chrono>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -117,6 +118,8 @@ LAPILLI_TEST("a registered service reads one pull request, without the analysis 
     const Json& step = body.at("review").at("entries").items().at(0);
     LAPILLI_CHECK(body.at("review").at("attemptId") == Json("try-1") && step.at("status") == Json("passed") && step.find("content") == nullptr);
     LAPILLI_CHECK(body.at("reviewChain") == Json("c-1"));
+    std::cout << "fixture read: checkStatus=" << body.at("checkStatus").dump() << " risk=" << body.at("decision").at("riskScore").dump()
+              << " reviewChain=" << body.at("reviewChain").dump() << " step=" << step.at("status").dump() << '\n';
 
     const celeritas::Answer by_number = concordia->call(f.request(*concordia, kRead, Json::object({{"number", 1}})));
     LAPILLI_CHECK(by_number.body == found.body);
@@ -219,12 +222,16 @@ LAPILLI_TEST("a service that is not a caller, a wrong credential, version or par
     LAPILLI_CHECK(concordia->call_once_known(f.request(*concordia, kList, Json::object())).body.has_value());
 
     celeritas::Outgoing request = f.request(*concordia, kList, Json::object());
-    for (const std::string& token : {f.cernere.token("concordia", "memoria", concordia->key.fingerprint()),
-                                     f.cernere.token("memoria", "revisor", concordia->key.fingerprint()),
-                                     f.cernere.token("concordia", "revisor", memoria->key.fingerprint()), std::string("v4.public.")}) {
+    const auto refuse_token = [&](const char* name, const std::string& token) {
         request.service_auth = token;
-        LAPILLI_CHECK(code(concordia->call(request)) == number(wire::ErrorCode::Unauthenticated));
-    }
+        const auto answer = concordia->call(request);
+        std::cout << "request " << name << " code=" << code(answer) << '\n';
+        LAPILLI_CHECK(!answer.body && code(answer) == number(wire::ErrorCode::Unauthenticated));
+    };
+    refuse_token("wrong-audience", f.cernere.token("concordia", "memoria", concordia->key.fingerprint()));
+    refuse_token("wrong-caller", f.cernere.token("memoria", "revisor", concordia->key.fingerprint()));
+    refuse_token("wrong-key", f.cernere.token("concordia", "revisor", memoria->key.fingerprint()));
+    refuse_token("invalid-token", "v4.public.");
     request = f.request(*concordia, kList, Json::object());
     request.subject_auth = "someone";
     LAPILLI_CHECK(code(concordia->call(request)) == number(wire::ErrorCode::Unauthenticated));
@@ -254,4 +261,20 @@ LAPILLI_TEST("a service that is not registered cannot connect, and one taken off
     celeritas::Answer after = concordia->call(f.request(*concordia, kList, Json::object()));
     while (after.body && std::chrono::steady_clock::now() < until) after = concordia->call(f.request(*concordia, kList, Json::object()));
     LAPILLI_CHECK(!after.body);
+}
+
+LAPILLI_TEST("request negative: a signed expired token and an obsolete generation are refused even on a registered connection") {
+    Fixture f;
+    const auto caller = f.caller("concordia");
+    f.open();
+    auto request = f.request(*caller, kList, Json::object());
+    LAPILLI_CHECK(caller->call_once_known(request).body.has_value());
+    const auto reject = [&](const char* reason, std::int64_t issued, int generation) {
+        request.service_auth = f.cernere.token(caller->service, "revisor", caller->key.fingerprint(), issued, generation);
+        const auto answer = caller->call(request);
+        std::cout << "request " << reason << " code=" << code(answer) << '\n';
+        LAPILLI_CHECK(!answer.body && answer.refused && !answer.refused->retryable && code(answer) == number(wire::ErrorCode::Unauthenticated));
+    };
+    reject("expired", portus::now_ms() - 1800000, 1);
+    reject("wrong-generation", portus::now_ms(), 2);
 }

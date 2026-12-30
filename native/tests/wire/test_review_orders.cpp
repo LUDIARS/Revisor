@@ -5,6 +5,7 @@
 #include "common/failure_code.hpp"
 #include "common/js_value.hpp"
 #include "wire/link_host.hpp"
+#include "worker/test_units.hpp"
 
 #include "fake_cernere.hpp"
 
@@ -16,11 +17,15 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+
+#include <portus/chain_call.hpp>
+#include <portus/service_frame.hpp>
 
 using namespace revisor;
 using portus::Json;
@@ -28,6 +33,7 @@ using Record = lapilli::Json;
 
 namespace {
 
+static_assert(portus::kServiceAlpn == "ludiars-service/4");
 constexpr auto kSubmit = static_cast<std::uint16_t>(wire::OperationNumber::LocalPrSubmit);
 constexpr auto kReview = static_cast<std::uint16_t>(wire::OperationNumber::LocalPrReview);
 const std::string kHead(40, 'a');
@@ -207,9 +213,14 @@ LAPILLI_TEST("after a restart, reading the chain is enough to go on with it") {
         return from.call_once_known({.operation = portus::kReadChainOperation, .contract_version = portus::kChainContractVersion,
                                      .service_auth = f.auth(from), .params = test::encoded(params)});
     };
-    LAPILLI_CHECK(read("c-2", *f.concordia).refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
+    const auto expect_missing = [](const char* reason, const celeritas::Answer& answer) {
+        LAPILLI_CHECK(!answer.body && answer.refused);
+        std::cout << "ReadChain " << reason << " code=" << answer.refused->code << '\n';
+        LAPILLI_CHECK(answer.refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
+    };
+    expect_missing("unknown-chain", read("c-2", *f.concordia));
     const auto other = f.caller("nexus");
-    LAPILLI_CHECK(read("c-1", *other).refused->code == static_cast<std::uint16_t>(portus::ChainError::not_found));
+    expect_missing("other-caller", read("c-1", *other));
     LAPILLI_CHECK(read("c-1", *f.concordia).body->at("chainState") == Json("pending"));
     f.pass();
     std::optional<Json> state;
@@ -217,6 +228,7 @@ LAPILLI_TEST("after a restart, reading the chain is enough to go on with it") {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         state = read("c-1", *f.concordia).body->at("chainState");
     }
+    std::cout << "ReadChain after restart: state=" << state.value_or(Json()).dump() << " submissions=" << f.submissions.load() << '\n';
     LAPILLI_CHECK(state == Json("succeeded") && f.submissions == 1);
 }
 
@@ -282,4 +294,104 @@ LAPILLI_TEST("what cannot be submitted is refused, or fails its acceptance") {
     f.refusal.clear();
     LAPILLI_CHECK(memoria->follow(kSubmit, kSubmission, "c-0", [&] { return f.auth(*memoria); }).at("code") == number(wire::ErrorCode::Forbidden));
     LAPILLI_CHECK(f.submissions == 0);
+}
+
+// Feed a real Revisor response into the same Portus inbox as the client. Only the negative cases mutate it.
+LAPILLI_TEST("response correlation: a completed submission matches once and mismatched chain, call and requestId are rejected") {
+    Fixture f;
+    f.set({{"checkStatus", "test_ok"}, {"jobId", nullptr}, {"createdAt", "2026-01-01T00:00:00.000Z"}});
+    f.open();
+    const auto end = f.ask(kSubmit, kSubmission, "correlation");
+    LAPILLI_CHECK(end.at("state") == Json("succeeded"));
+    const portus::ChainContext context{.chain = "correlation", .call = "1", .wait_ms = std::nullopt, .deadline_ms = std::nullopt};
+    const auto read = f.concordia->call({.operation = portus::kReadChainOperation, .contract_version = portus::kChainContractVersion,
+                                         .service_auth = f.auth(*f.concordia),
+                                         .params = test::encoded(portus::to_json(portus::ReadChainRequest{context.chain, context.call, 0}))});
+    LAPILLI_CHECK(read.body.has_value());
+    const auto parsed = portus::parse_chain_envelope(*read.body);
+    LAPILLI_CHECK(parsed.value.has_value());
+    const auto& envelope = *parsed.value;
+    LAPILLI_CHECK(envelope.state == portus::ChainState::succeeded && envelope.data == end.at("data"));
+    using Inbox = portus::ChainInbox;
+    const auto check = [&](const char* name, const portus::ChainEnvelope& candidate, bool wrong_id, bool accept) {
+        Inbox inbox;
+        auto call = std::make_shared<portus::ChainCall>(context, portus::ChainCallTiming{}, 0);
+        const auto id = inbox.open_read(call);
+        LAPILLI_CHECK(id != 0);
+        const auto received = inbox.on_response(wrong_id ? inbox.open_plain() : id, candidate, 1);
+        const auto verdict = received.verdict;
+        std::cout << "ReadChain fixture " << name << " chain=" << candidate.chain << " call=" << candidate.call
+                  << " verdict=" << (verdict == Inbox::Verdict::advanced ? "advanced" : verdict == Inbox::Verdict::broken ? "broken" : "ignored") << '\n';
+        if (accept) {
+            LAPILLI_CHECK(received.read && received.call == call && verdict == Inbox::Verdict::advanced);
+            LAPILLI_CHECK(call->finished() && call->data() == end.at("data"));
+            LAPILLI_CHECK(inbox.on_response(id, candidate, 2).verdict == Inbox::Verdict::broken);
+        } else {
+            LAPILLI_CHECK(verdict == Inbox::Verdict::broken && !call->finished() && !call->data());
+        }
+    };
+    check("valid", envelope, false, true);
+    check("wrong-requestId", envelope, true, false);
+    auto changed = envelope;
+    changed.chain = "other";
+    check("wrong-chain", changed, false, false);
+    changed = envelope;
+    changed.call = "2";
+    check("wrong-call", changed, false, false);
+    LAPILLI_CHECK(f.submissions == 1);
+}
+
+LAPILLI_TEST("request and response: a speculative worker snapshot is advisory at the 300 second boundary") {
+    Fixture f;
+    f.open();
+    auto running = f.ask_aside(kSubmit, kSubmission, "timing");
+    f.wait_for_submission();
+    f.start_review();
+    f.tell({{"type", "ended"}, {"step", "workspace"}});
+    f.tell({{"type", "begun"}, {"step", "checks/tests"}});
+    worker::CheckOptions options;
+    options.head_sha = kHead;
+    options.plan["testTiming"] = {
+        {"prHeadSha", kHead}, {"planDigest", std::string(64, 'a')}, {"poolDigest", std::string(64, 'b')}, {"run", std::string(64, 'c')},
+        {"tests", Record::array({{{"name", "equal"}, {"predictedMs", 300000}, {"state", "passed"}},
+                                {{"name", "long"}, {"predictedMs", 300001}, {"queueMs", 500}, {"remainingMs", 250000},
+                                 {"p50Ms", 280000}, {"p95Ms", 340000}, {"state", "awaiting_seal"}, {"token", "not-for-peer"}}})}};
+    options.on_unit = [&](Record event) {
+        event["step"] = "checks/tests/" + event.at("step").get<std::string>();
+        f.tell(event);
+    };
+    worker::TestUnits units(options);
+    units.plan({"equal", "long"});
+    units.begin(0);
+    units.begin(1);
+    units.end(0, {{"name", "equal"}, {"status", "passed"}, {"durationMs", 299000}});
+    units.end(1, {{"name", "long"}, {"status", "failed"}, {"durationMs", 310001}});
+    f.set({{"checkStatus", "action_required"}});
+    f.tell({{"type", "verdict"}, {"checkStatus", "action_required"}, {"reasons", 1}});
+    f.tell({{"type", "closed"}});
+    const auto end = running.get();
+    LAPILLI_CHECK(end.at("data").at("checkStatus") == Json("action_required"));
+    const auto read = f.concordia->call({.operation = portus::kReadChainOperation, .contract_version = portus::kChainContractVersion,
+                                         .service_auth = f.auth(*f.concordia),
+                                         .params = test::encoded(portus::to_json(portus::ReadChainRequest{"timing", "1", 0}))});
+    LAPILLI_CHECK(read.body.has_value());
+    const auto parsed = portus::parse_chain_envelope(*read.body);
+    LAPILLI_CHECK(parsed.value.has_value());
+    bool seen = false;
+    for (const auto& row : parsed.value->trace) {
+        if (row.name != "setup") continue;
+        LAPILLI_CHECK(row.result.has_value());
+        const auto& bundles = row.result->at("bundles").items();
+        LAPILLI_CHECK(bundles.size() == 2);
+        const auto& equal = bundles.at(0).at("timing");
+        const auto& longer = bundles.at(1).at("timing");
+        LAPILLI_CHECK(equal.at("speculativeParallelRequested") == Json(false) && !equal.find("state"));
+        LAPILLI_CHECK(longer.at("speculativeParallelRequested") == Json(true) && longer.at("state") == Json("awaiting_seal"));
+        LAPILLI_CHECK(longer.at("remainingMs") == Json(250000) && longer.at("queueMs") == Json(500) && !longer.find("token"));
+        std::cout << "ReadChain timing fixture " << longer.dump() << '\n';
+        seen = true;
+    }
+    const auto& result = end.at("results").at("long");
+    std::cout << "ReadChain worker fixture " << result.dump() << '\n';
+    LAPILLI_CHECK(seen && result.at("status") == Json("failed") && result.at("predictionErrorMs") == Json(10000));
 }

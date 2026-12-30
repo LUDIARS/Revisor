@@ -6,7 +6,9 @@
 #include "worker/support.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string_view>
 
@@ -71,6 +73,41 @@ Json counts_of(const Json& outcomes) {
     return counts.json();
 }
 
+// A controller may attach one timing snapshot per selected test. It never supplies a review verdict.
+std::optional<std::int64_t> millis(const Json* value) {
+    if (!value || !value->is_number()) return std::nullopt;
+    const double ms = value->get<double>();
+    if (!std::isfinite(ms) || ms < 0 || ms > 86'400'000) return std::nullopt;
+    return static_cast<std::int64_t>(std::ceil(ms));
+}
+
+Json timing(const CheckOptions& options, std::size_t index, const std::string& name) {
+    const Json* plan = member(&options.plan, "testTiming");
+    const Json* tests = member(plan, "tests");
+    if (!options.head_sha || options.head_sha->size() != 40 || !tests || !tests->is_array() || index >= tests->size()
+        || !js::equals(member(plan, "prHeadSha"), *options.head_sha)) return nullptr;
+    Json out = {{"prHeadSha", *options.head_sha}};
+    for (const char* key : {"planDigest", "poolDigest", "run"}) {
+        const Json* digest = member(plan, key);
+        if (!digest || !digest->is_string()) return nullptr;
+        const auto& text = digest->get_ref<const std::string&>();
+        if (text.size() != 64 || text.find_first_not_of("0123456789abcdef") != std::string::npos) return nullptr;
+        out[key] = text;
+    }
+    const Json& test = (*tests)[index];
+    const auto predicted = millis(member(&test, "predictedMs"));
+    if (!predicted || !js::equals(member(&test, "name"), name)) return nullptr;
+    out["predictedMs"] = *predicted;
+    out["speculativeParallelRequested"] = *predicted > 300'000;
+    for (const char* key : {"queueMs", "remainingMs", "p50Ms", "p95Ms"}) {
+        if (const auto ms = millis(member(&test, key))) out[key] = *ms;
+    }
+    for (const char* state : {"waiting", "running", "awaiting_seal", "failed", "cancelled", "timed_out", "superseded", "quarantined"}) {
+        if (js::equals(member(&test, "state"), state)) out["state"] = state;
+    }
+    return out;
+}
+
 } // namespace
 
 std::vector<BundleUnit> bundle_units(const std::vector<std::string>& names) {
@@ -121,6 +158,11 @@ void TestUnits::plan(const std::vector<std::string>& names) {
         Json row = {{"key", unit.key}, {"count", unit.count}, {"names", Json::array()}};
         for (std::size_t i = unit.first; i < unit.first + std::min(unit.count, kMaxShownNames); ++i)
             row["names"].push_back(js::slice_units(names[i], kMaxShownUnits));
+        // A grouped bundle does not have one test duration. Never compare its sum with the threshold.
+        if (unit.count == 1) {
+            Json snapshot = timing(options_, unit.first, names[unit.first]);
+            if (!snapshot.is_null()) row["timing"] = std::move(snapshot);
+        }
         shown.push_back(std::move(row));
         const std::size_t count = unit.count;
         bundles_.push_back({std::move(unit), false, count, Json::array()});
@@ -155,6 +197,16 @@ void TestUnits::end(std::size_t test, const Json& outcome) {
     if (--bundle->left != 0) return;
     Json result = counts_of(bundle->outcomes);
     result["status"] = worst_status(bundle->outcomes);
+    if (bundle->unit.count == 1) {
+        if (const auto actual = millis(member(&outcome, "durationMs")); actual && result["status"] != "skipped") {
+            result["durationMs"] = *actual;
+            const Json* name = member(&outcome, "name");
+            if (name && name->is_string()) {
+                const Json snapshot = timing(options_, test, name->get<std::string>());
+                if (!snapshot.is_null()) result["predictionErrorMs"] = *actual - snapshot.at("predictedMs").get<std::int64_t>();
+            }
+        }
+    }
     tell("ended", "bundle:" + bundle->unit.key, &result);
 }
 

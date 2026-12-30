@@ -141,10 +141,10 @@ public:
     void revoke(const std::string& service) { change(service, std::nullopt); }
 
     /** The credential with which `subject` calls `audience`. */
-    std::string token(const std::string& subject, const std::string& audience, const std::string& key) const {
-        const std::int64_t now = portus::now_ms();
+    std::string token(const std::string& subject, const std::string& audience, const std::string& key,
+                      std::int64_t issued = portus::now_ms(), int generation = 1) const {
         return signer_.sign(Json::object({ { "kind", "service" }, { "sub", subject }, { "aud", audience }, { "cnf", Json::object({ { "spki", key } }) },
-            { "gen", 1 }, { "iat", portus::iso_time(now) }, { "exp", portus::iso_time(now + 900000) } }).dump());
+            { "gen", generation }, { "iat", portus::iso_time(issued) }, { "exp", portus::iso_time(issued + 900000) } }).dump());
     }
     int sessions() const {
         const std::scoped_lock lock(mutex_);

@@ -56,8 +56,10 @@ jobs:
         run: cmake -S native -B native/build --preset verify -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
       - name: Build
         run: cmake --build native/build --parallel 3
-      - name: Test
-        run: ctest --test-dir native/build --output-on-failure --no-tests=error
+      - name: Test including SFPC v4 requests and responses
+        run: |
+          ctest --test-dir native/build --output-on-failure --no-tests=error --test-output-size-passed 65536 --output-junit results.xml
+          python3 native/tests/wire/require_sfpc.py native/build/results.xml
 
   linux:
     runs-on: ubuntu-24.04
@@ -73,8 +75,10 @@ jobs:
         run: cmake -S native -B native/build --preset ninja-dev
       - name: Build
         run: cmake --build native/build --parallel 3
-      - name: Test
-        run: ctest --test-dir native/build --output-on-failure
+      - name: Test including SFPC v4 requests and responses
+        run: |
+          ctest --test-dir native/build --output-on-failure --no-tests=error --test-output-size-passed 65536 --output-junit results.xml
+          python3 native/tests/wire/require_sfpc.py native/build/results.xml
       - uses: actions/setup-node@v4
         with:
           node-version: 24
