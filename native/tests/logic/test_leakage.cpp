@@ -10,8 +10,9 @@ using namespace revisor::logic;
 
 LAPILLI_TEST("content rules and embedded credentials") {
     LAPILLI_CHECK_EQ(leak_rules_for_line("ghp_" + std::string(24, 'a')).at(0), std::string("github-token"));
-    LAPILLI_CHECK_EQ(leak_rules_for_line("key = AKIAABCDEFGHIJKLMNOP").at(0), std::string("aws-access-key"));
-    LAPILLI_CHECK_EQ(leak_rules_for_line(R"(password: "Zx9!qwertyuiopasdf")").at(0), std::string("embedded-credential"));
+    LAPILLI_CHECK_EQ(leak_rules_for_line("key = AKIA" + std::string(16, '0')).at(0), std::string("aws-access-key"));
+    const std::string assignment = "password: \"Zx9!" + std::string(14, 'a') + "\"";
+    LAPILLI_CHECK_EQ(leak_rules_for_line(assignment).at(0), std::string("embedded-credential"));
     LAPILLI_CHECK(leak_rules_for_line(R"(password: "your-password-goes-here-1234")").empty());
     LAPILLI_CHECK(leak_rules_for_line("nothing to see").empty());
 }
@@ -28,7 +29,7 @@ LAPILLI_TEST("scanAddedDiffForLeaks counts added lines and flags sensitive files
         "+++ b/.env\n"
         "@@ -0,0 +1,2 @@\n"
         "+A=1\n"
-        "+TOKEN=ghp_aaaaaaaaaaaaaaaaaaaaaaaa\n";
+        "+TOKEN=ghp_" + std::string(24, 'a') + "\n";
     const auto result = scan_added_diff_for_leaks(diff);
     LAPILLI_CHECK_EQ(result["scannedAddedLines"].get<int>(), 2);
     LAPILLI_CHECK_EQ(result["totalFindings"].get<int>(), 2);

@@ -7,6 +7,7 @@
 // Inputs: hand-written edge cases, every path tracked in this repository and each --repo, and the
 // patches of their last --commits commits (default 40), which feed the diff scanners and
 // classifyChange. Nothing is written anywhere; findings carry no matched values.
+import { keyMarker, dummyWebhook } from "./synthetic-credentials.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -152,12 +153,12 @@ const EDGE_PATHS = [
 ];
 
 const EDGE_TEXTS = [
-  "", "plain text", "-----BEGIN OPENSSH PRIVATE KEY-----", `ghp_${"a".repeat(24)}`, `github_pat_${"A1_".repeat(10)}`,
-  "AKIAABCDEFGHIJKLMNOP", "xASIAABCDEFGHIJKLMNOP", `sk-proj-${"x".repeat(30)}`, "xoxb-12345-abcdef",
-  "https://discord.com/api/webhooks/123/abcdefghijklmnop", 'password: "Zx9!qwertyuiopasdf"',
-  'api_key = "abcdefghijklmnopqrstuvwxyz12"', 'token: "your-token-is-long-enough"', 'secret="${process.env.SECRET_VALUE}"',
+  "", "plain text", keyMarker("OPENSSH"), `ghp_${"a".repeat(24)}`, `github_pat_${"A1_".repeat(10)}`,
+  `AKIA${"0".repeat(16)}`, `xASIA${"1".repeat(16)}`, `sk-proj-${"x".repeat(30)}`, `xoxb-12345-${"a".repeat(6)}`,
+  dummyWebhook(16), `password: "Zx9!${"a".repeat(14)}"`,
+  `api_key = "${"a".repeat(28)}"`, 'token: "your-token-is-long-enough"', 'secret="${process.env.SECRET_VALUE}"',
   "client-secret: '<placeholder-value-here>'", 'PASSWORD = "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐ"', 'token: "😀😀😀😀😀😀😀😀😀"',
-  "a\r\nb\nghp_aaaaaaaaaaaaaaaaaaaaaaaa\r\n", `${"ghp_aaaaaaaaaaaaaaaaaaaaaaaa\n".repeat(150)}`,
+  `a\r\nb\nghp_${"a".repeat(24)}\r\n`, `${`ghp_${"a".repeat(24)}\n`.repeat(150)}`,
 ];
 
 const EDGE_HOSTS = [

@@ -5,6 +5,7 @@
 // errors and the Git state they leave. Each side's root path compares as <root>.
 //
 //   node native/tests/parity/merge-parity.mjs --bin <build>/revisor-native
+import { dummyPem } from "./synthetic-credentials.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,7 +94,7 @@ const configEnv = (root) => ({
 });
 config.writeGitHubAppCredentials({
   appId: "12345",
-  privateKey: ["-----BEGIN PRIVATE KEY-----", "A".repeat(64), "-----END PRIVATE KEY-----"].join("\n"),
+  privateKey: dummyPem(),
 }, configEnv(fixture));
 
 const sides = { node: join(work, "node"), native: join(work, "native") };
