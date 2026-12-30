@@ -139,3 +139,22 @@ LAPILLI_TEST("a bundle that may be repaired stays open until its last run") {
     tests.unit({{"type", "ended"}, {"step", "bundle:lint"}, {"result", {{"status", "failed"}}}});
     LAPILLI_CHECK(ended("checks/tests/bundle:lint") == 1);
 }
+
+LAPILLI_TEST("timing is absent for another head, another test or missing environment binding") {
+    for (const char* problem : {"head", "name", "pool"}) {
+        Told told;
+        told.options.head_sha = std::string(40, 'a');
+        const std::string digest(64, 'b');
+        told.options.plan["testTiming"] = {
+            {"prHeadSha", std::string(40, std::string(problem) == "head" ? 'c' : 'a')}, {"run", digest}, {"planDigest", digest},
+            {"poolDigest", std::string(problem) == "pool" ? "" : digest},
+            {"tests", Json::array({{{"name", std::string(problem) == "name" ? "other" : "unit"}, {"predictedMs", 300001}}})}};
+        TestUnits units(told.options);
+        units.plan({"unit"});
+        units.begin(0);
+        units.end(0, {{"name", "unit"}, {"status", "skipped"}, {"durationMs", 0}});
+        LAPILLI_CHECK(!told.events.at(1).at("result").at("bundles").at(0).contains("timing"));
+        const auto& result = told.events.at(3).at("result");
+        LAPILLI_CHECK(result.at("status") == "skipped" && result.at("passed") == 0 && !result.contains("predictionErrorMs"));
+    }
+}

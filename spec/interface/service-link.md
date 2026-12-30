@@ -10,7 +10,7 @@ related:
   - ./local-pr.md
   - ./repository.md
   - ./cli.md
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # サービス間の接続
@@ -55,8 +55,8 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 
 | `operation` | 名前 | 使う相手 |
 |---|---|---|
-| `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur` |
-| `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia` |
+| `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur`、`concordia_worker_…` |
+| `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia`、`concordia_worker_…` |
 | `0x0803` | [`local-pr.submit`](./local-pr.md#local-prsubmit) (チェーン) | `concordia` |
 | `0x0804` | [`local-pr.review`](./local-pr.md#local-prreview) (チェーン) | `concordia` |
 | `0x0805` | [`local-pr.merge`](./local-pr.md#local-prmerge) (チェーン) | `concordia` |
@@ -67,6 +67,10 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x080a` | [`local-pr.promote`](./local-pr.md#local-prpromote) | `concordia` |
 | `0x080b` | [`local-pr.close`](./local-pr.md#local-prclose) | `concordia` |
 | `0x080c` | [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | `augur` |
+| `0x080d` | [`state.wait`](./local-pr.md#statewait) | `concordia`、`concordia_worker_…` |
+
+`concordia_worker_…` は、管制 (Concordia) が別の PC に移ったとき、本社の PC に残る側の名前である。`concordia_worker_` の後に英小文字、数字、`_` が続く
+50 文字までの名前 (Cernere に登録できる形)で、Cernere に登録してある物だけが通る。読むことと、変わるまで待つことしかできない。提出、審査、マージ、取り下げ、報告の本文は断る。
 
 ほかの操作は、画面と CLI だけが使い、呼ぶサービスが無いので、ここに載せない。`quiz.…` も、C++ 版の Concordia は呼んでいない。
 
@@ -111,3 +115,38 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 
 要求と応答の項目は、HTTP の口と同じ名前と意味にする。transport は小数を運ばないので、PR の記録の中の数は、整数なら整数のまま、
 小数なら 10 進の文字列 (`12.5` なら `"12.5"`) で運ぶ。UTF-8 として壊れた文字は U+FFFD に置き換える。
+
+## Linux での wire v4 の確認
+
+リポジトリ直下で、[C++ 版](../../native/README.md) のビルド後に実行する。Linux のテストには Python 3.9 以降と Git も使う。
+
+```sh
+ctest --test-dir native/build --no-tests=error --output-on-failure \
+  --test-output-size-passed 65536 --output-junit sfpc.xml \
+  -j 3 -R '^revisor[.]native[.](service_link(_config)?|merge_chains|link_host|review_orders|state_feed|review_chains?|concordia_notices|sfpc_v4|test_units|plan_executor|plan_scheduler)$' &&
+python3 native/tests/wire/require_sfpc.py native/build/sfpc.xml
+```
+
+- `revisor.native.sfpc_v4` は一時ディレクトリに試験鍵、DB、競合する Git の枝を作る。
+  `revisor config service-link set --stdin` で設定し、`revisor-native serve` と
+  `revisor_native_link_peer` を別プロセスで動かす。Cernere と呼び手は試験用で、通信は Linux の Unix ドメインソケットを使う。
+  v3 の確認は、同じソケットへ v3 だけを提示した TLS ClientHello に対して、ServerHello の前に接続が閉じるか、ALPN を断る警告が返ることを見る。
+  提出は競合で、再審査は必須検査を満たせず `action_required` となる。チェーンが `succeeded` でも、その PR をマージできるという意味にはならない。
+- `review_orders` では、試験用のワーカーの記録を使い、再起動後の ReadChain と提出の回数を確かめる。
+  応答の番号違いについては、実際の ReadChain 応答を元に Portus の受信処理へ異なる chain、call、requestId を与える。
+  `review_chain` の検査進捗と `service_link` のリスク値は試験用の記録を使う。
+- Linux CI は CTest の失敗に加えて、必要な結果が無い、飛ばされた、または応答や拒否の記録が欠ける場合も失敗する。
+
+### 検査の時間と委託先の状態
+
+`local-pr.submit` と `local-pr.review` で、`setup` の `result.bundles[]` に単独のテストの `timing` を任意で付ける。
+承認済みの管理側が検査計画に `testTiming` を添えた場合に限る。PR の要求には追加しない。
+
+- `testTiming` は候補の `prHeadSha`、計画の `planDigest`、環境と方針を含む `poolDigest`、チケット全体の `run`、実行順の `tests[]` を持つ。
+  テスト名と順、head が合い、3 つの digest が揃った場合だけ、該当行の予測を提示する。
+- `predictedMs` は依存取得、ビルド、待ちを除いたテスト時間。300000 を超えるときにだけ `speculativeParallelRequested` が真。実行先や並列数は既存の計画、許可、依存関係、資源枠で決まる。
+  `queueMs`、`remainingMs`（setup 終了時から終了見込みまで）、履歴の `p50Ms`、`p95Ms` は分かる分だけ渡す。
+- `state` は `waiting`、`running`、`awaiting_seal`、`failed`、`cancelled`、`timed_out`、`superseded`、`quarantined`。これは作業状況で、合格を示さない。
+  実行後は単独の `bundle` の結果に `durationMs` と、予測があれば `predictionErrorMs`（実測から予測を引いた値）を付ける。
+  複数テストをまとめた束の合計を単体の予測には使わない。
+- この通知で実行指示、承認、結果の再利用を行わない。正規の検査と審査は従来どおり必要。

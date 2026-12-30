@@ -66,6 +66,12 @@ bool is_known(const celeritas::Request& request, const celeritas::ChainService::
     return context.value && advance({request.caller.service, context.value->chain, context.value->call}, [](portus::ChainTree&, std::int64_t) {});
 }
 
+bool is_worker_name(std::string_view service) {
+    constexpr std::string_view kPrefix = "concordia_worker_";
+    return service.starts_with(kPrefix) && service.size() > kPrefix.size() && service.size() <= 50
+        && service.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string_view::npos;
+}
+
 celeritas::Operation single_call(SingleCall call, Log log) {
     celeritas::Operation out;
     out.number = static_cast<std::uint16_t>(call.number);
@@ -74,7 +80,8 @@ celeritas::Operation single_call(SingleCall call, Log log) {
     out.handle = [call = std::make_shared<const SingleCall>(std::move(call)), log = std::move(log),
                   taken = std::make_shared<std::atomic<std::size_t>>(0)](celeritas::Request&& request, const celeritas::Reply& reply) {
         answering(reply, request.operation, log, [&] {
-            if (std::ranges::find(call->callers, request.caller.service) == call->callers.end()) {
+            if (std::ranges::find(call->callers, request.caller.service) == call->callers.end()
+                && !(call->workers && is_worker_name(request.caller.service))) {
                 throw Refused(ErrorCode::Forbidden, false, "the service is not a caller of this operation");
             }
             const auto seat = std::make_shared<const Seat>(taken, call->at_once);

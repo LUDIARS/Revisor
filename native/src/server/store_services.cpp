@@ -341,6 +341,11 @@ void StoreServices::read_pull_requests(const std::function<void(const Json& pull
     reader(list_pull_requests(nullptr));
 }
 
+Json StoreServices::list_version() {
+    std::lock_guard lock(mutex_);
+    return store_.list_version();
+}
+
 Json StoreServices::stored_pull_requests() {
     const Json version = store_.list_version();
     if (!version.is_null() && stored_.filled && version == stored_.version) return stored_.value;

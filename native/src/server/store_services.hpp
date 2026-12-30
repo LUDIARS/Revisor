@@ -68,6 +68,8 @@ public:
     Json call(std::string_view name, const Json& args, std::string* identity = nullptr) override;
     /** Reads localPrService.listPullRequests in place, without a copy. `reader` runs inside the lock of the reads. */
     void read_pull_requests(const std::function<void(const Json& pull_requests)>& reader);
+    /** LocalPrStore::list_version. */
+    Json list_version();
 
 private:
     Json dispatch(std::string_view name, const Json& args, std::string* identity);

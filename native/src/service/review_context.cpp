@@ -18,6 +18,7 @@
 #include "merge/local_merge.hpp"
 #include "merge/release_publisher.hpp"
 #include "worker/merge_repository.hpp"
+#include "worker/review_basis.hpp"
 #include "worker/review_flow.hpp"
 #include "worker/stage_child.hpp"
 #include "worker/workspace.hpp"
@@ -223,6 +224,9 @@ ReviewContext::ReviewContext(ReviewContextOptions options)
     } else {
         reporter_options.journal = [this](const std::string& job_id, const Json& fact) { journal_.add(job_id, fact); };
         reporter_options.jobs_ahead = [this](const Json& job) { return jobs_ahead(job); };
+        reporter_options.basis = [this](const Json& job, const Json* previous) {
+            return worker::review_basis(cli::config::read_settings(options_.env), job, previous);
+        };
     }
     reporter_ = std::make_unique<worker::LocalPrReporter>(reporter_store_, reporter_options);
 

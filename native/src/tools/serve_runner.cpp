@@ -31,6 +31,7 @@
 #include "worker/review_worker.hpp"
 #include "worker/workspace.hpp"
 #include "worker/worker_spawn.hpp"
+#include "wire/basis_source.hpp"
 #include "wire/link_host.hpp"
 
 #include "lapilli/crypto.hpp"
@@ -262,6 +263,13 @@ std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLink
     options.reads.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
     options.reads.pull_request = pull_request;
     options.reads.review_chain = [&chains](const std::string& id) { return chains.current(id); };
+    const auto basis = std::make_shared<wire::BasisSource>(wire::BasisSource::Sources{
+        .settings = [env] { return cli::config::read_settings(env); },
+        .records_version = [&services] { return services.list_version(); },
+        .repositories = [&services] { return services.call("localPrService.store.listRepositories", Json::array()); },
+    });
+    options.reads.basis_in_force = [basis] { return basis->in_force(); };
+    options.state_mark = [basis] { return basis->mark(); };
     options.reads.repositories = [&services] { return services.call("localPrService.listRepositories", Json::array()); };
     options.merges.pull_request = pull_request;
     options.merges.merging = [&context](const std::string& id) { return context.merging(id); };

@@ -6,7 +6,7 @@ name: native
 
 on:
   push:
-    branches: [main, feat/cpp-rewrite]
+    branches: [main, feat/cpp-rewrite, test/sfpc-v4-contract]
     paths: ['native/**', 'src/**', 'lib/lapilli', 'lib/portus', 'lib/celeritas', '.github/workflows/native.yml']
   pull_request:
     paths: ['native/**', 'src/**', 'lib/lapilli', 'lib/portus', 'lib/celeritas', '.github/workflows/native.yml']
@@ -41,7 +41,42 @@ jobs:
       - name: Build
         run: cmake --build native/build --config Release --parallel 3
       - name: Test
-        run: ctest --test-dir native/build -C Release --output-on-failure
+        run: ctest --test-dir native/build -C Release --output-on-failure --no-tests=error --test-output-size-passed 65536 --output-junit results.xml
+      - name: Check the native Windows build and package its runtime
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/sfpc-v4-contract'
+        shell: pwsh
+        run: |
+          $dest = New-Item -ItemType Directory -Path dist
+          Copy-Item native/build/Release/revisor.exe,native/build/Release/revisor-native.exe,native/build/Release/*.dll $dest
+          Get-ChildItem "$env:OPENSSL_ROOT_DIR/bin" -Filter "lib*.dll" |
+            Where-Object { $_.Name -match '^lib(crypto|ssl)-' } | Copy-Item -Destination $dest
+          Copy-Item LICENSE,native/build/results.xml $dest
+          git rev-parse HEAD | Set-Content dist/commit.txt
+          git submodule status | Set-Content dist/submodules.txt
+          [xml]$report = Get-Content native/build/results.xml -Raw -Encoding utf8
+          foreach ($name in 'service_link','review_orders','review_chain','state_feed','test_units') {
+            $cases = @($report.testsuite.testcase | Where-Object { $_.name -eq "revisor.native.$name" })
+            if ($cases.Count -ne 1 -or $cases[0].status -ne 'run' -or $cases[0].'system-out' -notmatch '# tests [1-9][0-9]* fail 0') {
+              throw "Missing or incomplete $name"
+            }
+            Write-Output $cases[0].'system-out'
+          }
+          Push-Location dist
+          ./revisor-native.exe version
+          if ($LASTEXITCODE -ne 0) { throw "revisor-native failed" }
+          ./revisor.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "revisor failed" }
+          Get-FileHash -Algorithm SHA256 -Path *.exe,*.dll | ForEach-Object {
+            "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)"
+          } | Set-Content SHA256SUMS
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/sfpc-v4-contract'
+        with:
+          name: Revisor-windows-x64-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
 
   # Clang beside MSVC (AIFormat RULE_CODE_CPP C4.11). The parity steps run once, in the linux job.
   linux-clang:
@@ -56,10 +91,39 @@ jobs:
         run: cmake -S native -B native/build --preset verify -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
       - name: Build
         run: cmake --build native/build --parallel 3
-      - name: Test
-        run: ctest --test-dir native/build --output-on-failure --no-tests=error
+      - name: Test including SFPC v4 requests and responses
+        run: |
+          ctest --test-dir native/build --output-on-failure --no-tests=error --test-output-size-passed 65536 --output-junit results.xml
+          python3 native/tests/wire/require_sfpc.py native/build/results.xml
+
+      - name: Package and smoke-test the Linux build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/sfpc-v4-contract'
+        run: |
+          sudo apt-get install -y --no-install-recommends patchelf
+          mkdir dist
+          cp native/build/{revisor,revisor-native,results.xml} native/build/_deps/lorica-build/liblorica_contracts.so.0 LICENSE dist/
+          git rev-parse HEAD > dist/commit.txt
+          git submodule status > dist/submodules.txt
+          patchelf --set-rpath '$ORIGIN' dist/revisor-native
+          dist/revisor-native version
+          dist/revisor --help
+          cp native/build/revisor_native_link_peer dist/
+          patchelf --set-rpath '$ORIGIN' dist/revisor_native_link_peer
+          timeout 150 python3 native/tests/wire/sfpc_v4.py dist
+          mv dist/revisor_native_link_peer native/build/smoke-peer
+          (cd dist && sha256sum revisor revisor-native liblorica_contracts.so.0 > SHA256SUMS)
+          tar -czf Revisor-linux-x64.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test/sfpc-v4-contract'
+        with:
+          name: Revisor-linux-x64-${{ github.sha }}
+          path: Revisor-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 1
 
   linux:
+    # The extra branch build uses Clang and Windows. Keep the GCC and Node parity job on every original event.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/test/sfpc-v4-contract'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -73,8 +137,10 @@ jobs:
         run: cmake -S native -B native/build --preset ninja-dev
       - name: Build
         run: cmake --build native/build --parallel 3
-      - name: Test
-        run: ctest --test-dir native/build --output-on-failure
+      - name: Test including SFPC v4 requests and responses
+        run: |
+          ctest --test-dir native/build --output-on-failure --no-tests=error --test-output-size-passed 65536 --output-junit results.xml
+          python3 native/tests/wire/require_sfpc.py native/build/results.xml
       - uses: actions/setup-node@v4
         with:
           node-version: 24

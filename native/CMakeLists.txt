@@ -148,6 +148,7 @@ add_library(revisor_native_worker STATIC
   src/worker/codex_runtime.cpp
   src/worker/reviewer.cpp
   src/worker/review_prompt.cpp
+  src/worker/review_basis.cpp
   src/worker/review_report.cpp
   src/worker/support.cpp
   src/worker/notices.cpp
@@ -246,6 +247,7 @@ if(REVISOR_NATIVE_SQLITE)
 
   # The link between services (Celeritas, spec/interface/service-link.md): who may connect, and the operations it serves.
   add_library(revisor_native_wire STATIC
+    src/wire/basis_source.cpp
     src/wire/chain_ledger.cpp
     src/wire/contract.cpp
     src/wire/crew.cpp
@@ -257,6 +259,7 @@ if(REVISOR_NATIVE_SQLITE)
     src/wire/reads.cpp
     src/wire/review_orders.cpp
     src/wire/service_link.cpp
+    src/wire/state_feed.cpp
     src/wire/writes.cpp)
   target_link_libraries(revisor_native_wire PUBLIC revisor_native_server revisor_native_chain Celeritas::celeritas portus::portus)
   revisor_configure_target(revisor_native_wire)
@@ -320,6 +323,7 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(common/node_process DOMAIN node-semantics)
   revisor_add_test(logic/confidential_terms DOMAIN review-gate)
   revisor_add_test(logic/decision DOMAIN review-gate)
+  revisor_add_test(worker/review_basis DOMAIN review-gate LIBRARIES revisor_native_worker)
   revisor_add_test(server/ui_pages DOMAIN review-ui LIBRARIES revisor_native_server)
   revisor_add_test(server/websocket_reader DOMAIN ui-http-boundary LIBRARIES revisor_native_server)
   revisor_add_test(worker/review_scheduler DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker)
@@ -350,7 +354,14 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(wire/link_host DOMAIN service-link LIBRARIES revisor_native_wire)
     revisor_add_test(wire/merge_chains DOMAIN service-link LIBRARIES revisor_native_wire)
     revisor_add_test(wire/review_orders DOMAIN service-link LIBRARIES revisor_native_wire)
+    revisor_add_test(wire/state_feed DOMAIN service-link LIBRARIES revisor_native_wire)
     add_dependencies(revisor_native_test_review_orders revisor-native)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+      add_test(NAME revisor.native.sfpc_v4
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/sfpc_v4.py" "$<TARGET_FILE_DIR:revisor-native>")
+      set_tests_properties(revisor.native.sfpc_v4 PROPERTIES LABELS service-link TIMEOUT 150)
+    endif()
     revisor_add_test(merge/merge_progress DOMAIN remote-publication LIBRARIES revisor_native_merge)
     revisor_add_test(merge/repository_changes DOMAIN remote-publication LIBRARIES revisor_native_merge)
     if(WIN32)

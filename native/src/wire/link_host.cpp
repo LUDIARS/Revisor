@@ -15,7 +15,8 @@ constexpr std::size_t kWriters = 4;
 LinkHost::LinkHost(LinkHostOptions options)
     : log_(options.log), ledger_(options.state_path, options.target), journal_(options.state_path, options.target),
       merges_(std::move(options.merges), options.log), reviews_(std::move(options.reviews), ledger_, journal_, options.log),
-      queries_(std::move(options.queries), options.log), writers_(kWriters), chains_(make_service()) {
+      queries_(std::move(options.queries), options.log), writers_(kWriters),
+      feed_(std::move(options.state_mark), options.state_times), waiters_(kStateWaits), chains_(make_service()) {
     std::vector<celeritas::ChainEntrance> entrances = reviews_.entrances();
     entrances.push_back(merges_.entrance());
     for (celeritas::ChainEntrance& query : queries_.entrances()) entrances.push_back(std::move(query));
@@ -23,6 +24,7 @@ LinkHost::LinkHost(LinkHostOptions options)
     for (const portus::ChainRecord& record : ledger_.load()) take_back(record);
     for (celeritas::Operation& write : write_operations(std::move(options.writes), options.reads, writers_, options.log)) operations.push_back(std::move(write));
     for (celeritas::Operation& read : read_operations(std::move(options.reads), options.log)) operations.push_back(std::move(read));
+    operations.push_back(state_wait_operation(feed_, waiters_, options.log));
     merges_.start(chains_->advancer());
     reviews_.start(chains_->advancer());
     queries_.start(chains_->advancer());
@@ -69,11 +71,13 @@ void LinkHost::stop() {
     merges_.close();
     reviews_.close();
     queries_.close();
+    feed_.close();
     if (link_) link_->stop();
     merges_.stop();
     reviews_.stop();
     queries_.stop();
     writers_.stop();
+    waiters_.stop();
     chains_->stop(); // after it has written what is not written yet
 }
 

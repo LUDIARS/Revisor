@@ -41,13 +41,14 @@ Node 版に新しい口は足さない。
 | [`local-pr.merge`](./local-pr.md#local-prmerge) | サービス間 transport (`0x0805`)。今は `POST /v1/local-prs/:id/merge`、`POST /v1/local-prs/:id/bypass-merge`、`POST /api/local-prs/:id/merge` | チェーン | 1000 / 4500000 | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.sweep`](./local-pr.md#local-prsweep) | サービス間 transport (未割り当て)。今は `POST /v1/sweep` | チェーン | 1000 / 14400000 | あり | `cli` |
 | [`local-pr.publish-pending`](./local-pr.md#local-prpublish-pending) | サービス間 transport (未割り当て)。今は `POST /v1/publish-pending` | チェーン | 1000 / 3600000 | あり | `cli` |
-| [`local-pr.list`](./local-pr.md#local-prlist) | サービス間 transport (`0x0801`)。今は `GET /v1/local-prs`、`GET /api/local-prs` | 単発 | 1000 / - | なし | `concordia`、`memoria`、`augur`、`browser`、`cli` |
-| [`local-pr.read`](./local-pr.md#local-prread) | サービス間 transport (`0x0802`)。今は `GET /v1/local-prs/:id`、`GET /v1/local-prs/number/:n`、`GET /api/local-prs/:id` | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
+| [`local-pr.list`](./local-pr.md#local-prlist) | サービス間 transport (`0x0801`)。今は `GET /v1/local-prs`、`GET /api/local-prs` | 単発 | 1000 / - | なし | `concordia`、`concordia_worker_…`、`memoria`、`augur`、`browser`、`cli` |
+| [`local-pr.read`](./local-pr.md#local-prread) | サービス間 transport (`0x0802`)。今は `GET /v1/local-prs/:id`、`GET /v1/local-prs/number/:n`、`GET /api/local-prs/:id` | 単発 | 1000 / - | なし | `concordia`、`concordia_worker_…`、`browser`、`cli` |
 | [`local-pr.report.read`](./local-pr.md#local-prreportread) | サービス間 transport (`0x0809`)。今は `local-pr.read` の応答の中 | 単発 | 1000 / - | なし | `concordia`、`browser`、`cli` |
 | [`local-pr.promote`](./local-pr.md#local-prpromote) | サービス間 transport (`0x080a`)。今は `POST /v1/local-prs/:id/fast-lane`、`POST /api/local-prs/:id/fast-lane` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (`0x080b`)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.bypass-review.record`](./local-pr.md#local-prbypass-reviewrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/bypass-reviewed` | 単発 | 1000 / - | あり | `cli` |
 | [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (`0x080c`)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
+| [`state.wait`](./local-pr.md#statewait) | サービス間 transport (`0x080d`、仮) | 単発 | 11000 / - | なし | `concordia`、`concordia_worker_…` |
 | [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 | [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 
