@@ -1,5 +1,6 @@
 // Domain: runtime-execution
 #include "tools/plan_runner.hpp"
+#include "tools/speculative_runner.hpp"
 
 #include "worker/plan_executor.hpp"
 
@@ -20,7 +21,8 @@ using lapilli::Json;
 int usage(const std::string& message) {
     std::cerr << "revisor-native plan-run: " << message << "\n"
               << "usage: revisor-native plan-run --plan <file> --worktree <dir> --outcomes <dir> [--generation <n>]"
-                 " [--max-parallel <n>] [--cpu <n>] [--ram-mb <n>]\n";
+                 " [--max-parallel <n>] [--cpu <n>] [--ram-mb <n>]\n"
+                 "       or use --speculate <pool> --ticket <file> [--seal <file>] instead of generation and capacity\n";
     return 1;
 }
 
@@ -36,7 +38,8 @@ std::optional<double> number_of(const std::string& text) {
 } // namespace
 
 int run_plan_command(const std::vector<std::string>& args) {
-    std::string plan_path;
+    std::string plan_path, pool, ticket, seal;
+    bool overrides = false;
     worker::PlanRunOptions options;
     const unsigned hardware = std::max(1u, std::thread::hardware_concurrency());
     options.capacity.max_parallel = static_cast<int>(hardware);
@@ -46,10 +49,14 @@ int run_plan_command(const std::vector<std::string>& args) {
         const std::string& flag = args[index];
         if (index + 1 >= args.size()) return usage(flag + " needs a value");
         const std::string& value = args[++index];
-        if (flag == "--plan") plan_path = value;
+        if (flag == "--speculate") pool = value;
+        else if (flag == "--ticket") ticket = value;
+        else if (flag == "--seal") seal = value;
+        else if (flag == "--plan") plan_path = value;
         else if (flag == "--worktree") options.worktree = value;
         else if (flag == "--outcomes") options.outcomes = value;
         else if (flag == "--generation" || flag == "--max-parallel" || flag == "--cpu" || flag == "--ram-mb") {
+            overrides = true;
             const std::optional<double> number = number_of(value);
             if (!number) return usage(flag + " must be a non-negative number");
             if (flag == "--generation") options.generation = static_cast<long long>(*number);
@@ -64,6 +71,17 @@ int run_plan_command(const std::vector<std::string>& args) {
     if (options.worktree.empty()) return usage("--worktree is required");
     if (options.outcomes.empty()) return usage("--outcomes is required");
     if (options.capacity.max_parallel < 1) return usage("--max-parallel must be at least 1");
+
+    if (!pool.empty() || !ticket.empty() || !seal.empty()) {
+        if (pool.empty() || ticket.empty() || overrides)
+            return usage("use --speculate <pool> --ticket <file> [--seal <file>] without capacity/generation overrides");
+        try {
+            return speculative_command(plan_path, options, pool, ticket, seal);
+        } catch (const std::exception& error) {
+            std::cerr << "revisor-native plan-run: " << error.what() << "\n";
+            return 1;
+        }
+    }
 
     Json plan;
     try {

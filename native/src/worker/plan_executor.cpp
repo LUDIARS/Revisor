@@ -174,6 +174,8 @@ Json outcome_head(const Run& run, const PlanNode& node, const Record& record, co
     return out;
 }
 
+} // namespace
+
 Json outcome_environment(const PlanNode& node) {
     Json environment = Json::object();
     environment["os"] = node_process::platform();
@@ -184,6 +186,8 @@ Json outcome_environment(const PlanNode& node) {
     }
     return environment;
 }
+
+namespace {
 
 void write_outcome(const Run& run, const std::string& node_id, const Json& outcome) {
     lapilli::fs::write_file_atomic(run.outcomes / (node_id + ".json"), lapilli::json::stringify(outcome, 2) + "\n");
@@ -256,11 +260,16 @@ void execute_node(Run& run, const PlanNode& node) {
     } else {
         try {
             tree_start = tree_hash_locked(run);
+            if (!run.options.expected_tree.empty() && node.role != "cleanup" &&
+                (tree_start != run.options.expected_tree ||
+                 cli::git(lapilli::fs::to_utf8(run.worktree), {"rev-parse", "--verify", "HEAD"}) != run.options.expected_head))
+                record.detail = "checkout changed before launch";
         } catch (const std::exception& error) {
             record.detail = std::string("tree hash before the node: ") + error.what();
         }
     }
 
+    if (run.options.stop_requested && record.detail.empty() && record.kill.load()) record.detail = "cancelled before launch";
     if (record.detail.empty()) {
         {
             std::lock_guard<std::mutex> guard(run.mutex);
@@ -441,7 +450,14 @@ Json run_execution_plan(const Json& plan, const PlanRunOptions& options) {
         std::unique_lock<std::mutex> lock(run.mutex);
         note_prediction(run);
         while (true) {
-            if (options.cancel != nullptr && options.cancel->load() && !scheduler.cancelled()) scheduler.cancel();
+            if (!scheduler.cancelled()) {
+                try {
+                    if ((options.cancel != nullptr && options.cancel->load()) ||
+                        (options.stop_requested && options.stop_requested(scheduler))) scheduler.cancel();
+                } catch (const std::exception&) {
+                    scheduler.cancel(); // Lost the generation fence. Drain children before returning.
+                }
+            }
             for (const std::string& node_id : scheduler.nodes_to_stop()) request_stop(run, node_id);
             const std::vector<std::string> starting = scheduler.start_candidates();
             for (const std::string& node_id : starting) {

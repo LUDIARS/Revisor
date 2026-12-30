@@ -1994,7 +1994,20 @@ test("real clang: a change to Revisor's own baseline is compiled by its header j
   const fixtures = fileURLToPath(new URL("./fixtures/praesidium-native", import.meta.url));
   const files = { "test/fixtures/praesidium-native/bounded_apis.c": readFileSync(join(fixtures, "bounded_apis.c"), "utf8"),
     "test/fixtures/praesidium-native/bounded_apis.cpp": readFileSync(join(fixtures, "bounded_apis.cpp"), "utf8") };
-  const units = JSON.parse(readFileSync(fileURLToPath(new URL("../praesidium.json", import.meta.url)), "utf8")).native;
+  const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../praesidium.json", import.meta.url)), "utf8")).native;
+  // The temporary checkout contains the two baseline consumers only. Validate
+  // the entire manifest against the real checkout before selecting those jobs.
+  const repo = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
+  for (const unit of manifest) {
+    validateNativeUnit(unit);
+    assert.match(unit.file, /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/);
+    assert.ok(!unit.file.split("/").includes(".."));
+    assert.equal(relative(repo, realpathSync(join(repo, unit.file))), unit.file);
+  }
+  const units = manifest.filter(unit => Object.hasOwn(files, unit.file));
+  assert.deepEqual(units.map(unit => unit.file), Object.keys(files));
+  await assert.rejects(analyzeWithClangSources(t, { ...files, [own]: text },
+    [...units, { file: "missing.cpp", standard: "c++20" }], [own]), /untracked translation unit/);
   const run = async header => (await analyzeWithClangSources(t, { ...files, [own]: header }, units, [own])).map(item => item.status);
   assert.deepEqual(await run(`${text}/* touched */\n`), ["passed", "passed"]);
   assert.deepEqual(await run(text.replace("namespace std {", "this is not C++;\nnamespace std {")), ["passed", "failed"]);
