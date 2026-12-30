@@ -304,6 +304,7 @@ void LocalPrReporter::running(const Json& job) {
     }
     Json patch = Json::object();
     patch["checkStatus"] = "running";
+    if (options_.basis) patch["reviewBasis"] = options_.basis(job, member(&pull_request, "reviewBasis"));
     put(patch, "reviewReport", ptr(report));
     store_.update_pull_request(id, patch);
     tell(member(&job, "id"), {{"type", "ended"}, {"step", "queue"}}, &id);

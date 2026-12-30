@@ -16,7 +16,7 @@ related:
   - ../architecture.md
   - ./review-plan.md
   - ./merge-risk.md
-updated: 2026-09-04
+updated: 2026-12-30
 ---
 
 # review-gate — マージ可否判定ポリシー
@@ -379,3 +379,22 @@ stdout/stderr を保持する。既存の秘密行マスクと12KB末尾制限�
 ## 体験ブロックの扱い
 
 動作ブロックに対応する対象 head の Augur run に `evidence` 配列が記録されていれば、審査報告と Concordia 完了通知に件数を出す。evidence が無い場合は「未確認」であり、動作ブロックの通過や `skipped` を体験確認済みとは扱わない。
+
+## 審査の土台の版 (C++ 版だけ)
+
+審査の記録に、どの決まりと、どの検査で行ったかを残す。合否の基準は変えない。版を見て合否を変える所も無い。読む側が「今とは違う決まりで通った物」を見分けるために使う。
+実装は `native/src/worker/review_basis.*`。
+
+| 版 | 変わる時 | 変わった時の意味 |
+|---|---|---|
+| `reviewPolicyVersion` | 審査の間に読む設定 (段を省く設定、レビュアーの選び方、Anatomia のゲート、セキュリティスキャン) か、`kReviewRulesRevision` が変わる | 審査し直さないと、今の決まりでの結果は分からない |
+| `testDefinitionVersion` | リポジトリの登録検査が変わる。項目の順だけが違う物は同じ | 同上 |
+| `decisionPolicyVersion` | リスクのしきい値か、動作確認を求める設定が変わる | 判定は読む時にやり直してあるので、審査し直さなくてよい。記録には残さない |
+
+- どれも、値から作った 16 桁の hex。同じ値に戻せば、同じ版に戻る。大小に意味は無い。
+- PR の `reviewBasis` は、ワーカーが審査を始める時に書く。`attemptId` と `headSha` が、審査の番号と、審査した head に合う時だけ、その結果の土台として読む。
+- 前の審査から引き継いだ段 (`reusedStages`) は、前の版のままにする。前の版が分からなければ null。今の版で通ったことにしない。
+- PR の中にある検査 (head の `CTest` など) の版は、`headSha` が表す。
+- 自動マージの入り切り、作業フォルダ、ワーカーの数は、合否を変えないので入れない。
+- `REVISOR_CONFIDENTIAL_TERMS_FILE` の中身の変更は、版に出ない。
+- 審査の決まりをコードで変えた時は、`kReviewRulesRevision` を 1 つ上げる。上げ忘れを見つける仕組みは無い。

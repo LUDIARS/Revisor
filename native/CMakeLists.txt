@@ -148,6 +148,7 @@ add_library(revisor_native_worker STATIC
   src/worker/codex_runtime.cpp
   src/worker/reviewer.cpp
   src/worker/review_prompt.cpp
+  src/worker/review_basis.cpp
   src/worker/review_report.cpp
   src/worker/support.cpp
   src/worker/notices.cpp
@@ -320,6 +321,7 @@ if(REVISOR_NATIVE_TESTS)
   revisor_add_test(common/node_process DOMAIN node-semantics)
   revisor_add_test(logic/confidential_terms DOMAIN review-gate)
   revisor_add_test(logic/decision DOMAIN review-gate)
+  revisor_add_test(worker/review_basis DOMAIN review-gate LIBRARIES revisor_native_worker)
   revisor_add_test(server/ui_pages DOMAIN review-ui LIBRARIES revisor_native_server)
   revisor_add_test(server/websocket_reader DOMAIN ui-http-boundary LIBRARIES revisor_native_server)
   revisor_add_test(worker/review_scheduler DOMAIN review-queue-scheduling LIBRARIES revisor_native_worker)

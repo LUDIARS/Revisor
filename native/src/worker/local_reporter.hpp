@@ -32,6 +32,11 @@ struct ReporterOptions {
     std::function<void(const std::string& job_id, const Json& fact)> journal;
     /** How many jobs of its lane are to run before `job`. */
     std::function<std::int64_t(const Json& job)> jobs_ahead;
+    /**
+     * Under which rules and tests the review that begins is made (worker/review_basis.hpp); `previous` is the pull
+     * request's basis so far. Kept as its `reviewBasis`. Empty: none is kept.
+     */
+    std::function<Json(const Json& job, const Json* previous)> basis;
 };
 
 /** The `data` of a review's chain (spec/interface/local-pr.md, 「応答とエラー」). */

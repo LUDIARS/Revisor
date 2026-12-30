@@ -43,6 +43,9 @@ try {
   const record = await settled();
   expect("the chain ends with the PR's verdict", over.value.chainState === "succeeded"
     && over.value.data.checkStatus === record.checkStatus && unit(over, "verdict")?.status === "succeeded", over);
+  expect("the record tells under which rules and tests it was reviewed", record.reviewBasis?.attemptId === record.jobId
+    && record.reviewBasis.headSha === record.reviewedHeadSha
+    && [record.reviewBasis.reviewPolicyVersion, record.reviewBasis.testDefinitionVersion].every((version) => /^[0-9a-f]{16}$/.test(version)), record.reviewBasis);
   expect("every stage is named", ["queue", "workspace", "checks", "leakage", "analysis", "head", "tests", "verdict"]
     .every((name) => unit(over, name)?.status === "succeeded"), over.value.trace);
 
