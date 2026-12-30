@@ -143,14 +143,6 @@ Json list_page(const Record& pull_requests, const ListQuery& query, const BasisO
     return out;
 }
 
-Json list_pull_requests(const ReadSources& sources, const Json& params) {
-    const ListQuery query = read_list_query(params);
-    const BasisOf in_force = sources.basis_in_force ? sources.basis_in_force() : nullptr;
-    Json out;
-    sources.pull_requests([&](const Record& pull_requests) { out = list_page(pull_requests, query, in_force); });
-    return out;
-}
-
 // --- local-pr.read ---------------------------------------------------------------------------------
 
 std::optional<std::string> id_of_number(const ReadSources& sources, std::int64_t number) {
@@ -202,6 +194,14 @@ Json read_report(const ReadSources& sources, const Json& params) {
 }
 
 } // namespace
+
+Json list_pull_requests(const ReadSources& sources, const Json& params) {
+    const ListQuery query = read_list_query(params);
+    const BasisOf in_force = sources.basis_in_force ? sources.basis_in_force() : nullptr;
+    Json out;
+    sources.pull_requests([&](const Record& pull_requests) { out = list_page(pull_requests, query, in_force); });
+    return out;
+}
 
 Record named_pull_request(const ReadSources& sources, const Json& params) {
     std::optional<std::string> id = optional_text(params, "localPrId", 96);

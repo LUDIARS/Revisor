@@ -50,20 +50,21 @@ void StateFeed::close() {
     closing_.notify_all();
 }
 
+Json wait_for_change(StateFeed& feed, const Json& params) {
+    known_members(params, {"epoch", "position"});
+    const auto epoch = optional_text(params, "epoch", kMaxEpoch);
+    const auto position = optional_integer(params, "position", 1, kMaxPosition);
+    if (epoch.has_value() != position.has_value()) refuse_params("give epoch and position, or neither");
+    const StateFeed::Answer answer = feed.wait(epoch, position.value_or(0));
+    return Json::object({{"epoch", answer.epoch}, {"position", answer.position}, {"resync", answer.resync}});
+}
+
 celeritas::Operation state_wait_operation(StateFeed& feed, Crew& crew, const Log& log) {
     return single_call({.number = OperationNumber::StateWait,
                         .callers = {"concordia"},
                         .workers = true,
                         .at_once = kStateWaits,
-                        .answer =
-                            [&feed](const Json& params) {
-                                known_members(params, {"epoch", "position"});
-                                const auto epoch = optional_text(params, "epoch", kMaxEpoch);
-                                const auto position = optional_integer(params, "position", 1, kMaxPosition);
-                                if (epoch.has_value() != position.has_value()) refuse_params("give epoch and position, or neither");
-                                const StateFeed::Answer answer = feed.wait(epoch, position.value_or(0));
-                                return Json::object({{"epoch", answer.epoch}, {"position", answer.position}, {"resync", answer.resync}});
-                            },
+                        .answer = [&feed](const Json& params) { return wait_for_change(feed, params); },
                         .crew = &crew},
                        log);
 }

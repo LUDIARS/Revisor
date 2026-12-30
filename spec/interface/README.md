@@ -14,7 +14,7 @@ related:
   - ./service-link.md
   - ./cli.md
   - ../architecture.md
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 
 # Revisor の API の一覧
@@ -48,7 +48,7 @@ Node 版に新しい口は足さない。
 | [`local-pr.close`](./local-pr.md#local-prclose) | サービス間 transport (`0x080b`)。今は `POST /v1/local-prs/:id/close`、`POST /api/local-prs/:id/close` | 単発 | 1000 / - | あり | `concordia`、`browser`、`cli` |
 | [`local-pr.bypass-review.record`](./local-pr.md#local-prbypass-reviewrecord) | サービス間 transport (未割り当て)。今は `POST /v1/local-prs/:id/bypass-reviewed` | 単発 | 1000 / - | あり | `cli` |
 | [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | サービス間 transport (`0x080c`)。今は `POST /v1/local-prs/:id/verification` (C++ 版だけ)、`POST /api/local-prs/:id/verification` | 単発 | 1000 / - | あり | `augur` |
-| [`state.wait`](./local-pr.md#statewait) | サービス間 transport (`0x080d`、仮) | 単発 | 11000 / - | なし | `concordia`、`concordia_worker_…` |
+| [`state.wait`](./local-pr.md#statewait) | サービス間 transport (`0x080d`、仮)。同じ PC からは `GET /v1/state/wait` と `GET /v1/state/local-prs` ([鍵無し](./local-pr.md#同じ-pc-だけの口-http)) | 単発 | 11000 / - | なし | `concordia`、`concordia_worker_…` |
 | [`local-pr.files.list`](./local-pr.md#local-prfileslist) | `GET /api/local-prs/:id/files` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 | [`local-pr.diff.read`](./local-pr.md#local-prdiffread) | `GET /api/local-prs/:id/diff` | チェーン (HTTPS と WebSocket) | 1000 / 120000 | なし | `browser` |
 

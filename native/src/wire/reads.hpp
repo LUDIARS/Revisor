@@ -35,6 +35,9 @@ struct ReadSources {
     std::function<BasisOf()> basis_in_force;
 };
 
+/** The answer of local-pr.list to its params. Refuses what does not fit. */
+portus::Json list_pull_requests(const ReadSources& sources, const portus::Json& params);
+
 /** The pull request that `localPrId` or `number` names. Refuses when it is not there, or not exactly one of the two is given. */
 lapilli::Json named_pull_request(const ReadSources& sources, const portus::Json& params);
 
