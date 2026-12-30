@@ -1,54 +1,30 @@
 {
   "name": "local-pr-lifecycle",
-  "description": "ローカル PR の提出契約、status 遷移とその読み取り時の判定。提出時に日本語titleと実装内容・受け入れ条件を検証し、open → merged / closed の一方向で、終局済み (merged / closed) への merge / retry / close をすべて拒否する。取り下げ (closed) は理由を必須で記録し、board・test workflow・オートマージから同時に外す。test workflow は queued / running から先行QA候補を公開するが、マージ可否は test_ok のまま変えない。Augur の external verification は事実だけを保存し、現在の head に効くかを読み取り時に導出する。判定状態は保存せず decidePullRequest が読み取り時に導出する。",
+  "description": "ローカル PR の提出契約、status 遷移とその読み取り時の判定。提出時に日本語titleと実装内容・受け入れ条件を検証し、open → merged / closed の一方向で、終局済み (merged / closed) への merge / retry / close をすべて拒否する。取り下げ (closed) は理由を必須で記録し、board・test workflow・オートマージから同時に外す。test workflow は queued / running から先行QA候補を公開するが、マージ可否は test_ok のまま変えない。Augur の external verification は事実だけを保存し、現在の head に効くかを読み取り時に導出する。判定状態は保存せず decidePullRequest が読み取り時に導出する。外部実行環境とのビルドの依頼と結果の受渡し (cloud-build) も、同じ「事実だけを保存する」規則でここに置く。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "(^|/)src/(?:human-decision|local-pr-service|pr-disposition)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/external-verification\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:human-decision|local-pr-service|pr-disposition)\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/external-verification\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)spec/feature/external-verification\\.md$"
-    },
-    {
-      "pathPattern": "(^|/)src/local-contracts\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/local-contracts\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "src/local-pr-service\\.mjs$"
-    },
-    {
-      "pathPattern": "src/pr-disposition\\.mjs$"
-    },
-    {
-      "pathPattern": "src/human-decision\\.mjs$"
-    },
-    {
-      "namePattern": "^(?:japaneseText|prContent|sectionContent|validatePullRequestSubmission)$"
-    },
-    {
-      "namePattern": "closePullRequest|mergePullRequest|retryPullRequest|recoverInterruptedReviews|autoMergeIfEligible|classifyDecision|decidePullRequest|decidePullRequests|blockersOf|compareByHumanAttention"
-    },
-    {
-      "namePattern": "testWorkflowProducts|testWorkflowStatus"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    }
+    { "pathPattern": "(^|/)src/(?:human-decision|local-pr-service|pr-disposition)\\.mjs$" },
+    { "pathPattern": "(^|/)src/external-verification\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:human-decision|local-pr-service|pr-disposition)\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/external-verification\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)spec/feature/external-verification\\.md$" },
+    { "pathPattern": "(^|/)src/local-contracts\\.mjs$" },
+    { "pathPattern": "(^|/)test/local-contracts\\.test\\.mjs$" },
+    { "pathPattern": "src/local-pr-service\\.mjs$" },
+    { "pathPattern": "src/pr-disposition\\.mjs$" },
+    { "pathPattern": "src/human-decision\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:auto\\-merge|local\\-pr\\-commands|local\\-version|submit\\-probe)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "^native/src/cli/(?:cloud_build(?:_[a-z]+)?|local_pr_commands)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/fuzz/cli/fuzz_cloud_build_result\\.cpp$" },
+    { "pathPattern": "^native/src/logic/(?:external_verification|human_decision|local_contracts|pr_disposition)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/server/store_services\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/service/local_pr_(?:merge|review|service|values)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^src/cloud-build/[^/]+\\.mjs$" },
+    { "pathPattern": "^test/cloud-build-exchange\\.test\\.mjs$" },
+    { "pathPattern": "^contracts/(?:augur-block-timeout-registration|update-repository-notify)\\.contract\\.mjs$" },
+    { "pathPattern": "^native/fuzz/server/fuzz_api_contracts\\.cpp$" }
   ],
   "cardTemplate": "Summarise the \"local-pr-lifecycle\" domain: ローカル PR の status 遷移 (open → merged / closed)、終局の拒否規則、取り下げの波及先、読み取り時の判定導出。",
   "mechanics": [

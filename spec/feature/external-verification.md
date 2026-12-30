@@ -10,15 +10,20 @@ related:
   - ./merge-risk.md
   - ./pr-lifecycle.md
   - ./human-decision-board.md
-updated: 2026-08-23
+updated: 2026-12-25
 ---
 
 # external-verification — Augur による外部テスト保証
 
 ## HTTP 契約
 
-`POST /api/local-prs/:id/verification` は、Augur の受理済みテスト実行を Local PR に
-記録する。本文は `source: "augur"`、40 桁の hexadecimal `headSha`、`runId`、
+`POST /v1/local-prs/:id/verification` は、Augur の受理済みテスト実行を Local PR に
+記録する。ほかの `/v1` の書き込みと同じく、loopback からの要求だけを受け、workflow token を
+`Authorization: Bearer` で求める (無い、違う: 401)。Augur に渡す token は、持ち主が Augur の側に入れる。
+この口は C++ 版だけにある。Node 版は `POST /api/local-prs/:id/verification` だけを持ち、これは画面の印
+`x-revisor-session` を求めるので、Augur からは呼べない。検証と応答はどちらも同じ。
+
+本文は `source: "augur"`、40 桁の hexadecimal `headSha`、`runId`、
 `decision: "accept"`、`by`、ISO 時刻 `at`、非負整数の
 `summary: { total, passed, failed, skipped, error }`、
 `bundle: { kind, testIds }`、`string | null` の `reportUrl` と最大 2,000 文字の

@@ -5,6 +5,7 @@ export { PR_FILTER_SOURCE };
 import { CLIENT_REQUEST_SOURCE } from "./ui-client-request.mjs";
 import { PR_DIFF_VIEW_SOURCE } from "./ui-pr-diff-view-script.mjs";
 import { renderPage } from "./ui-layout.mjs";
+import { PR_CHAIN_SOURCE } from "./ui-pr-chains.mjs";
 import { PR_EVENTS_SOURCE } from "./ui-pr-events.mjs";
 import { PR_VIEW_SOURCE } from "./ui-pr-view-script.mjs";
 import { externalVerificationClears } from "./external-verification.mjs";
@@ -247,7 +248,8 @@ const CONTROLLER_SOURCE = `
     button.disabled = true;
     prActionMessage.textContent = '';
     try {
-      await request('/api/local-prs/' + encodeURIComponent(id) + '/' + action, options);
+      if (action === 'retry') await reviewChains.start(id);
+      else await request('/api/local-prs/' + encodeURIComponent(id) + '/' + action, options);
       await refresh();
     } catch (error) {
       prActionMessage.textContent = error.message;
@@ -262,6 +264,7 @@ const CONTROLLER_SOURCE = `
     }
     const fragment = document.createDocumentFragment();
     fragment.append(overviewOf(pr));
+    fragment.append(element('div', 'review-progress'));
     fragment.append(block('判断', decisionOf(pr)));
     fragment.append(block('レビュー計画', planOf(pr.reviewPlan)));
     fragment.append(block('テスト', testsOf(pr)));
@@ -271,6 +274,25 @@ const CONTROLLER_SOURCE = `
     fragment.append(block('差分解析 (Anatomia)', analysisOf(pr)));
     fragment.append(block('操作', actionsOf(pr)));
     prDetail.replaceChildren(fragment);
+    renderReviewProgress();
+  }
+
+  // 審査の段ごとの進み。 段が動くたびに、 この枠だけを描き直す。
+  function renderReviewProgress() {
+    const section = prDetail.querySelector('.review-progress');
+    const review = selectedPrId ? reviewChains.get(selectedPrId) : null;
+    if (!section || !review) return;
+    const list = element('ul', 'review-units');
+    list.append(...reviewProgressRows(review).map((row) => {
+      const item = element('li', 'depth-' + row.depth);
+      item.append(
+        element('span', null, row.label),
+        badge(row.state, row.tone),
+        element('span', 'note', [row.detail, row.seconds === null ? '' : row.seconds + ' 秒'].filter(Boolean).join(' · ')),
+      );
+      return item;
+    }));
+    section.replaceChildren(block('審査の進み', list));
   }
 
   async function loadDetail(id) {
@@ -284,6 +306,7 @@ const CONTROLLER_SOURCE = `
       const result = await request('/api/local-prs/' + encodeURIComponent(id));
       if (version !== detailRequestVersion) return;
       selectedDetail = { id, record: result.pullRequest };
+      if (result.pullRequest?.reviewChain) reviewChains.follow(id, result.pullRequest.reviewChain);
     } catch (error) {
       if (version !== detailRequestVersion) return;
       selectedDetail = { id, record: null, error: error.message };
@@ -445,6 +468,34 @@ const CONTROLLER_SOURCE = `
     }
   }
 
+  // ワーカーの変化は続けて届く。 読み直しを重ねず、 間の分は次の一回にまとめる。
+  let refreshing = false;
+  let refreshAgain = false;
+  async function refreshSoon() {
+    refreshAgain = true;
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      while (refreshAgain) {
+        refreshAgain = false;
+        await refresh();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  const reviewChains = createReviewChains({
+    request,
+    send: sendToPrEvents,
+    newId: () => newChainId(crypto),
+    onChange(prId, ended) {
+      if (prId === selectedPrId) renderReviewProgress();
+      if (ended) void refreshSoon();
+    },
+  });
+
   filterHuman.addEventListener('change', renderBoard);
   filterProjects.addEventListener('change', () => {
     selectedProjects = new Set([...filterProjects.selectedOptions].map((option) => option.value));
@@ -465,7 +516,7 @@ const CONTROLLER_SOURCE = `
   refresh().finally(connectPrEvents);
 `;
 
-const SCRIPT = `${CLIENT_REQUEST_SOURCE}${externalVerificationClears.toString()}\n${PR_VIEW_SOURCE}${PR_DIFF_VIEW_SOURCE}${PR_FILTER_SOURCE}${PR_ACTION_SOURCE}${PR_EVENTS_SOURCE}${CONTROLLER_SOURCE}`;
+const SCRIPT = `${CLIENT_REQUEST_SOURCE}${externalVerificationClears.toString()}\n${PR_VIEW_SOURCE}${PR_DIFF_VIEW_SOURCE}${PR_FILTER_SOURCE}${PR_ACTION_SOURCE}${PR_CHAIN_SOURCE}${PR_EVENTS_SOURCE}${CONTROLLER_SOURCE}`;
 
 export function renderPrBoardPage(sessionToken) {
   return renderPage({

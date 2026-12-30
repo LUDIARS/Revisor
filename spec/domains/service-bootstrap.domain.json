@@ -1,45 +1,21 @@
 {
   "name": "service-bootstrap",
-  "description": "Revisor managed processのlistener位置をExcubitor集積catalog由来の注入環境から解決し、listen後に登録checkoutの読み取り可否をbest-effortで診断する起動境界。REVISOR_PORTの存在・形式・範囲を検証し、未注入の直接CLI起動だけ中央catalogへfallbackする。catalog fragment自体は運用設定であり、このapplication domainには帰属させない。",
+  "description": "Revisor managed processのlistener位置をExcubitor集積catalog由来の注入環境から解決し、listen後に登録checkoutの読み取り可否をbest-effortで診断する起動境界。REVISOR_PORTの存在・形式・範囲を検証し、未注入の直接CLI起動だけ中央catalogへfallbackする。Excubitor が呼ぶ初期化・データの持ち出し・取り込みの入口 (scripts/site) もこの境界に置く。catalog fragment自体は運用設定であり、このapplication domainには帰属させない。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
-    {
-      "pathPattern": "(^|/)src/catalog\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/cli\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/repository-access\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/repository-access\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)src/local-contracts\\.mjs$"
-    },
-    {
-      "namePattern": "^(readInjectedServicePort|resolveManagedServicePort)$"
-    },
-    {
-      "namePattern": "^main$"
-    },
-    {
-      "namePattern": "^validateRepositoryRegistration$"
-    },
-    {
-      "namePattern": "readInjectedServicePort|resolveManagedServicePort"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:config|crypto|errors)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/(?:config|crypto|errors)(?:-[a-z0-9-]+)?\\.test\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)test/catalog\\.test\\.mjs$"
-    }
+    { "pathPattern": "(^|/)src/catalog\\.mjs$" },
+    { "pathPattern": "(^|/)src/cli\\.mjs$" },
+    { "pathPattern": "(^|/)src/repository-access\\.mjs$" },
+    { "pathPattern": "(^|/)test/repository-access\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)src/(?:config|crypto|errors)\\.mjs$" },
+    { "pathPattern": "(^|/)test/(?:config|crypto|errors)(?:-[a-z0-9-]+)?\\.test\\.mjs$" },
+    { "pathPattern": "(^|/)test/catalog\\.test\\.mjs$" },
+    { "pathPattern": "^native/src/cli/(?:catalog|config_store|context|main|simple_commands)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/merge/merge_errors\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/tools/(?:revisor_native_main|serve_runner)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^scripts/site/(?:lib/)?[^/]+\\.mjs$" },
+    { "pathPattern": "^scripts/repair-checkout-ownership\\.ps1$" }
   ],
   "cardTemplate": "Summarise the service-bootstrap domain: consume and validate the Excubitor-injected listener port, then diagnose registered-checkout readability after listen, with central-catalog fallback only for direct CLI launches.",
   "mechanics": [

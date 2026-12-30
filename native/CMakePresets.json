@@ -1,0 +1,46 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON", "CMAKE_BUILD_TYPE": "Release" },
+      "environment": { "LC_ALL": "C.UTF-8" }
+    },
+    { "name": "ninja-dev", "displayName": "Development build", "inherits": "base" },
+    {
+      "name": "verify",
+      "displayName": "Every warning is an error (AIFormat RULE_CODE_CPP C4.3)",
+      "inherits": "base",
+      "cacheVariables": { "LUDIARS_CXX_WARNINGS_AS_ERRORS": "ON" }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "libFuzzer entries with ASan and UBSan (Clang)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "REVISOR_NATIVE_FUZZ": "ON",
+        "REVISOR_NATIVE_TESTS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "ninja-dev", "configurePreset": "ninja-dev" },
+    { "name": "verify", "configurePreset": "verify" },
+    { "name": "fuzz", "configurePreset": "fuzz" }
+  ],
+  "testPresets": [
+    {
+      "name": "verify",
+      "configurePreset": "verify",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    }
+  ]
+}

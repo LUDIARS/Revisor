@@ -278,7 +278,7 @@ POST /v1/quizzes/:id/attempts workflow token
 ```
 
 `close` はマージせずに PR を終局させる (別経路で main へ入った / 案を破棄した)。
-任意の `{"reason": "..."}` を記録し、board・test workflow・オートマージの対象から
+`{"reason": "..."}` は必須で (空なら拒否する)、記録したうえで、board・test workflow・オートマージの対象から
 外す。終局済み (`merged` / `closed`) の PR は merge も retry も close も拒否する。
 審査中 (`queued` / `running`) の close も拒否する — 走っているワーカーが完了時に
 自分の結果を書き戻すので、先に閉じても上書きされて open へ戻ったように見えるだけ。

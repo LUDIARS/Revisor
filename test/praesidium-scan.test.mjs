@@ -180,13 +180,17 @@ test("C/C++ masking stays linear on adversarial raw strings, header names, splic
   // Without a `'`, the C17 and C23 readings mask a source alike, so a header or an
   // unconfigured `.C` is masked twice, not three times: 2 MiB of `\N{` costs about twice
   // its one C++ reading (it was more than three times, over 1.5 s).
-  const named = "\\N{".repeat(699_050), fastest = (file) => Math.min(...[0, 1, 2].map(() => {
-    const begun = performance.now();
-    sourceFindings(file, named);
-    return performance.now() - begun;
-  }));
-  const cxx = fastest("a.cpp");
-  for (const file of ["a.h", "a.C"]) assert.ok(fastest(file) < 2.7 * cxx, file);
+  // CPU time, the files in turn: a runner that slows down for a second must not weigh on one file alone.
+  const named = "\\N{".repeat(699_050), best = { "a.cpp": Infinity, "a.h": Infinity, "a.C": Infinity };
+  for (let round = 0; round < 5; round += 1) {
+    for (const file of Object.keys(best)) {
+      const begun = process.cpuUsage();
+      sourceFindings(file, named);
+      const { user, system } = process.cpuUsage(begun);
+      best[file] = Math.min(best[file], user + system);
+    }
+  }
+  for (const file of ["a.h", "a.C"]) assert.ok(best[file] < 2.7 * best["a.cpp"], `${file}: ${best[file] / best["a.cpp"]} times`);
   assert.deepEqual(sourceFindings("a.h", "\\N{LATIN SMALL LETTER A}\n??/\nx").map(item => item.rule).sort(), ["native.named-ucn", "native.trigraph"]);
 });
 
@@ -1990,7 +1994,20 @@ test("real clang: a change to Revisor's own baseline is compiled by its header j
   const fixtures = fileURLToPath(new URL("./fixtures/praesidium-native", import.meta.url));
   const files = { "test/fixtures/praesidium-native/bounded_apis.c": readFileSync(join(fixtures, "bounded_apis.c"), "utf8"),
     "test/fixtures/praesidium-native/bounded_apis.cpp": readFileSync(join(fixtures, "bounded_apis.cpp"), "utf8") };
-  const units = JSON.parse(readFileSync(fileURLToPath(new URL("../praesidium.json", import.meta.url)), "utf8")).native;
+  const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../praesidium.json", import.meta.url)), "utf8")).native;
+  // The temporary checkout contains the two baseline consumers only. Validate
+  // the entire manifest against the real checkout before selecting those jobs.
+  const repo = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
+  for (const unit of manifest) {
+    validateNativeUnit(unit);
+    assert.match(unit.file, /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/);
+    assert.ok(!unit.file.split("/").includes(".."));
+    assert.equal(relative(repo, realpathSync(join(repo, unit.file))), unit.file);
+  }
+  const units = manifest.filter(unit => Object.hasOwn(files, unit.file));
+  assert.deepEqual(units.map(unit => unit.file), Object.keys(files));
+  await assert.rejects(analyzeWithClangSources(t, { ...files, [own]: text },
+    [...units, { file: "missing.cpp", standard: "c++20" }], [own]), /untracked translation unit/);
   const run = async header => (await analyzeWithClangSources(t, { ...files, [own]: header }, units, [own])).map(item => item.status);
   assert.deepEqual(await run(`${text}/* touched */\n`), ["passed", "passed"]);
   assert.deepEqual(await run(text.replace("namespace std {", "this is not C++;\nnamespace std {")), ["passed", "failed"]);

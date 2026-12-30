@@ -1,0 +1,9 @@
+{
+  "pr": "synthetic-17",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "suite": "full",
+  "policy": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "generation": 1,
+  "ttl-ms": 60000
+}

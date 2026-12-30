@@ -35,6 +35,9 @@ updated: 2026-08-04
 トークンはページの CSP nonce と同じ値で、Cookie ではなくヘッダで送るため、クロス
 サイトのフォーム送信からは偽造できない。
 
+C++ 版は `GET /api/health` にも Host 認可だけで答える (AIFormat `RULE_SRE.md` §2)。返すのは
+`ok` / `service` / `version` だけで、設定ファイルを読まない。Node 版にこのパスは無い。
+
 ## 許可Host登録の独立性
 
 許可Hostの登録は `PUT /api/settings/allowed-hosts` が正本で、初期設定の成立を前提に

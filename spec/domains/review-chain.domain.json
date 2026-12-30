@@ -1,0 +1,14 @@
+{
+  "name": "review-chain",
+  "description": "画面が追う審査を、ステートフルプロセスチェーンとして受け付け、読ませる境界。ワーカーが状態 DB へ足した審査の記録だけから単位の木を作り、受付・待ち・読み直し・再起動の後の続きを台帳として持つ。審査の実行、判定、待ち行列は持たず、プロトコルの規則は Portus に任せる。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    { "pathPattern": "^native/src/chain/" },
+    { "pathPattern": "^native/tests/chain/" }
+  ],
+  "cardTemplate": "Summarise the review-chain domain: an append-only journal written by the review worker, the unit tree rebuilt from it alone, and the ledger that answers a page's start, read and cancel requests across server restarts.",
+  "mechanics": ["append-only-review-journal", "deterministic-tree-replay", "restart-stable-chain-ledger"],
+  "specRefs": ["ローカル PR の API"],
+  "rationale": "審査を進める側 (ワーカー) と、進み具合を見せる側 (サーバー) は別のプロセスで、つながりは記録の表だけである。表と木と台帳を一つにまとめ、審査の実行や HTTP の経路から分ける。"
+}

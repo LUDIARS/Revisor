@@ -1,0 +1,15 @@
+{
+  "name": "native-parity",
+  "description": "C++ 版と Node 版に同じ入力を与えて答えを突き合わせる照合の境界。照合スクリプトから 1 行 1 JSON で C++ の関数・ストア・サーバを呼ぶ受け口と、本番の状態 DB の写しで審査をやり直して判定を比べる shadow run を持つ。審査・マージ・通知の規則は持たず、本番の DB・checkout・ブランチへは書かない。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    { "pathPattern": "^native/src/tools/(?:checks_runner|eval|local_pr_runner|merge_runner|notice_calls|quiz_runner|reporter_calls|review_flow_calls|review_tools_runner|serve_bridge|services_runner|store_runner|workspace_runner)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/src/tools/shadow_command\\.(?:cpp|hpp)$" },
+    { "pathPattern": "^native/tests/(?:parity|serve|shadow)/" }
+  ],
+  "cardTemplate": "Summarise the native-parity domain: line-protocol runners and parity scripts that feed the Node and C++ versions the same calls and compare their answers, and the shadow run that re-reviews on a copy without touching production.",
+  "mechanics": ["line-json-call-protocol", "node-native-answer-comparison", "isolated-shadow-run"],
+  "specRefs": ["native-migration — Revisor C++ 化の移行計画"],
+  "rationale": "照合の受け口はどの機能の関数も呼ぶが、機能の規則は 1 つも持たない。機能のドメインに入れると各ドメインが互いに依存して見えるため分ける。Node 版を消す段階で、このドメインごと消せる。"
+}

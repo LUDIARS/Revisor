@@ -1,0 +1,2 @@
+# The corpus files are inputs byte for byte.
+native/fuzz/*/corpus/** -text
