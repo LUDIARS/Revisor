@@ -252,7 +252,14 @@ Json reviewer_failure_summary(const Json* stage, const Json* result) {
     const std::string lowered = ascii_lower((js::is_string(err_value) ? err_value->get<std::string>() : "") + "\n" +
                                             (js::is_string(out_value) ? out_value->get<std::string>() : ""));
     std::string category = "unknown";
-    if (has(lowered, "process timed out") || has_word(lowered, "etimedout")) category = "timeout";
+    // A failed one-shot preparation has no child exit code. Never echo the role or provider output.
+    const bool unresolved = js::equals(err_value, "model_role_unresolved:sol") ||
+                            js::equals(err_value, "model_role_unresolved:luna") ||
+                            js::equals(err_value, "model_role_unresolved:astra") ||
+                            js::equals(err_value, "model_role_unresolved:fable");
+    const Json* code = member(result, "exitCode");
+    if (unresolved && code && code->is_null() && js::equals(out_value, "")) category = "launch";
+    else if (has(lowered, "process timed out") || has_word(lowered, "etimedout")) category = "timeout";
     else if (has_rate_limit(lowered) || has_word(lowered, "429") || has(lowered, "quota") || has(lowered, "usage limit") ||
              has(lowered, "credit balance") || has(lowered, "overloaded") || has(lowered, "monthly spend limit") ||
              has_hit_limit(lowered))

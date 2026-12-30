@@ -28,6 +28,8 @@ prompt, stdout, stderr, environment, paths or credentials in this summary.
 Logging failure must not replace the review failure. Capacity fallback, forced
 model selection, risk holds and merge gates remain unchanged.
 
+The native reviewer classifies an exact unresolved one-shot role error with empty stdout and a null exit code as `launch`. Check the Concordia role map and the reviewer executable in the worker environment. The public report omits the role and all raw output.
+
 Acceptance: timeout, capacity, authentication, launch, permission and unknown
 failures can be distinguished without exposing arbitrary output. Both failure
 branches use this boundary. Previously discarded output cannot be recovered.
