@@ -247,6 +247,7 @@ if(REVISOR_NATIVE_SQLITE)
 
   # The link between services (Celeritas, spec/interface/service-link.md): who may connect, and the operations it serves.
   add_library(revisor_native_wire STATIC
+    src/wire/basis_source.cpp
     src/wire/chain_ledger.cpp
     src/wire/contract.cpp
     src/wire/crew.cpp
@@ -258,6 +259,7 @@ if(REVISOR_NATIVE_SQLITE)
     src/wire/reads.cpp
     src/wire/review_orders.cpp
     src/wire/service_link.cpp
+    src/wire/state_feed.cpp
     src/wire/writes.cpp)
   target_link_libraries(revisor_native_wire PUBLIC revisor_native_server revisor_native_chain Celeritas::celeritas portus::portus)
   revisor_configure_target(revisor_native_wire)
@@ -352,6 +354,7 @@ if(REVISOR_NATIVE_TESTS)
     revisor_add_test(wire/link_host DOMAIN service-link LIBRARIES revisor_native_wire)
     revisor_add_test(wire/merge_chains DOMAIN service-link LIBRARIES revisor_native_wire)
     revisor_add_test(wire/review_orders DOMAIN service-link LIBRARIES revisor_native_wire)
+    revisor_add_test(wire/state_feed DOMAIN service-link LIBRARIES revisor_native_wire)
     add_dependencies(revisor_native_test_review_orders revisor-native)
     revisor_add_test(merge/merge_progress DOMAIN remote-publication LIBRARIES revisor_native_merge)
     revisor_add_test(merge/repository_changes DOMAIN remote-publication LIBRARIES revisor_native_merge)

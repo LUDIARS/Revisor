@@ -18,6 +18,9 @@
 
 namespace revisor::wire {
 
+/** The versions in force: { reviewPolicyVersion, decisionPolicyVersion, testDefinitionVersion }. */
+using BasisOf = std::function<lapilli::Json(const std::string& repository)>;
+
 /** Called from several threads; each outlives the operations. */
 struct ReadSources {
     /** Hands over the decided records of all pull requests, without a copy. The reader must not keep them. */
@@ -28,6 +31,8 @@ struct ReadSources {
     std::function<std::optional<std::string>(const std::string& id)> review_chain;
     /** The registered repositories, with the outline of their proposals. */
     std::function<lapilli::Json()> repositories;
+    /** The versions in force for the pull requests of a repository (worker/review_basis.hpp). */
+    std::function<BasisOf()> basis_in_force;
 };
 
 /** The pull request that `localPrId` or `number` names. Refuses when it is not there, or not exactly one of the two is given. */

@@ -7,8 +7,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bin, checkout, cleanUp, expect, finish, serve } from "./harness.mjs";
+import { bin, checkout, cleanUp, expect, finish, load, serve } from "./harness.mjs";
 
+const { LocalPrStore } = await load("src/state-store.mjs");
+const { resolveDbTarget } = await load("src/db-target.mjs");
 const program = (name) => join(dirname(bin), process.platform === "win32" ? `${name}.exe` : name);
 const LIST = 0x0801;
 const READ = 0x0802;
@@ -22,6 +24,8 @@ const REPORT = 0x0809;
 const PROMOTE = 0x080a;
 const CLOSE = 0x080b;
 const VERIFY = 0x080c;
+const WAIT = 0x080d;
+const WORKER = "concordia-worker-test";
 const free = checkout("Free");
 
 const seed = async (store) => {
@@ -49,7 +53,7 @@ const configure = (value) => (environment, directory) => {
 
 // Two services find each other in the runtime directory of their user; the server's environment names none.
 delete process.env.XDG_RUNTIME_DIR;
-const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria", "augur"], { stdio: ["pipe", "pipe", "inherit"] });
+const peer = spawn(program("revisor_native_link_peer"), ["concordia", "memoria", "augur", WORKER], { stdio: ["pipe", "pipe", "inherit"] });
 const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]();
 const next = async () => JSON.parse((await lines.next()).value);
 const call = (service, operation, params, chain) => { peer.stdin.write(`${JSON.stringify({ service, operation, params, chain })}\n`); return next(); };
@@ -107,6 +111,33 @@ try {
   const noted = (await open.send("GET", `/v1/local-prs/${first.id}`)).value.pullRequest.externalVerification;
   expect("a verification is recorded", verified.body?.current === true && noted?.recordedAt === verified.body.recordedAt && noted.runId === "run-1", [verified, noted]);
   expect("the same run again is the same record", JSON.stringify(await call("augur", VERIFY, { number: first.number, ...run })) === JSON.stringify(verified));
+
+  // A worker of Concordia waits for a change, whichever process wrote it, and reads what is there.
+  const told = await call(WORKER, WAIT, {});
+  expect("the first wait says to read everything", told.body?.resync === true && told.body.position >= 1, told);
+  const position = ({ body }) => ({ epoch: body.epoch, position: body.position });
+  const other = new LocalPrStore({ path: join(open.directory, "revisor.db"), database: resolveDbTarget({}), legacyPath: join(open.directory, "revisor.state.json") });
+  const waiting = call(WORKER, WAIT, position(told));
+  const wrote = performance.now();
+  await other.updatePullRequest(second.id, { advisories: ["別の処理の印"] });
+  await other.close();
+  const changed = await waiting;
+  expect("a write of another process ends the wait", changed.body?.position > told.body.position && changed.body.resync === false
+    && performance.now() - wrote < 3000, changed);
+  const seen = await call(WORKER, READ, { localPrId: second.id });
+  expect("the worker reads the record", seen.body?.advisories?.[0] === "別の処理の印" && seen.body.reviewBasis === null
+    && /^[0-9a-f]{16}$/.test(seen.body.basisInForce?.reviewPolicyVersion), seen);
+  const configPath = join(open.directory, "config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  writeFileSync(configPath, JSON.stringify({ ...config, settings: { ...config.settings, autoMergeRiskThreshold: 7 } }));
+  const ruled = await call(WORKER, WAIT, position(changed));
+  const reread = await call(WORKER, READ, { localPrId: second.id });
+  expect("another threshold says to read everything", ruled.body?.resync === true
+    && reread.body.updatedAt === seen.body.updatedAt && reread.body.decision.riskThreshold === 7
+    && reread.body.basisInForce.decisionPolicyVersion !== seen.body.basisInForce.decisionPolicyVersion
+    && reread.body.basisInForce.reviewPolicyVersion === seen.body.basisInForce.reviewPolicyVersion, [ruled, reread]);
+  expect("a worker may not close, and Memoria may not wait", (await call(WORKER, CLOSE, { localPrId: first.id, reason: "試験" })).code === 0x0803
+    && (await call("memoria", WAIT, {})).code === 0x0803);
 
   const closed = await call("concordia", CLOSE, { localPrId: first.id, reason: "試験" });
   expect("a closed one cannot be closed again", (await call("concordia", CLOSE, { localPrId: first.id, reason: "試験" })).code === 0x0809);

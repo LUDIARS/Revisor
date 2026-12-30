@@ -15,6 +15,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace revisor::wire {
@@ -36,6 +37,7 @@ enum class OperationNumber : std::uint16_t {
     LocalPrPromote = 0x080A,
     LocalPrClose = 0x080B,
     LocalPrVerificationRecord = 0x080C,
+    StateWait = 0x080D,
 };
 
 enum class ErrorCode : std::uint16_t {
@@ -71,6 +73,8 @@ struct SingleCall {
     OperationNumber number;
     /** The services that may call it; any other one is Forbidden. */
     std::vector<std::string> callers;
+    /** Whether a worker of Concordia may call it as well (is_worker_name). */
+    bool workers = false;
     /** How many run at once; one more is Busy. */
     std::size_t at_once;
     /**
@@ -83,6 +87,9 @@ struct SingleCall {
 };
 
 celeritas::Operation single_call(SingleCall call, Log log);
+
+/** `concordia-worker-…`: the part of Concordia that runs beside the services of one machine. Its register names it. */
+bool is_worker_name(std::string_view service);
 
 /** The numbers with which the transport refuses on behalf of this contract. */
 celeritas::ContractErrors contract_errors();

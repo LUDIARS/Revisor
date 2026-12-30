@@ -11,10 +11,12 @@
 #include "wire/reads.hpp"
 #include "wire/review_orders.hpp"
 #include "wire/service_link.hpp"
+#include "wire/state_feed.hpp"
 #include "wire/writes.hpp"
 
 #include <celeritas/chain_service.hpp>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,10 +32,13 @@ struct LinkHostOptions {
     ReviewSources reviews;
     QuerySources queries;
     WriteSources writes;
+    /** What state.wait watches. */
+    std::function<StateMark()> state_mark;
     Log log;
     /** As in ServiceLinkOptions. */
     std::string local_name{};
     std::string cernere_local_name{};
+    StateFeedTimes state_times{};
 };
 
 /** Thread-safety: thread-safe. */
@@ -61,6 +66,9 @@ private:
     QueryChains queries_;
     /** The writes that answer once. */
     Crew writers_;
+    StateFeed feed_;
+    /** The callers that wait for a change. */
+    Crew waiters_;
     std::unique_ptr<celeritas::ChainService> chains_;
     std::unique_ptr<ServiceLink> link_;
 };

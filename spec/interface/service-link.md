@@ -10,7 +10,7 @@ related:
   - ./local-pr.md
   - ./repository.md
   - ./cli.md
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # サービス間の接続
@@ -55,8 +55,8 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 
 | `operation` | 名前 | 使う相手 |
 |---|---|---|
-| `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur` |
-| `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia` |
+| `0x0801` | [`local-pr.list`](./local-pr.md#local-prlist) | `concordia`、`memoria`、`augur`、`concordia-worker-…` |
+| `0x0802` | [`local-pr.read`](./local-pr.md#local-prread) | `concordia`、`concordia-worker-…` |
 | `0x0803` | [`local-pr.submit`](./local-pr.md#local-prsubmit) (チェーン) | `concordia` |
 | `0x0804` | [`local-pr.review`](./local-pr.md#local-prreview) (チェーン) | `concordia` |
 | `0x0805` | [`local-pr.merge`](./local-pr.md#local-prmerge) (チェーン) | `concordia` |
@@ -67,6 +67,10 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x080a` | [`local-pr.promote`](./local-pr.md#local-prpromote) | `concordia` |
 | `0x080b` | [`local-pr.close`](./local-pr.md#local-prclose) | `concordia` |
 | `0x080c` | [`local-pr.verification.record`](./local-pr.md#local-prverificationrecord) | `augur` |
+| `0x080d` | [`state.wait`](./local-pr.md#statewait) | `concordia`、`concordia-worker-…` |
+
+`concordia-worker-…` は、管制 (Concordia) が別の PC に移ったとき、本社の PC に残る側の名前である。`concordia-worker-` の後に英小文字、数字、`-` が続く
+64 文字までの名前で、Cernere に登録してある物だけが通る。読むことと、変わるまで待つことしかできない。提出、審査、マージ、取り下げ、報告の本文は断る。
 
 ほかの操作は、画面と CLI だけが使い、呼ぶサービスが無いので、ここに載せない。`quiz.…` も、C++ 版の Concordia は呼んでいない。
 

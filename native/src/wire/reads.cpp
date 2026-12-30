@@ -40,6 +40,16 @@ Record without_bodies(const Record& pull_request) {
     return out;
 }
 
+/**
+ * What the review was made under beside what is in force now. The two differ when the review is of other rules or other
+ * tests than today's, which its verdict alone does not tell.
+ */
+void add_basis(Json& out, const Record& pull_request, const BasisOf& in_force) {
+    const Record* made = js::get(&pull_request, "reviewBasis");
+    out.set("reviewBasis", js::nullish(made) ? Json(nullptr) : to_wire(*made));
+    if (in_force) out.set("basisInForce", to_wire(in_force(text_of(pull_request, "repository"))));
+}
+
 /** Which review the record tells about and how its steps ended, without their texts. */
 Json review_outline(const Record* report) {
     if (report == nullptr || !report->is_object()) return nullptr;
@@ -104,7 +114,7 @@ ListQuery read_list_query(const Json& params) {
     return out;
 }
 
-Json list_page(const Record& pull_requests, const ListQuery& query) {
+Json list_page(const Record& pull_requests, const ListQuery& query, const BasisOf& in_force) {
     std::vector<std::pair<Place, const Record*>> found;
     for (const Record& record : pull_requests) {
         if (query.state != "all" && text_of(record, "status") != query.state) continue;
@@ -120,6 +130,7 @@ Json list_page(const Record& pull_requests, const ListQuery& query) {
     for (const auto& [place, record] : found) {
         if (taken == query.limit) break;
         Json item = to_wire(query.summary ? server::pull_request_summary(*record) : without_bodies(*record));
+        add_basis(item, *record, in_force);
         const portus::CborEncoded size = portus::cbor_encode(item);
         if (!size.bytes) throw std::runtime_error(std::string("cannot encode a pull request: ") + portus::to_string(size.failure));
         bytes += size.bytes->size();
@@ -134,8 +145,9 @@ Json list_page(const Record& pull_requests, const ListQuery& query) {
 
 Json list_pull_requests(const ReadSources& sources, const Json& params) {
     const ListQuery query = read_list_query(params);
+    const BasisOf in_force = sources.basis_in_force ? sources.basis_in_force() : nullptr;
     Json out;
-    sources.pull_requests([&](const Record& pull_requests) { out = list_page(pull_requests, query); });
+    sources.pull_requests([&](const Record& pull_requests) { out = list_page(pull_requests, query, in_force); });
     return out;
 }
 
@@ -158,6 +170,7 @@ Json read_pull_request(const ReadSources& sources, const Json& params) {
     known_members(params, {"localPrId", "number"});
     const Record record = named_pull_request(sources, params);
     Json out = to_wire(without_bodies(record));
+    add_basis(out, record, sources.basis_in_force ? sources.basis_in_force() : nullptr);
     if (const Json outline = review_outline(js::get(&record, "reviewReport")); outline.is_object()) out.set("review", outline);
     if (const auto chain = sources.review_chain(text_of(record, "id"))) out.set("reviewChain", *chain);
     return out;
@@ -202,11 +215,11 @@ Record named_pull_request(const ReadSources& sources, const Json& params) {
 
 std::vector<celeritas::Operation> read_operations(ReadSources sources, const Log& log) {
     std::vector<celeritas::Operation> out;
-    const auto add = [&](OperationNumber number, std::vector<std::string> callers, std::function<Json(const Json& params)> answer) {
-        out.push_back(single_call({.number = number, .callers = std::move(callers), .at_once = kReadsAtOnce, .answer = std::move(answer)}, log));
+    const auto add = [&](OperationNumber number, std::vector<std::string> callers, std::function<Json(const Json& params)> answer, bool workers = false) {
+        out.push_back(single_call({.number = number, .callers = std::move(callers), .workers = workers, .at_once = kReadsAtOnce, .answer = std::move(answer)}, log));
     };
-    add(OperationNumber::LocalPrList, {"concordia", "memoria", "augur"}, [sources](const Json& params) { return list_pull_requests(sources, params); });
-    add(OperationNumber::LocalPrRead, {"concordia"}, [sources](const Json& params) { return read_pull_request(sources, params); });
+    add(OperationNumber::LocalPrList, {"concordia", "memoria", "augur"}, [sources](const Json& params) { return list_pull_requests(sources, params); }, true);
+    add(OperationNumber::LocalPrRead, {"concordia"}, [sources](const Json& params) { return read_pull_request(sources, params); }, true);
     add(OperationNumber::LocalPrReportRead, {"concordia"}, [sources](const Json& params) { return read_report(sources, params); });
     add(OperationNumber::RepositoryList, {"concordia"}, [sources = std::move(sources)](const Json& params) {
         known_members(params, {});

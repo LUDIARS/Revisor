@@ -12,7 +12,7 @@ related:
   - ../feature/review-gate.md
   - ../feature/review-fast-lane.md
   - ../feature/pr-list-cache.md
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 
 # ローカル PR の API
@@ -489,14 +489,14 @@ local-pr.publish-pending
 | 版 | 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
-| 使う相手 | `concordia`、`memoria`、`augur`、`browser`、`cli` |
+| 使う相手 | `concordia`、`concordia-worker-…`、`memoria`、`augur`、`browser`、`cli` |
 | `waitMs` | 1000 |
 | 同時に進める数 | 一覧の「共通の決まり」 |
 
 要求: `view` (`summary` か `full`、省くと `full`)、`state` (`open`、`merged`、`closed`、`all`。省くと `all`)、`updatedAfter` (Time、任意。それより後に変わった PR だけ)、`limit` (1〜200、省くと 100)、`cursor` (任意)。
 
 応答: `items` (PR の配列。作った時刻の新しい順。`status` と `checkStatus` を必ず入れる)、`next` (続きがあれば `cursor`)。解析の結果と審査の本文は入れない。
-一回分は、`limit` に届かなくても、約 256 KiB で区切る。
+一回分は、`limit` に届かなくても、約 256 KiB で区切る。サービス間 transport では、各 PR に、詳細と同じ `reviewBasis` と `basisInForce` も入れる。
 
 `limit`、`cursor`、`updatedAfter` は HTTP の口に無い。HTTP の口は全件を返し、応答の大きさに上限が無い。`include=reviewReport` は [local-pr.report.read](#local-prreportread) に分ける。
 
@@ -519,7 +519,7 @@ local-pr.publish-pending
 | 版 | 1 |
 | 認証と認可 | 一覧の「共通の決まり」 |
 | 副作用 | なし |
-| 使う相手 | `concordia`、`browser`、`cli` |
+| 使う相手 | `concordia`、`concordia-worker-…`、`browser`、`cli` |
 | `waitMs` | 1000 |
 | 同時に進める数 | 一覧の「共通の決まり」 |
 
@@ -528,6 +528,13 @@ local-pr.publish-pending
 応答: PR の記録。`status`、`checkStatus`、`headSha`、`decision`、`reviewStages`、`reviewChain` (動いている審査の `chain`、無ければ省く)、
 `review` (どの審査の報告かと段の結果。`attemptId`、`headSha`、`entries` に段の `id`、`kind`、`label`、`status`、`at`。報告が無ければ省く)、
 `reviewReportVersion` (報告の版)。
+
+サービス間 transport では、次の二つも必ず入れる。二つを比べると、その審査が今と同じ決まりと同じ検査で行われたかが分かる ([審査の土台の版](../feature/review-gate.md))。
+
+| 項目 | 中身 |
+|---|---|
+| `reviewBasis` | 最後に始まった審査の土台。`attemptId`、`headSha`、`reviewPolicyVersion`、`testDefinitionVersion`、`reusedStages`。土台を残す前の審査なら null。引き継いだ段の版が分からなければ、その版が null |
+| `basisInForce` | 今の版。`reviewPolicyVersion`、`decisionPolicyVersion`、`testDefinitionVersion` (登録の無いリポジトリでは null) |
 
 解析の結果 (1 件で数 MB) と審査の本文は入れない。前者は `local-pr.report.read` の `part=anatomia` で読む。`reviewChain` は、HTTP では C++ 版の `GET /api/local-prs/:id` だけが返す。
 
@@ -541,6 +548,43 @@ local-pr.publish-pending
 | ある PR | 記録を返す |
 | 無い番号 | `REVISOR_LOCAL_PR_NOT_FOUND` |
 | 審査の途中の PR | `checkStatus` は `running`。`reviewChain` で続きを読める |
+
+## state.wait
+
+| 項目 | 内容 |
+|---|---|
+| 目的 | 管制が、PR が変わったことを、読み続けずに知る |
+| 口 | サービス間 transport の `0x080d` ([service-link.md](./service-link.md)、C++ 版だけ) |
+| 番号と版 | `operation` `0x080d` (仮)、`contractVersion` 1 |
+| 認証と認可 | 一覧の「共通の決まり」 |
+| 副作用 | なし。Revisor は、待っている相手も、送った物も覚えない |
+| 使う相手 | `concordia`、`concordia-worker-…` |
+| `waitMs` | 11000。変わらなければ、10 秒で同じ位置を返す |
+| 同時に進める数 | 4。超えたら `REVISOR_BUSY` |
+
+要求: `epoch` (文字列) と `position` (1 以上の整数)。前の答えの物をそのまま渡す。初めは、どちらも書かない。
+
+応答: `epoch:文字列`、`position:整数`、`resync:真偽`。中身は入れない。変わった物は `local-pr.list` と `local-pr.read` で読む。
+
+- 位置は、PR とリポジトリの記録の版 ([pr-list-cache.md](../feature/pr-list-cache.md)) か、判定に使う設定が変わると進む。審査のワーカーや CLI のような、別のプロセスの書き込みでも進む。
+- 位置の差は、変化の数ではない。約 0.5 秒の間の変化は 1 つにまとまる。
+- `epoch` はサーバーが起動するたびに変わる。
+- `resync` が真なら、全部を読み直す。初めて、`epoch` が違う、知らない位置、そして、決まり (審査と判定の設定、登録検査) がその位置の後で変わった時に真になる。
+  決まりが変わると、PR の `updatedAt` が変わらないまま、判定や `basisInForce` が変わるためである。
+- 答えを受けてから読む。逆の順にすると、間の変化を落とす。
+- `updatedAfter` は「それより後」なので、同じ時刻の変化を落とさないように、少し前から読み、同じ物を捨てる。消えた PR は、全部を読み直すと分かる。
+
+| `code` | `retryable` | 条件 | 復旧 |
+|---|---|---|---|
+| `REVISOR_INVALID_ARGUMENT` | 0 | 片方だけ、値域の外、知らない項目 | 要求を直す |
+| `REVISOR_BUSY` | 1 | もう 4 つ待っている。または止まるところ | 間を置いて出し直す |
+
+| 入力・状況 | 期待結果 |
+|---|---|
+| 待っていない間に変わった | すぐに、進んだ位置を返す |
+| 10 秒変わらない | 同じ位置を返す。その時まで変わっていないことの印になる |
+| 再起動の後に前の `epoch` を渡す | 新しい `epoch` と `resync` |
+| リスクのしきい値を変える | 位置が進み、`resync` が真になる |
 
 ## local-pr.report.read
 
