@@ -33,7 +33,7 @@ Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Ce
 | `clientId`、`clientSecret` | 必須 | Cernere に登録した Revisor の資格。後のほうは機密 |
 
 - 証明書は、起動のたびに秘密鍵から作る。相手は公開鍵の指紋だけを見る。Revisor の指紋は、起動のときに `Revisor service link: open …` の行に出る。
-- 受けるのは同じ PC からの接続だけ。
+- 受けるのは同じ PC からの接続だけ。要求ごとに Celeritas が確かめた経路も見る。リモート経路からの要求は、資格が有効でも `REVISOR_UNAUTHENTICATED` で断る。Cernere へ発信した要求の応答は対象外。
 - 運び方の版は 4 (`ludiars-service/4`)。違う版の相手とはつながらないので、両方のサービスを同じ版にそろえる。
 - 相手とは、同じ利用者の実行時の置き場で落ち合う。Linux では、環境変数 `XDG_RUNTIME_DIR` が、どのサービスでも同じ (または、どこにも無い) ようにする。
 

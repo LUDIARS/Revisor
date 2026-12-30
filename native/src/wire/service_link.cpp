@@ -40,6 +40,12 @@ portus::ServiceLinkAnswer send(const celeritas::Peer& cernere, portus::ServiceLi
 
 } // namespace
 
+std::optional<celeritas::Caller> verify_local_caller(const portus::ServiceTrust& trust, const celeritas::Credentials& credentials) {
+    if (credentials.route != celeritas::Route::Local || !credentials.subject_auth.empty()) return std::nullopt;
+    if (!trust.accepts({credentials.service_auth, credentials.connected_service, credentials.connected_key})) return std::nullopt;
+    return celeritas::Caller{.service = credentials.connected_service};
+}
+
 struct ServiceLink::Impl {
     const Log log;
     std::string key_sha256;
@@ -55,7 +61,7 @@ struct ServiceLink::Impl {
         listen.identity = make_identity(options.config.private_key);
         key_sha256 = portus::tls_key_sha256(listen.identity.certificate_pem).value();
         listen.peer_check = [this](const celeritas::PeerKey& key) { return trust.service_for_key(key.sha256); };
-        listen.verify = [this](const celeritas::Credentials& credentials) { return verify(credentials); };
+        listen.verify = [this](const celeritas::Credentials& credentials) { return verify_local_caller(trust, credentials); };
         listen.operations = std::move(options.operations);
         listen.local_name = std::move(options.local_name);
         listen.workers = options.workers;
@@ -82,13 +88,6 @@ struct ServiceLink::Impl {
     ~Impl() { stop(); }
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
-
-    std::optional<celeritas::Caller> verify(const celeritas::Credentials& credentials) const {
-        // No operation takes the proof of a user.
-        if (!credentials.subject_auth.empty()) return std::nullopt;
-        if (!trust.accepts({credentials.service_auth, credentials.connected_service, credentials.connected_key})) return std::nullopt;
-        return celeritas::Caller{.service = credentials.connected_service};
-    }
 
     /** The carrier first, so that a session waiting for Cernere's answer returns at once. */
     void stop() {
