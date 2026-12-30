@@ -9,6 +9,7 @@
 // Config commands run in two fresh config directories and are checked across: what one side wrote
 // is read back by the other (status) and decrypted by src/config.mjs.
 // Everything lives in a temporary directory that is removed afterwards.
+import { dummyPem, dummyWebhook } from "./synthetic-credentials.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { register } from "node:module";
@@ -603,12 +604,12 @@ const cases = [
   { name: "github-app status none", argv: ["config", "github-app", "status"], config: true },
   { name: "discord status none", argv: ["config", "discord-webhook", "status"], config: true },
   { name: "discord set no stdin flag", argv: ["config", "discord-webhook", "set"], config: true },
-  { name: "discord set", argv: ["config", "discord-webhook", "set", "--stdin"], input: "https://discord.com/api/webhooks/123/token-value\n", config: true,
+  { name: "discord set", argv: ["config", "discord-webhook", "set", "--stdin"], input: dummyWebhook(11) + "\n", config: true,
     after: [["config", "discord-webhook", "status"]], secret: ["discordWebhookUrl"] },
   { name: "discord set invalid", argv: ["config", "discord-webhook", "set", "--stdin"], input: "https://example.com/x", config: true },
   { name: "discord remove", argv: ["config", "discord-webhook", "remove"], config: true, after: [["config", "discord-webhook", "status"]] },
   { name: "github-app set", argv: ["config", "github-app", "set", "--app-id", "12345", "--private-key-stdin"], config: true,
-    input: "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY-----\n",
+    input: dummyPem("RSA") + "\n",
     after: [["config", "github-app", "status"]], secret: ["githubAppCredentials"] },
   { name: "github-app set bad id", argv: ["config", "github-app", "set", "--app-id", "0", "--private-key-stdin"], config: true, input: "x" },
   { name: "github-app set bad key", argv: ["config", "github-app", "set", "--app-id", "7", "--private-key-stdin"], config: true, input: "not a key" },
@@ -895,7 +896,7 @@ for (const testCase of cases) {
     const env = baseEnv(dir, testCase.env);
     config.writeWorkflowToken("parity-token-value", env);
     config.writeDiscordWebhookUrl("https://discord.com/api/webhooks/9/seed", env);
-    config.writeGitHubAppCredentials({ appId: "99", privateKey: "-----BEGIN PRIVATE KEY-----\nseed\n-----END PRIVATE KEY-----\n" }, env);
+    config.writeGitHubAppCredentials({ appId: "99", privateKey: dummyPem("", "seed") }, env);
     sides[side] = { dir, env };
   }
   requests = [];

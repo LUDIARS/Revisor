@@ -11,6 +11,7 @@
 // whose environment points HOME at a gitconfig that rewrites the GitHub URL to that repository.
 //
 //   node native/tests/parity/publish-parity.mjs --bin <build>/revisor-native
+import { dummyPem } from "./synthetic-credentials.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -147,7 +148,7 @@ const configEnv = (root) => ({
 });
 config.writeGitHubAppCredentials({
   appId: "12345",
-  privateKey: ["-----BEGIN PRIVATE KEY-----", "A".repeat(64), "-----END PRIVATE KEY-----"].join("\n"),
+  privateKey: dummyPem(),
 }, configEnv(fixture));
 
 const sides = { node: join(work, "node"), native: join(work, "native") };
