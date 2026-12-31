@@ -300,7 +300,7 @@ LAPILLI_TEST("local admission: the transport, issuer and live registration must 
     };
     celeritas::Credentials call{.operation = kList, .contract_version = wire::kContractVersion, .route = celeritas::Route::Local,
                                 .connected_service = worker, .connected_key = old_key, .service_auth = credential(issuer, old_key, 1, now)};
-    const auto admitted = [&] { return wire::verify_local_caller(trust, call); };
+    const auto admitted = [&] { return wire::verify_local_caller(trust, {worker}, call); };
     LAPILLI_CHECK(!admitted());
     publish(old_key, 1, true);
     LAPILLI_CHECK(admitted().value().service == worker);

@@ -7,6 +7,7 @@
 #include <portus/service_trust.hpp>
 #include <portus/tls_mutual.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <stdexcept>
@@ -40,14 +41,21 @@ portus::ServiceLinkAnswer send(const celeritas::Peer& cernere, portus::ServiceLi
 
 } // namespace
 
-std::optional<celeritas::Caller> verify_local_caller(const portus::ServiceTrust& trust, const celeritas::Credentials& credentials) {
+bool belongs_here(const std::vector<std::string>& workers, const std::string& service) {
+    return !cli::is_worker_name(service) || std::ranges::find(workers, service) != workers.end();
+}
+
+std::optional<celeritas::Caller> verify_local_caller(const portus::ServiceTrust& trust, const std::vector<std::string>& workers,
+                                                     const celeritas::Credentials& credentials) {
     if (credentials.route != celeritas::Route::Local || !credentials.subject_auth.empty()) return std::nullopt;
     if (!trust.accepts({credentials.service_auth, credentials.connected_service, credentials.connected_key})) return std::nullopt;
+    if (!belongs_here(workers, credentials.connected_service)) return std::nullopt;
     return celeritas::Caller{.service = credentials.connected_service};
 }
 
 struct ServiceLink::Impl {
     const Log log;
+    const std::vector<std::string> workers;
     std::string key_sha256;
     portus::ServiceTrust trust;
     std::unique_ptr<celeritas::Node> node;
@@ -55,13 +63,18 @@ struct ServiceLink::Impl {
 
     explicit Impl(ServiceLinkOptions options)
         : log([sink = std::move(options.log)](const std::string& line) { sink("Revisor service link: " + line); }),
+          workers(std::move(options.config.workers)),
           trust(kOwnService, portus::ServicePeer{.service = kCernere, .keys = options.config.cernere_keys}) {
         celeritas::NodeOptions listen;
         listen.service = kOwnService;
         listen.identity = make_identity(options.config.private_key);
         key_sha256 = portus::tls_key_sha256(listen.identity.certificate_pem).value();
-        listen.peer_check = [this](const celeritas::PeerKey& key) { return trust.service_for_key(key.sha256); };
-        listen.verify = [this](const celeritas::Credentials& credentials) { return verify_local_caller(trust, credentials); };
+        listen.peer_check = [this](const celeritas::PeerKey& key) -> std::optional<std::string> {
+            auto service = trust.service_for_key(key.sha256);
+            if (service && !belongs_here(workers, *service)) return std::nullopt;
+            return service;
+        };
+        listen.verify = [this](const celeritas::Credentials& credentials) { return verify_local_caller(trust, workers, credentials); };
         listen.operations = std::move(options.operations);
         listen.local_name = std::move(options.local_name);
         listen.workers = options.workers;

@@ -23,9 +23,17 @@ struct ServiceLinkConfig {
     std::string client_id;
     /** Secret. */
     std::string client_secret;
+    /**
+     * The workers of Concordia that belong here, by name; none unless named. Cernere vouches for the services of every
+     * organization it registers, so its word alone does not tell whose worker it is.
+     */
+    std::vector<std::string> workers{};
 };
 
-/** { privateKey, cernereKeys, cernereUrl?, clientId, clientSecret }. Throws CliError, which names the member and never its value. */
+/** `concordia_worker_…`: the part of Concordia that runs beside the services of one machine. The form is that of a name in Cernere's register. */
+bool is_worker_name(std::string_view service);
+
+/** { privateKey, cernereKeys, cernereUrl?, clientId, clientSecret, workers? }. Throws CliError, which names the member and never its value. */
 ServiceLinkConfig parse_service_link_config(std::string_view text);
 
 bool has_service_link_config(const Env& env);
