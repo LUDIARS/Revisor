@@ -586,6 +586,28 @@ local-pr.publish-pending
 | 再起動の後に前の `epoch` を渡す | 新しい `epoch` と `resync` |
 | リスクのしきい値を変える | 位置が進み、`resync` が真になる |
 
+### 同じ PC だけの口 (HTTP)
+
+同じ PC で動く Concordia のワーカーは、管制が出すトークンで管制につなぎ、Cernere に登録しない。サービス間 transport の資格を持てないので、
+読むことだけを、登録も鍵も要らない HTTP の口でも受ける。C++ 版だけにある (`native/src/wire/state_http.*`)。サービス間 transport の設定とは別に、いつも開いている。
+
+| 口 | 答え |
+|---|---|
+| `GET /v1/state/wait?epoch=&position=` | `state.wait` と同じ `epoch`、`position`、`resync` |
+| `GET /v1/state/local-prs?view=&state=&updatedAfter=&limit=&cursor=` | `local-pr.list` と同じ `items` (`reviewBasis` と `basisInForce` を含む) と `next`。小数は、サービス間 transport と同じく文字列 |
+
+- 受けるのは、ほかの鍵の要らない読み取りと同じ条件だけ。接続元と `Host` が同じ PC で、ほかのサイトの画面からでない `GET` ([一覧](./README.md)の「共通の決まり」)。サーバーは `127.0.0.1` だけで待つ。
+- 書く口は無い。`GET` の外は、鍵が無ければ 401、有っても 404。提出、審査、マージ、取り下げ、報告の本文は、今までどおり鍵が要る別の口だけが受ける。
+- 出る中身は、これまでも鍵無しで読めた `GET /v1/local-prs` と `GET /v1/local-prs/:id` の一部に、版を足した物である。
+- 要求の形が違えば 400 と `REVISOR_INVALID_ARGUMENT`、4 つを超えて待つか、止まるところなら 503 と `REVISOR_BUSY`。同時に待てる 4 は、サービス間 transport の分とは別に数える。
+- `epoch` は、サービス間 transport の物とは別である。片方で受けた位置を、もう片方へ渡さない (渡しても `resync` になるだけ)。
+
+| 入力・状況 | 期待結果 |
+|---|---|
+| サービス間 transport を設定していない | この口は動く |
+| 別の PC から、または `Host` が別の名前 | 403、または鍵を求める 401 |
+| 鍵を付けた `POST /v1/state/local-prs` | 404。何も変わらない |
+
 ## local-pr.report.read
 
 | 項目 | 内容 |

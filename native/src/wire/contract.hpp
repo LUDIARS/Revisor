@@ -73,7 +73,7 @@ struct SingleCall {
     OperationNumber number;
     /** The services that may call it; any other one is Forbidden. */
     std::vector<std::string> callers;
-    /** Whether a worker of Concordia may call it as well (is_worker_name). */
+    /** Whether a worker of Concordia may call it as well (cli::is_worker_name). Only those of the configuration get this far (service_link.hpp). */
     bool workers = false;
     /** How many run at once; one more is Busy. */
     std::size_t at_once;
@@ -87,9 +87,6 @@ struct SingleCall {
 };
 
 celeritas::Operation single_call(SingleCall call, Log log);
-
-/** `concordia_worker_…`: the part of Concordia that runs beside the services of one machine. The form is that of a name in Cernere's register. */
-bool is_worker_name(std::string_view service);
 
 /** The numbers with which the transport refuses on behalf of this contract. */
 celeritas::ContractErrors contract_errors();

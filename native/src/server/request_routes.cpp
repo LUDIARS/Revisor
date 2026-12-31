@@ -66,6 +66,8 @@ std::optional<std::string> route_match(const CliRoute& route, std::string_view p
     return segment(path, route.prefix, route.suffix);
 }
 
+bool is_state_path(std::string_view path) { return path == kStateWaitPath || path == kStateListPath; }
+
 bool is_quiz_path(std::string_view path, std::string_view prefix) {
     return path == prefix || (starts_with(path, prefix) && path.size() > prefix.size() && path[prefix.size()] == '/');
 }
@@ -75,7 +77,7 @@ bool is_local_api(std::string_view path) {
         || segment(path, "/v1/repositories/", "/releases") || segment(path, "/v1/repositories/", "/release-state")
         || segment(path, "/v1/repositories/", "/notify") || path == "/v1/local-prs"
         || starts_with(path, "/v1/local-prs/") || path == "/v1/test-workflow" || path == "/v1/review-work"
-        || path == "/v1/service-versions" || is_cli_api(path) || is_quiz_path(path, "/v1/quizzes");
+        || path == "/v1/service-versions" || is_state_path(path) || is_cli_api(path) || is_quiz_path(path, "/v1/quizzes");
 }
 
 std::optional<std::string> quiz_segment(std::string_view path, std::string_view suffix) {

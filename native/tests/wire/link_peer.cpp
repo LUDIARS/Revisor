@@ -22,7 +22,12 @@ int main(int argc, char** argv) {
             cernere.allow(argv[i], caller->key.fingerprint());
             callers.emplace(argv[i], std::move(caller));
         }
-        const Json config = Json::object({{"privateKey", key.pem()}, {"cernereKeys", Json::array({cernere.fingerprint()})},
+        Json workers = Json::array();
+        for (const auto& [service, caller] : callers) {
+            if (service.starts_with("concordia_worker_")) workers.push_back(service);
+        }
+        const Json config = Json::object({{"workers", std::move(workers)},
+                                          {"privateKey", key.pem()}, {"cernereKeys", Json::array({cernere.fingerprint()})},
                                           {"clientId", cernere.client_id}, {"clientSecret", cernere.client_secret}});
         std::cout << Json::object({{"config", config}, {"fingerprint", key.fingerprint()}, {"name", name}, {"cernereName", cernere.local_name}}).dump() << std::endl;
         std::string line;

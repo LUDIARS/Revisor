@@ -10,7 +10,7 @@ related:
   - ./local-pr.md
   - ./repository.md
   - ./cli.md
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # サービス間の接続
@@ -31,6 +31,7 @@ Revisor を呼べる。運ぶ部品は [Celeritas](https://github.com/LUDIARS/Ce
 | `cernereKeys` | 必須 | Cernere の公開鍵の指紋 (SHA-256、小文字の hex 64 桁) の配列。Cernere が起動の記録に出す。鍵を替える間だけ、2 つ書ける |
 | `cernereUrl` | 任意 | Cernere が別の PC にあるときの `wss://` の URL。同じ PC にあれば使わない |
 | `clientId`、`clientSecret` | 必須 | Cernere に登録した Revisor の資格。後のほうは機密 |
+| `workers` | 任意 | 受けてよい Concordia のワーカー (`concordia_worker_…`) の名前。16 個まで。書かなければ、どのワーカーも受けない |
 
 - 証明書は、起動のたびに秘密鍵から作る。相手は公開鍵の指紋だけを見る。Revisor の指紋は、起動のときに `Revisor service link: open …` の行に出る。
 - 受けるのは同じ PC からの接続だけ。要求ごとに Celeritas が確かめた経路も見る。リモート経路からの要求は、資格が有効でも `REVISOR_UNAUTHENTICATED` で断る。Cernere へ発信した要求の応答は対象外。
@@ -45,6 +46,23 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 1. 接続の相手が示した鍵が、一覧にある。
 2. 要求ごとに、資格の署名、期限、宛先、呼ぶ側、接続の鍵、登録の世代が合う。合わなければ `REVISOR_UNAUTHENTICATED`。
 3. 呼んだサービスが、その操作の「使う相手」に入っている。入っていなければ `REVISOR_FORBIDDEN`。
+
+ワーカーは、これに加えて、設定の `workers` に名前がある物だけを受ける。無ければ接続できず、要求ごとにも見て `REVISOR_UNAUTHENTICATED` で断る。
+
+### 同じ Cernere に登録した、別の組織
+
+1 つの Cernere に 2 つの組織を登録すると、どちらの鍵も資格も、同じ認証局が確かめた正しい物になる。資格に組織の欄は無いので、組織は次の 3 つで分ける。
+
+| 段 | 決める所 | 別の組織のサービス |
+|---|---|---|
+| つなぐ組 | Cernere の登録 (`service_link.allow`) | 組が無ければ一覧に入らず、接続できない |
+| ワーカーの名前 | この PC の設定の `workers` | 組を誤って許しても、名前が無ければ接続できない |
+| 操作の「使う相手」 | Revisor の表 | `concordia` ではない管制は、組を誤って許しても、どの操作も `REVISOR_FORBIDDEN` |
+
+- `concordia`、`memoria`、`augur` の名前は、1 つの Cernere に 1 つずつしか登録できない。別の組織の管制は別の名前になる。
+- 分けるのは、サービス間の接続である。同じ PC の中の鍵の要らない読み取り ([local-pr.md](./local-pr.md#同じ-pc-だけの口-http)) は、その PC で動くどのプログラムにも答える。
+  2 つの組織のワーカーを、1 つの Revisor のある PC に同居させない。
+- 試験は `native/tests/wire/test_org_separation.cpp`。Cernere は偽物で、鍵・署名・接続・DB は本物。
 
 利用者の証明 (`subjectAuth`) の付いた要求は、どの操作でも `REVISOR_UNAUTHENTICATED` で断る。Cernere につながらなくても Revisor は起動し、つながるまで試し続ける。
 一覧を一度も受け取っていない間は、Cernere のほかとはつながらない。
@@ -70,7 +88,7 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 | `0x080d` | [`state.wait`](./local-pr.md#statewait) | `concordia`、`concordia_worker_…` |
 
 `concordia_worker_…` は、管制 (Concordia) が別の PC に移ったとき、本社の PC に残る側の名前である。`concordia_worker_` の後に英小文字、数字、`_` が続く
-50 文字までの名前 (Cernere に登録できる形)で、Cernere に登録してある物だけが通る。読むことと、変わるまで待つことしかできない。提出、審査、マージ、取り下げ、報告の本文は断る。
+50 文字までの名前 (Cernere に登録できる形) で、Cernere に登録してあり、設定の `workers` にもある物だけが通る。読むことと、変わるまで待つことしかできない。提出、審査、マージ、取り下げ、報告の本文は断る。
 
 ほかの操作は、画面と CLI だけが使い、呼ぶサービスが無いので、ここに載せない。`quiz.…` も、C++ 版の Concordia は呼んでいない。
 
@@ -123,7 +141,7 @@ Cernere の [サービス間の接続の API](https://github.com/LUDIARS/Cernere
 ```sh
 ctest --test-dir native/build --no-tests=error --output-on-failure \
   --test-output-size-passed 65536 --output-junit sfpc.xml \
-  -j 3 -R '^revisor[.]native[.](service_link(_config)?|merge_chains|link_host|review_orders|state_feed|review_chains?|concordia_notices|sfpc_v4|test_units|plan_executor|plan_scheduler)$' &&
+  -j 3 -R '^revisor[.]native[.](service_link(_config)?|merge_chains|link_host|review_orders|state_feed|org_separation|review_chains?|concordia_notices|sfpc_v4|test_units|plan_executor|plan_scheduler)$' &&
 python3 native/tests/wire/require_sfpc.py native/build/sfpc.xml
 ```
 

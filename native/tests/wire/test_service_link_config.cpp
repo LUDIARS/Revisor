@@ -68,6 +68,14 @@ LAPILLI_TEST("a complete configuration is taken, and what is wrong is named with
     LAPILLI_CHECK(!refusal("cernereKeys", Json::array()).empty());
     LAPILLI_CHECK(!refusal("cernereUrl", "https://cernere.example").empty());
     LAPILLI_CHECK(!refusal("extra", 1).empty());
+    LAPILLI_CHECK(refusal("workers", Json::array({"concordia_worker_office", "concordia_worker_vm"})).empty());
+    LAPILLI_CHECK(refusal("workers", Json::array()).empty());
+    for (const Json& wrong : {Json("concordia_worker_office"), Json::array({"concordia"}), Json::array({"concordia_worker_*"}), Json::array({1}), Json(nullptr)}) {
+        LAPILLI_CHECK(refusal("workers", wrong).find("workers") != std::string::npos);
+    }
+    Json many = Json::array();
+    for (int i = 0; i < 17; ++i) many.push_back("concordia_worker_" + std::to_string(i));
+    LAPILLI_CHECK(!refusal("workers", many).empty());
     LAPILLI_CHECK(!refusal(Json::array()).empty());
 }
 

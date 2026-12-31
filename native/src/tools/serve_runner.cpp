@@ -33,6 +33,7 @@
 #include "worker/worker_spawn.hpp"
 #include "wire/basis_source.hpp"
 #include "wire/link_host.hpp"
+#include "wire/state_http.hpp"
 
 #include "lapilli/crypto.hpp"
 #include "lapilli/json.hpp"
@@ -250,33 +251,45 @@ std::optional<int> parse_port(const std::vector<std::string>& args) {
     return std::nullopt;
 }
 
-/** Opens the link between services when `revisor config service-link` was set, and leaves it shut otherwise. */
-std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLinkConfig> config, const cli::Env& env, const std::string& state_path,
-                                                  const std::string& cwd, server::StoreServices& services, service::ReviewLanes& context,
-                                                  chain::ReviewChains& chains) {
-    if (!config) return nullptr;
-    const auto pull_request = [&services](const std::string& id) { return services.call("localPrService.getPullRequest", Json::array({id})); };
-    wire::LinkHostOptions options;
-    options.config = *std::move(config);
-    options.state_path = state_path;
-    options.target = store::resolve_db_target(env);
-    options.reads.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
-    options.reads.pull_request = pull_request;
-    options.reads.review_chain = [&chains](const std::string& id) { return chains.current(id); };
+/** What the reads of other programs answer from. Everything named outlives them. */
+struct StateReads {
+    wire::ReadSources reads;
+    std::function<wire::StateMark()> mark;
+};
+
+StateReads state_reads(const cli::Env& env, server::StoreServices& services, chain::ReviewChains& chains) {
     const auto basis = std::make_shared<wire::BasisSource>(wire::BasisSource::Sources{
         .settings = [env] { return cli::config::read_settings(env); },
         .records_version = [&services] { return services.list_version(); },
         .repositories = [&services] { return services.call("localPrService.store.listRepositories", Json::array()); },
     });
-    options.reads.basis_in_force = [basis] { return basis->in_force(); };
-    options.state_mark = [basis] { return basis->mark(); };
-    options.reads.repositories = [&services] { return services.call("localPrService.listRepositories", Json::array()); };
-    options.merges.pull_request = pull_request;
+    StateReads out;
+    out.reads.pull_requests = [&services](const std::function<void(const Json&)>& reader) { services.read_pull_requests(reader); };
+    out.reads.pull_request = [&services](const std::string& id) { return services.call("localPrService.getPullRequest", Json::array({id})); };
+    out.reads.review_chain = [&chains](const std::string& id) { return chains.current(id); };
+    out.reads.basis_in_force = [basis] { return basis->in_force(); };
+    out.reads.repositories = [&services] { return services.call("localPrService.listRepositories", Json::array()); };
+    out.mark = [basis] { return basis->mark(); };
+    return out;
+}
+
+/** Opens the link between services when `revisor config service-link` was set, and leaves it shut otherwise. */
+std::unique_ptr<wire::LinkHost> open_service_link(std::optional<cli::ServiceLinkConfig> config, const cli::Env& env, const std::string& state_path,
+                                                  const std::string& cwd, server::StoreServices& services, service::ReviewLanes& context,
+                                                  StateReads state) {
+    if (!config) return nullptr;
+    wire::LinkHostOptions options;
+    options.config = *std::move(config);
+    options.state_path = state_path;
+    options.target = store::resolve_db_target(env);
+    options.reads = std::move(state.reads);
+    options.state_mark = std::move(state.mark);
+    options.merges.pull_request = options.reads.pull_request;
     options.merges.merging = [&context](const std::string& id) { return context.merging(id); };
     options.merges.merge = [&context](const std::string& id, const Json& merge_options, merge::MergeProgress& progress) {
         return context.merge(id, merge_options, progress);
     };
-    options.reviews.pull_request = pull_request;
+    options.reviews.pull_request = options.reads.pull_request;
     options.reviews.fast_lane = [env] {
         const Json settings = cli::config::read_settings(env);
         const Json* slots = js::get(&settings, "fastLaneSlots");
@@ -429,6 +442,8 @@ int run_serve(const std::vector<std::string>& args) {
         chain::ReviewChains chains(std::move(chain_options));
 
         ScreenSockets screens(chains);
+        StateReads state_sources = state_reads(env, services, chains);
+        wire::StateHttp state_http({.reads = state_sources.reads, .state_mark = state_sources.mark, .log = log_line});
 
         server::RequestHandlerOptions options;
         options.chains.start_review = [&chains](const std::string& id, const std::string& body) { return answer_of(chains.start(id, body)); };
@@ -439,6 +454,7 @@ int run_serve(const std::vector<std::string>& args) {
             return answer_of(chains.cancel(chain, call, body));
         };
         options.chains.current = [&chains](const std::string& local_pr_id) { return chains.current(local_pr_id); };
+        options.state = state_http.port();
         options.env = env;
         options.cwd = cwd;
         options.session_token = lapilli::crypto::base64url_encode(lapilli::crypto::random_bytes(24));
@@ -480,7 +496,7 @@ int run_serve(const std::vector<std::string>& args) {
             log_line("Revisor writes no notices for Concordia: no key is configured (revisor config concordia-notice-token set --stdin).");
         }
 
-        const std::unique_ptr<wire::LinkHost> link = open_service_link(std::move(link_config), env, state.path(), cwd, services, context, chains);
+        const std::unique_ptr<wire::LinkHost> link = open_service_link(std::move(link_config), env, state.path(), cwd, services, context, std::move(state_sources));
 
         std::signal(SIGINT, on_stop_signal);
         std::signal(SIGTERM, on_stop_signal);
@@ -518,6 +534,7 @@ int run_serve(const std::vector<std::string>& args) {
         relay.stop();
         events.attach(nullptr);
         chains.stop();
+        state_http.close();
         screens.attach(nullptr);
         http.stop();
         http.wait();

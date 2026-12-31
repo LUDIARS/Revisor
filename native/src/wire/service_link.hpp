@@ -2,7 +2,8 @@
 // @spec サービス間の接続
 // Revisor's end of the link between services (Celeritas): it listens for the services of this machine and knows them
 // by what is registered at Cernere. Until the register has arrived, only Cernere can connect; from then on a request
-// reaches a handler only when both the key of the connection and the credential of the request agree with it. The link
+// reaches a handler only when both the key of the connection and the credential of the request agree with it, and a worker
+// of Concordia only when this machine's configuration names it. The link
 // starts without Cernere and keeps trying; the HTTP server does not depend on it.
 #pragma once
 
@@ -23,8 +24,16 @@ namespace revisor::wire {
 
 inline constexpr const char* kOwnService = "revisor";
 
+/**
+ * Whether the service may come in at all. Cernere signs for every organization it registers and knows no organization in
+ * the credential, so a worker has to be one that the configuration of this machine names. The other services have one
+ * fixed name each at Cernere, and the operations list them.
+ */
+bool belongs_here(const std::vector<std::string>& workers, const std::string& service);
+
 /** Check each incoming call, including calls on a connection we opened to another service. */
-std::optional<celeritas::Caller> verify_local_caller(const portus::ServiceTrust& trust, const celeritas::Credentials& credentials);
+std::optional<celeritas::Caller> verify_local_caller(const portus::ServiceTrust& trust, const std::vector<std::string>& workers,
+                                                     const celeritas::Credentials& credentials);
 
 struct ServiceLinkOptions {
     cli::ServiceLinkConfig config;

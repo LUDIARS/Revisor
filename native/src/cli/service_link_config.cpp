@@ -20,6 +20,7 @@ namespace {
 
 constexpr std::size_t kMaxText = 16384;
 constexpr std::size_t kMaxCernereKeys = 2;
+constexpr std::size_t kMaxWorkers = 16;
 
 [[noreturn]] void refuse(const std::string& what) { throw CliError("service-link: " + what); }
 
@@ -44,7 +45,27 @@ bool is_fingerprint(const std::string& text) {
     return text.size() == 64 && std::ranges::all_of(text, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
+/** The names of the workers. Absent: none may connect. */
+std::vector<std::string> workers_of(const Json& value) {
+    const Json* names = js::get(&value, "workers");
+    if (names == nullptr) return {};
+    std::vector<std::string> out;
+    if (names->is_array()) {
+        for (const Json& name : *names) out.push_back(name.is_string() ? name.get<std::string>() : std::string());
+    }
+    if (!names->is_array() || out.size() > kMaxWorkers || !std::ranges::all_of(out, is_worker_name)) {
+        refuse("workers must hold up to 16 names of the form concordia_worker_…");
+    }
+    return out;
+}
+
 } // namespace
+
+bool is_worker_name(std::string_view service) {
+    constexpr std::string_view kPrefix = "concordia_worker_";
+    return service.starts_with(kPrefix) && service.size() > kPrefix.size() && service.size() <= 50
+        && service.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string_view::npos;
+}
 
 ServiceLinkConfig parse_service_link_config(std::string_view text) {
     if (text.size() > kMaxText) refuse("the configuration is too long.");
@@ -55,7 +76,7 @@ ServiceLinkConfig parse_service_link_config(std::string_view text) {
         refuse("the configuration must be a JSON object."); // the parser's message quotes the text
     }
     if (!value.is_object()) refuse("the configuration must be a JSON object.");
-    static constexpr const char* kMembers[] = {"privateKey", "cernereKeys", "cernereUrl", "clientId", "clientSecret"};
+    static constexpr const char* kMembers[] = {"privateKey", "cernereKeys", "cernereUrl", "clientId", "clientSecret", "workers"};
     for (const auto& [name, member] : value.items()) {
         if (std::ranges::find(kMembers, std::string_view(name)) == std::end(kMembers)) refuse("unknown member.");
     }
@@ -75,6 +96,7 @@ ServiceLinkConfig parse_service_link_config(std::string_view text) {
     }
     out.client_id = text_member(value, "clientId");
     out.client_secret = text_member(value, "clientSecret");
+    out.workers = workers_of(value);
     return out;
 }
 

@@ -75,7 +75,7 @@ struct Linked {
         });
         wire::LinkHostOptions options;
         options.config = {.private_key = key.pem(), .cernere_keys = {cernere.fingerprint()}, .cernere_url = "",
-                          .client_id = cernere.client_id, .client_secret = cernere.client_secret};
+                          .client_id = cernere.client_id, .client_secret = cernere.client_secret, .workers = {"concordia_worker_office"}};
         options.state_path = lapilli::fs::to_utf8(directory / "revisor.db");
         options.log = [](const std::string&) {};
         options.reads.pull_requests = [this](const std::function<void(const Record&)>& reader) { reader(Record::array({locked(record)})); };
@@ -227,11 +227,11 @@ LAPILLI_TEST("half a position and an unknown member are refused") {
 LAPILLI_TEST("names that only look like a worker are none") {
     for (const char* name : {"concordia_worker_", "concordia_worker", "concordia_workerx", "xconcordia_worker_a", "concordia_worker_A", "concordia_worker_a/b",
                              "concordia-worker-office", "concordia_worker_office-1"}) {
-        LAPILLI_CHECK(!wire::is_worker_name(name));
+        LAPILLI_CHECK(!cli::is_worker_name(name));
     }
-    LAPILLI_CHECK(!wire::is_worker_name("concordia_worker_" + std::string(34, 'a')));
-    LAPILLI_CHECK(wire::is_worker_name("concordia_worker_" + std::string(33, 'a')));
-    LAPILLI_CHECK(wire::is_worker_name("concordia_worker_office_1"));
+    LAPILLI_CHECK(!cli::is_worker_name("concordia_worker_" + std::string(34, 'a')));
+    LAPILLI_CHECK(cli::is_worker_name("concordia_worker_" + std::string(33, 'a')));
+    LAPILLI_CHECK(cli::is_worker_name("concordia_worker_office_1"));
 }
 
 LAPILLI_TEST("a record tells under which rules and tests it was reviewed, beside those in force") {
