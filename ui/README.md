@@ -7,7 +7,7 @@ Revisor が自分の画面を、コードではなく宣言で持つ所です。
 | 所 | 中身 | だれが書くか |
 |---|---|---|
 | `service.json` | サービスの名前、契約、相手のバックエンド | 手で書く |
-| `interface/operations/*.json` | 画面が使う操作のうち、今ある口。段、入力、答え、断り、口の道とソース | 手で書く |
+| `interface/answers/*.json` | 画面が使う操作のうち、今ある口。段、入力、答え、断り、口の道とソース | 手で書く |
 | `interface/planned/*.json` | 画面は要るが、まだ口の無い操作。口を作る人への仕様になる | 手で書く |
 | `interface/revisor.operations.json`・`revisor.planned.json` | 上の 2 つを、レンダラと Praeforma が読む形にした物 | 作る物 |
 | `screens/` | まとめ、シーン、パーツ | 手で書く |
@@ -17,7 +17,7 @@ Revisor が自分の画面を、コードではなく宣言で持つ所です。
 
 ## 画面を足す・変える
 
-1. 使う操作を `interface/operations/` に書く。口がまだ無ければ `interface/planned/` に書く。
+1. 使う操作を `interface/answers/` に書く。口がまだ無ければ `interface/planned/` に書く。
 2. `screens/` にパーツとシーンを書く。シーンには、必須パーツ (`needs`) を、何のために要るかと一緒に書く。
 3. 書き直して、確かめる。npm の部品は要らない。
 

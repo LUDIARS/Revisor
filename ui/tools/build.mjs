@@ -55,8 +55,11 @@ const written = (one, pad = "") => {
 };
 const made = new Map([[`interface/${loaded.service.service}.operations.json`, written(forRenderer(loaded, loaded.ready)) + "\n"], [`interface/${loaded.service.service}.planned.json`, written(forRenderer(loaded, loaded.planned)) + "\n"], ["今ある画面との対応.md", todayMarkdown(now, io.scenes, loaded.service)], ["io/README.md", indexMarkdown(io.scenes)]]);
 for (const one of io.scenes) { made.set(`io/${one.scene}.json`, written(one) + "\n"); made.set(`io/${one.scene}.md`, markdown(one, loaded.service)); }
+// どのシーンも使わない操作。custom の部品が直に呼ぶ口もあるので、知らせるだけにする
+if (io.scenes.length && !only) { const used = new Set(io.scenes.flatMap((one) => [...one.reads, ...one.acts].map((entry) => entry.op))), idle = Object.keys(loaded.operations).filter((name) => !used.has(name)); if (idle.length) console.log(`知らせ: どのシーンも使わない操作 ${idle.join("、")}`); }
 const mine = (line) => !only || only.some((name) => line.includes(name));
-if (!only && (write || !wrong.length)) {
+if (write && !only && wrong.length) console.log("直す所があるので、作る物は書き直していません。");
+if (!only && !wrong.length) {
   for (const old of readdirSync(join(ROOT, "io"))) if (!made.has(`io/${old}`)) { if (write) rmSync(join(ROOT, "io", old)); else wrong.push(`io/${old}: 無いシーンの物。--write で書き直す`); }
   for (const [name, text] of made) {
     const path = join(ROOT, name);

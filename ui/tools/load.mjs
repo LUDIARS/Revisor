@@ -1,5 +1,5 @@
 // Domain: monad-screens
-// ui/ の中身を読む。操作は、今ある口 (interface/operations/) と、まだ口の無い物 (interface/planned/) を合わせて 1 つにする。
+// ui/ の中身を読む。操作は、今ある口 (interface/answers/) と、まだ口の無い物 (interface/planned/) を合わせて 1 つにする。
 // どちらの書き方も同じで、今ある口には at (口を登録しているソース) を、まだ無い物には why (なぜ無いか) を書く。
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -19,12 +19,12 @@ export function load(root = ROOT) {
   const wrong = [], service = json(join(root, "service.json"));
   for (const key of ["service", "code", "name", "backend", "contract"]) if (!service[key]) wrong.push(`service.json: ${key} が無い`);
   const declarations = files(join(root, "screens")).map(([, one]) => one), operations = {}, ready = {}, planned = {};
-  for (const [folder, target] of [["operations", ready], ["planned", planned]]) for (const [file, group] of files(join(root, "interface", folder))) for (const [name, one] of Object.entries(group)) {
+  for (const [folder, target] of [["answers", ready], ["planned", planned]]) for (const [file, group] of files(join(root, "interface", folder))) for (const [name, one] of Object.entries(group)) {
     const where = `${folder}/${file} ${name}`;
     if (operations[name]) { wrong.push(`${where}: 2 か所に書いてある`); continue; }
     for (const key of Object.keys(one)) if (!KEYS.includes(key)) wrong.push(`${where}: 知らない項目 ${key}`);
     for (const key of ["level", "about", "output", "route", folder === "planned" ? "why" : "at"]) if (!one[key]) wrong.push(`${where}: ${key} が無い`);
-    if (folder === "operations" && one.at) {
+    if (folder === "answers" && one.at) {
       const text = source(join(root, "..", one.at)), word = one.find ?? lastWord(one.route ?? "");
       if (text === null) wrong.push(`${where}: ${one.at} が無い`); else if (word && !text.includes(word)) wrong.push(`${where}: ${one.at} に「${word}」が見つからない。口が移ったか、無くなっている`);
     }
@@ -35,5 +35,5 @@ export function load(root = ROOT) {
   return { root, wrong, service, declarations, operations, ready, planned };
 }
 
-// レンダラと検査に渡す、操作の一覧の形。まだ口の無い物も、名前と入力は同じに見せる
+// レンダラ、検査、Praeforma に渡す、操作の一覧の形。まだ口の無い物も、同じに見せる
 export const forRenderer = ({ service, operations }, some = operations) => ({ format: "ludiars-ui/1", kind: "operations", name: service.service, contract: service.contract, operations: Object.fromEntries(Object.entries(some).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, { level, about, input }]) => [name, { level, about, input }])) });
