@@ -1,0 +1,35 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-filter",
+  "title": "PR の絞り込み",
+  "emits": { "changed": ["project", "state"] },
+  "props": { "project": { "type": "text", "default": "" }, "state": { "type": "text", "default": "" } },
+  "state": { "project": "{$props.project}", "state": "{$props.state}" },
+  "reads": { "projects": { "op": "projects.list" } },
+  "body": [
+    {
+      "type": "filter",
+      "state": "project",
+      "label": "プロジェクト",
+      "as": "select",
+      "all": "すべて",
+      "optionsFrom": { "from": "$reads.projects.repositories", "value": "{repository}", "label": "{repository}" },
+      "emit": { "event": "changed", "with": { "project": "{$state.project}", "state": "{$state.state}" } }
+    },
+    {
+      "type": "filter",
+      "state": "state",
+      "label": "出す物",
+      "as": "buttons",
+      "all": "すべて",
+      "options": [
+        { "value": "needs_human", "label": "判断が要る" },
+        { "value": "failed", "label": "審査の失敗" },
+        { "value": "in_review", "label": "審査中" },
+        { "value": "auto_ok", "label": "自動で進む" }
+      ],
+      "emit": { "event": "changed", "with": { "project": "{$state.project}", "state": "{$state.state}" } }
+    }
+  ]
+}

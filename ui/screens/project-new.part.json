@@ -1,0 +1,29 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "project-new",
+  "title": "プロジェクトを登録する所",
+  "own": true,
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        { "name": "repository", "label": "プロジェクトの名前 (持ち主/名前)", "input": "text", "required": true },
+        { "name": "root_path", "label": "置いてある場所 (全部の道)", "input": "text", "required": true, "max": 1000 },
+        { "name": "base_ref", "label": "土台の枝", "input": "text", "required": true, "value": "main" },
+        { "name": "test_name", "label": "テストの名前", "input": "text", "required": true, "max": 100 },
+        { "name": "test_command", "label": "動かすプログラム", "input": "text", "required": true, "max": 260 },
+        { "name": "test_args", "label": "渡す引数 (1 行に 1 つ)", "input": "textarea", "required": true },
+        { "name": "test_timeout_sec", "label": "待つ上限 (秒)", "input": "number", "required": true, "value": 600 }
+      ],
+      "submit": {
+        "label": "登録する",
+        "op": "projects.register",
+        "look": "main",
+        "confirm": "{$input.repository} を、{$input.root_path} の枝 {$input.base_ref} で登録します。置いてある場所に、送る前の確かめと版のファイルを置きます。審査のたびに {$input.test_command} を動かします。",
+        "done": "登録しました。"
+      }
+    },
+    { "type": "link", "label": "今の画面で登録する", "screen": "/settings" }
+  ]
+}

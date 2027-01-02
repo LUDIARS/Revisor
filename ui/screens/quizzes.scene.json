@@ -1,0 +1,8 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "quizzes",
+  "title": "サービスの理解を確かめるクイズ",
+  "needs": [{ "part": "quiz-list", "why": "今日のクイズと、まだ答えていないクイズを選びます。" }],
+  "body": [{ "type": "part", "part": "quiz-list", "on": { "open": { "go": "quiz", "with": { "id": "{$event.id}" } } } }]
+}

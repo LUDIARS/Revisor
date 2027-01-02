@@ -1,0 +1,55 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "review-steps",
+  "title": "審査の段",
+  "props": { "chain": { "type": "text" } },
+  "reads": { "now": { "op": "reviews.progress", "input": { "chain": "{$props.chain}", "call": "1" } } },
+  "words": {
+    "unit": {
+      "queue": "順番待ち",
+      "workspace": "作業場所の用意",
+      "narrative": "変更の説明",
+      "checks": "検査",
+      "leakage": "情報のもれの確かめ",
+      "analysis": "作りの解析",
+      "head": "変更後の解析",
+      "baseline": "変更前の解析",
+      "tests": "登録したテスト",
+      "setup": "テストの準備",
+      "security": "安全の確かめ",
+      "reviewer": "AI の審査",
+      "verdict": "判定",
+      "auto-merge": "自動のマージ",
+      "bundle": "テストのまとまり",
+      "local-pr-review": "審査の全体"
+    },
+    "status": {
+      "accepted": "待っています",
+      "running": "動いています",
+      "succeeded": "終わりました",
+      "failed": "失敗しました",
+      "skipped": "省きました",
+      "cancelled": "取り消しました",
+      "timed_out": "時間切れです"
+    },
+    "tone": { "accepted": "soft", "running": "warn", "succeeded": "good", "failed": "bad", "skipped": "soft", "cancelled": "soft", "timed_out": "bad" },
+    "kind": { "superseded": "新しい審査に替わりました", "interrupted": "途中で止まりました" }
+  },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.now.trace",
+      "key": "unit",
+      "empty": "まだ始まっていません。",
+      "title": "{name|words:unit}",
+      "badges": [{ "value": "{status|words:status}", "tone": "{status|words:tone}" }],
+      "lines": [
+        { "value": "{key}", "tone": "soft", "when": { "path": "key", "empty": false } },
+        { "value": "{error.kind|words:kind}", "tone": "bad", "when": { "path": "error", "empty": false } },
+        { "value": "{startedAt|time} に始まりました", "tone": "soft", "when": { "path": "startedAt", "empty": false } },
+        { "value": "{finishedAt|time} に終わりました", "tone": "soft", "when": { "path": "finishedAt", "empty": false } }
+      ]
+    }
+  ]
+}

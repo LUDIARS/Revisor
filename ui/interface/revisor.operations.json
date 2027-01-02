@@ -1,0 +1,157 @@
+{
+ "format": "ludiars-ui/1",
+ "kind": "operations",
+ "name": "revisor",
+ "contract": "rv-front/1",
+ "operations": {
+  "projects.list": {"level":"read","about":"登録したプロジェクトの一覧","input":{"type":"object","additionalProperties":false,"properties":{}}},
+  "prs.close": {"level":"human","about":"PR をマージせずに取り下げる","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"reason":{"type":"string"}},"required":["id","reason"]}},
+  "prs.create": {
+   "level": "human",
+   "about": "PR を登録し、審査を始める",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "repository": {"type":"string"},
+     "title": {"type":"string","maxLength":256},
+     "body": {"type":"string","maxLength":65536},
+     "author": {"type":"string","maxLength":100},
+     "head_ref": {"type":"string"},
+     "labels": {"type":"array","items":{"type":"string"}},
+     "fast_lane": {"type":"boolean"}
+    },
+    "required": ["repository","title","body","head_ref"]
+   }
+  },
+  "prs.diff": {"level":"read","about":"変わったファイル 1 つの差分","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"]}},
+  "prs.fast-lane": {"level":"human","about":"順番を待っている審査を、優先の枠へ移す","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "prs.files": {"level":"read","about":"PR で変わったファイルの一覧","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "prs.get": {"level":"read","about":"PR 1 件の、判定と審査の結果の全部","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "prs.list": {
+   "level": "read",
+   "about": "審査に出した PR の一覧。判断の要る物から並ぶ",
+   "input": {"type":"object","additionalProperties":false,"properties":{"view":{"type":"string","enum":["full","summary"]},"state":{"type":"string","enum":["open","merged","closed","all"]}}}
+  },
+  "prs.merge": {"level":"human","about":"PR をマージする","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "prs.retry": {"level":"human","about":"審査をはじめからやり直す","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"fast_lane":{"type":"boolean"}},"required":["id"]}},
+  "prs.test-flow": {"level":"read","about":"テストを待っている物と、通った物の一覧","input":{"type":"object","additionalProperties":false,"properties":{}}},
+  "quizzes.get": {"level":"read","about":"クイズ 1 つの問題","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "quizzes.list": {"level":"read","about":"サービスの理解を確かめるクイズの一覧","input":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["daily","merge"]},"limit":{"type":"integer"}}}},
+  "quizzes.retry": {"level":"write","about":"作れなかったクイズを、作り直す","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "releases.initialize": {
+   "level": "human",
+   "about": "プロジェクトに初めの版を付ける",
+   "input": {"type":"object","additionalProperties":false,"properties":{"repository":{"type":"string"},"version":{"type":"string"},"confirm":{"type":"boolean"}},"required":["repository","version","confirm"]}
+  },
+  "releases.list": {"level":"read","about":"プロジェクトごとの版と、GitHub へ送っていないマージ","input":{"type":"object","additionalProperties":false,"properties":{}}},
+  "releases.publish": {
+   "level": "human",
+   "about": "今の土台を、新しい版として GitHub に公開する",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "repository": {"type":"string"},
+     "kind": {"type":"string","enum":["major","minor"]},
+     "expectedVersion": {"type":"string"},
+     "title": {"type":"string","maxLength":256},
+     "notes": {"type":"string","maxLength":60000},
+     "githubRelease": {"type":"boolean"},
+     "confirm": {"type":"boolean"}
+    },
+    "required": ["repository","kind","expectedVersion","title","notes","githubRelease","confirm"]
+   }
+  },
+  "reviews.progress": {
+   "level": "read",
+   "about": "動いている審査の、段ごとの進み",
+   "input": {"type":"object","additionalProperties":false,"properties":{"chain":{"type":"string"},"call":{"type":"string"},"afterSeq":{"type":"integer"}},"required":["chain","call"]}
+  },
+  "settings.get": {"level":"read","about":"審査の設定","input":{"type":"object","additionalProperties":false,"properties":{}}},
+  "settings.hosts": {
+   "level": "human",
+   "about": "画面を開いてよいホスト名を決める",
+   "input": {"type":"object","additionalProperties":false,"properties":{"allowedHosts":{"type":"array","items":{"type":"string"}}},"required":["allowedHosts"]}
+  },
+  "settings.remove-github": {
+   "level": "human",
+   "about": "GitHub につなぐ鍵を消す",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "anatomiaFolder": {"type":"string"},
+     "reviewScratchRoot": {"type":"string"},
+     "mergeRepositoriesRoot": {"type":"string"},
+     "anatomiaReviewGateEnabled": {"type":"boolean"},
+     "anatomiaDualLayerGateMode": {"type":"string","enum":["advisory","enforced"]},
+     "fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"]},
+     "oppositeModelReviewEnabled": {"type":"boolean"},
+     "forcedReviewModel": {"type":"string","enum":["","opus","sol"]},
+     "forcedReviewEffort": {"type":"string","enum":["","low","medium","high"]},
+     "concordiaContextEnabled": {"type":"boolean"},
+     "workerCount": {"type":"integer"},
+     "fastLaneSlots": {"type":"integer"},
+     "largeReviewLineThreshold": {"type":"integer"},
+     "multiDomainReviewThreshold": {"type":"integer"},
+     "costValidationSkipReview": {"type":"boolean"},
+     "costValidationSkipGenius": {"type":"boolean"},
+     "costValidationSkipAnatomiaDomain": {"type":"boolean"},
+     "autoMergeEnabled": {"type":"boolean"},
+     "autoMergeRiskThreshold": {"type":"integer"},
+     "autoMergeRequiresRuntimeVerificationClear": {"type":"boolean"},
+     "planAdvisor": {"type":"string","enum":["none","augur","reviewer"]},
+     "augurFolder": {"type":"string"},
+     "securityScanEnabled": {"type":"boolean"},
+     "securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"]},
+     "securityMaxCostUsd": {"type":"number"},
+     "securityScanEffort": {"type":"string","enum":["minimal","low","medium","high","xhigh"]},
+     "securityScanModel": {"type":"string"},
+     "removeGitHubApp": {"type":"boolean"}
+    },
+    "required": ["anatomiaFolder","fallbackReviewer","workerCount","removeGitHubApp"]
+   }
+  },
+  "settings.save": {
+   "level": "human",
+   "about": "審査の設定を変える",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "anatomiaFolder": {"type":"string"},
+     "reviewScratchRoot": {"type":"string"},
+     "mergeRepositoriesRoot": {"type":"string"},
+     "anatomiaReviewGateEnabled": {"type":"boolean"},
+     "anatomiaDualLayerGateMode": {"type":"string","enum":["advisory","enforced"]},
+     "fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"]},
+     "oppositeModelReviewEnabled": {"type":"boolean"},
+     "forcedReviewModel": {"type":"string","enum":["","opus","sol"]},
+     "forcedReviewEffort": {"type":"string","enum":["","low","medium","high"]},
+     "concordiaContextEnabled": {"type":"boolean"},
+     "workerCount": {"type":"integer"},
+     "fastLaneSlots": {"type":"integer"},
+     "largeReviewLineThreshold": {"type":"integer"},
+     "multiDomainReviewThreshold": {"type":"integer"},
+     "costValidationSkipReview": {"type":"boolean"},
+     "costValidationSkipGenius": {"type":"boolean"},
+     "costValidationSkipAnatomiaDomain": {"type":"boolean"},
+     "autoMergeEnabled": {"type":"boolean"},
+     "autoMergeRiskThreshold": {"type":"integer"},
+     "autoMergeRequiresRuntimeVerificationClear": {"type":"boolean"},
+     "planAdvisor": {"type":"string","enum":["none","augur","reviewer"]},
+     "augurFolder": {"type":"string"},
+     "securityScanEnabled": {"type":"boolean"},
+     "securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"]},
+     "securityMaxCostUsd": {"type":"number"},
+     "securityScanEffort": {"type":"string","enum":["minimal","low","medium","high","xhigh"]},
+     "securityScanModel": {"type":"string"}
+    },
+    "required": ["anatomiaFolder","fallbackReviewer","workerCount"]
+   }
+  },
+  "work.jobs": {"level":"read","about":"審査の順番待ちと、済んだ審査の記録","input":{"type":"object","additionalProperties":false,"properties":{}}},
+  "work.state": {"level":"read","about":"審査を受け持つ働き手の、工程ごとの様子","input":{"type":"object","additionalProperties":false,"properties":{}}}
+ }
+}

@@ -1,0 +1,81 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "set-security",
+  "title": "安全の確かめ",
+  "own": true,
+  "reads": { "now": { "op": "settings.get" } },
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        {
+          "name": "securityScanEnabled",
+          "label": "安全の確かめを行う",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.securityScanEnabled}",
+          "required": true
+        },
+        {
+          "name": "securityFailOnSeverity",
+          "label": "止める重さ",
+          "input": "select",
+          "value": "{$reads.now.settings.securityFailOnSeverity}",
+          "required": true,
+          "options": [
+            { "value": "critical", "label": "重大" },
+            { "value": "high", "label": "高い" },
+            { "value": "medium", "label": "中くらい" },
+            { "value": "low", "label": "低い" }
+          ]
+        },
+        {
+          "name": "securityScanEffort",
+          "label": "考える深さ",
+          "input": "select",
+          "value": "{$reads.now.settings.securityScanEffort}",
+          "required": true,
+          "options": [
+            { "value": "minimal", "label": "一番浅く" },
+            { "value": "low", "label": "浅く" },
+            { "value": "medium", "label": "ふつう" },
+            { "value": "high", "label": "深く" },
+            { "value": "xhigh", "label": "一番深く" }
+          ]
+        },
+        {
+          "name": "securityScanModel",
+          "label": "使う AI の名前",
+          "input": "text",
+          "value": "{$reads.now.settings.securityScanModel}",
+          "blank": "",
+          "max": 64,
+          "hint": "空なら、決まった物を使います。"
+        },
+        {
+          "name": "securityMaxCostUsd",
+          "label": "1 回の費用の上限 (米ドル)",
+          "input": "number",
+          "value": "{$reads.now.settings.securityMaxCostUsd}",
+          "required": true
+        }
+      ],
+      "submit": {
+        "label": "保存する",
+        "op": "settings.save",
+        "input": {
+          "anatomiaFolder": "{$reads.now.settings.anatomiaFolder}",
+          "fallbackReviewer": "{$reads.now.settings.fallbackReviewer}",
+          "workerCount": "{$reads.now.settings.workerCount}",
+          "concordiaContextEnabled": "{$reads.now.settings.concordiaContextEnabled}"
+        },
+        "look": "main",
+        "confirm": [
+          { "when": { "path": "$input.securityScanEnabled", "is": true }, "value": "安全の確かめを、1 回 {$input.securityMaxCostUsd} ドルまでで行います。" },
+          "安全の確かめを止めます。これからの PR は、確かめずに進みます。"
+        ],
+        "done": "保存しました。"
+      }
+    }
+  ]
+}

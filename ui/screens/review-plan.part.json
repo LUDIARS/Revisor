@@ -1,0 +1,87 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "review-plan",
+  "title": "審査の決め方",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "words": {
+    "stage": {
+      "leakage_scan": "情報のもれの確かめ",
+      "registered_tests": "登録したテスト",
+      "anatomia_code_analysis": "作りの解析",
+      "anatomia_domain_review": "領域ごとの審査",
+      "spec_requirements": "仕様を満たすかの確かめ",
+      "security_review": "安全の確かめ",
+      "reviewer_autofix": "AI の審査と直し",
+      "genius_judgment": "前に決めた事からの助言"
+    },
+    "source": { "deterministic": "決まりだけで決めた", "advised": "相談して決めた" }
+  },
+  "body": [
+    { "type": "text", "when": { "path": "$reads.one.pullRequest.reviewPlan", "empty": true }, "value": "審査の決め方はまだ決まっていません。", "tone": "soft" },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.reviewPlan", "empty": false },
+      "title": "審査の決め方",
+      "body": [
+        {
+          "type": "detail",
+          "rows": [
+            { "label": "決めた方法", "value": "{$reads.one.pullRequest.reviewPlan.source|words:source}" },
+            {
+              "label": "相談した相手",
+              "value": "{$reads.one.pullRequest.reviewPlan.advisor}",
+              "when": { "path": "$reads.one.pullRequest.reviewPlan.advisor", "empty": false }
+            },
+            {
+              "label": "相談の失敗",
+              "value": "{$reads.one.pullRequest.reviewPlan.advisorError}。決まりだけで決めました",
+              "when": { "path": "$reads.one.pullRequest.reviewPlan.advisorError", "empty": false }
+            },
+            { "label": "変わった物の種類", "value": "{$reads.one.pullRequest.reviewPlan.changeProfile.kinds|join}" },
+            {
+              "label": "変わった量",
+              "value": "{$reads.one.pullRequest.reviewPlan.changeProfile.changedFiles} ファイル、{$reads.one.pullRequest.reviewPlan.changeProfile.changedLines} 行"
+            },
+            {
+              "label": "動きに関わる所",
+              "value": "{$reads.one.pullRequest.reviewPlan.changeProfile.runtimeSurfaces|join}",
+              "when": { "path": "$reads.one.pullRequest.reviewPlan.changeProfile.runtimeSurfaces", "empty": false }
+            },
+            {
+              "label": "審査のやり方",
+              "value": "{$reads.one.pullRequest.reviewPlan.review.label}",
+              "when": { "path": "$reads.one.pullRequest.reviewPlan.review", "empty": false }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "from": "$reads.one.pullRequest.reviewPlan.stages",
+          "key": "id",
+          "title": "{id|words:stage}",
+          "badges": [
+            { "value": "行う", "tone": "good", "when": { "path": "run", "is": true } },
+            { "value": "省く", "tone": "soft", "when": { "path": "run", "is": false } }
+          ],
+          "lines": ["{reason}"]
+        },
+        {
+          "type": "section",
+          "when": { "path": "$reads.one.pullRequest.reviewPlan.testSelection.skipped", "empty": false },
+          "title": "省いたテスト",
+          "body": [
+            {
+              "type": "list",
+              "from": "$reads.one.pullRequest.reviewPlan.testSelection.skipped",
+              "key": "name",
+              "title": "{name|or:名前の無いテスト}",
+              "lines": ["{reason}"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

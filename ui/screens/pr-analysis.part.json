@@ -1,0 +1,91 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-analysis",
+  "title": "作りの解析",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "body": [
+    { "type": "text", "when": { "path": "$reads.one.pullRequest.anatomia", "empty": true }, "value": "解析はまだありません。", "tone": "soft" },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.anatomia", "empty": false },
+      "title": "作りの解析",
+      "body": [
+        {
+          "type": "detail",
+          "rows": [
+            { "label": "複雑さの点", "value": "{$reads.one.pullRequest.anatomia.quality.complexity.score|or:測っていません}" },
+            {
+              "label": "悪くなった点",
+              "value": [
+                { "when": { "path": "$reads.one.pullRequest.anatomia.baselineComplexityScore", "empty": true }, "value": "測らない決め方でした" },
+                "{$reads.one.pullRequest.anatomia.complexityScoreDelta|or:元の関数が分からず、測れません}"
+              ]
+            },
+            {
+              "label": "比べ方",
+              "value": [
+                {
+                  "when": { "path": "$reads.one.pullRequest.anatomia.complexityComparison.mode", "is": "matched-functions" },
+                  "value": "同じ関数どうしで比べました"
+                },
+                "まとめた点で比べました。{$reads.one.pullRequest.anatomia.complexityComparison.reason}"
+              ]
+            },
+            {
+              "label": "比べた関数",
+              "value": "{$reads.one.pullRequest.anatomia.complexityComparison.compared} 個。足した {$reads.one.pullRequest.anatomia.complexityComparison.added} 個、消した {$reads.one.pullRequest.anatomia.complexityComparison.removed} 個",
+              "when": { "path": "$reads.one.pullRequest.anatomia.complexityComparison.mode", "is": "matched-functions" }
+            },
+            {
+              "label": "新しい関数で一番大きい点",
+              "value": "{$reads.one.pullRequest.anatomia.complexityComparison.addedMaximum}",
+              "when": { "path": "$reads.one.pullRequest.anatomia.complexityComparison.addedMaximum", "empty": false }
+            },
+            {
+              "label": "中身は同じで点が変わった関数",
+              "value": "{$reads.one.pullRequest.anatomia.complexityComparison.graphContextChanges} 個",
+              "when": { "path": "$reads.one.pullRequest.anatomia.complexityComparison.graphContextChanges", "empty": false }
+            },
+            {
+              "label": "受け持ちの領域",
+              "value": [{ "when": { "path": "$reads.one.pullRequest.anatomia.domain.hasTargetDomain", "is": true }, "value": "決まっています" }, "決まっていません"]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "どこからも使われていない関数",
+          "body": [
+            {
+              "type": "list",
+              "from": "$reads.one.pullRequest.anatomia.quality.changedOrphans",
+              "key": "name",
+              "empty": "ありません。",
+              "title": "{name}",
+              "lines": [{ "value": "{file} の {line} 行", "tone": "soft", "when": { "path": "file", "empty": false } }]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "作りの決まりに合わない所",
+          "body": [
+            {
+              "type": "list",
+              "from": "$reads.one.pullRequest.anatomia.architecture.changedViolations",
+              "key": "message",
+              "empty": "ありません。",
+              "title": "{message??rule}",
+              "badges": [
+                { "value": "止める物", "tone": "bad", "when": { "path": "severity", "is": "error" } },
+                { "value": "注意", "tone": "warn", "when": { "path": "severity", "not": "error" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

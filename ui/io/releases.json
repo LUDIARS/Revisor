@@ -1,0 +1,40 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "releases",
+ "title": "版の公開",
+ "address": "#releases",
+ "menu": true,
+ "own": false,
+ "state": {},
+ "needs": [{"part":"release-list","why":"どのプロジェクトを、次にどの版で公開できるかを見ます。"},{"part":"unsent-merges","why":"GitHub に出ていない変更が残っていないかを確かめます。"}],
+ "parts": ["release-list","unsent-merges"],
+ "reads": [
+  {
+   "op": "releases.list",
+   "level": "read",
+   "about": "プロジェクトごとの版と、GitHub へ送っていないマージ",
+   "route": "GET /api/releases",
+   "input": {},
+   "output": {
+    "pendingPublishes[].mergeCommitSha": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "pendingPublishes[].mergedAt": {"type":["string","null"],"text":"ISO 8601 の時刻 (空あり)","required":false},
+    "pendingPublishes[].number": {"type":"integer","text":"整数","required":false},
+    "pendingPublishes[].reason": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "pendingPublishes[].repository": {"type":"string","text":"文字","required":true},
+    "pendingPublishes[].title": {"type":"string","text":"文字","required":true},
+    "projects[].nextMajor": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "projects[].nextMinor": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "projects[].repository": {"type":"string","text":"文字","required":true},
+    "projects[].version.error": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "projects[].version.status": {"type":"string","enum":["missing","uninitialized","invalid","ready"],"text":"`missing` `uninitialized` `invalid` `ready`","required":true},
+    "projects[].version.version": {"type":["string","null"],"text":"文字 (空あり)","required":false}
+   },
+   "empty": ["登録したプロジェクトはありません。","送っていないマージはありません。"],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["release-list","unsent-merges"]
+  }
+ ],
+ "acts": [],
+ "links": ["#release"]
+}

@@ -1,0 +1,9 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "settings-hosts",
+  "title": "開いてよいホスト名の設定",
+  "own": true,
+  "needs": [{ "part": "set-hosts", "why": "外からこの画面を開ける名前を決めます。" }],
+  "body": [{ "type": "link", "label": "設定へ戻る", "go": "settings" }, { "type": "part", "part": "set-hosts" }]
+}

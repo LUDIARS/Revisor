@@ -1,0 +1,53 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "work-pools",
+  "title": "工程ごとの働き手",
+  "emits": { "open": ["id"] },
+  "reads": { "now": { "op": "work.state" } },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.now.workers.queues",
+      "key": "id",
+      "empty": "働き手はまだ動いていません。",
+      "title": "{label}",
+      "badges": [{ "value": "動いている {workers.running} 人", "tone": "accent" }, { "value": "空いている {workers.idle} 人", "tone": "soft" }],
+      "lines": [{ "value": "順番待ち {queuedCount} 件", "tone": "soft", "when": { "path": "queuedCount", "empty": false } }],
+      "body": [
+        {
+          "type": "list",
+          "when": { "path": "running", "empty": false },
+          "from": "running",
+          "key": "id",
+          "title": "{repository|or:プロジェクトが分かりません} の {number|or:?} 番",
+          "badges": [{ "value": "作業中", "tone": "warn" }],
+          "body": [
+            {
+              "type": "link",
+              "when": { "path": "localPrId", "empty": false },
+              "label": "PR を開く",
+              "emit": { "event": "open", "with": { "id": "{localPrId}" } }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "when": { "path": "queued", "empty": false },
+          "from": "queued",
+          "key": "id",
+          "title": "{repository|or:プロジェクトが分かりません} の {number|or:?} 番",
+          "badges": [{ "value": "待ち", "tone": "soft" }, { "value": "優先", "tone": "accent", "when": { "path": "reviewLane", "is": "fast" } }],
+          "body": [
+            {
+              "type": "link",
+              "when": { "path": "localPrId", "empty": false },
+              "label": "PR を開く",
+              "emit": { "event": "open", "with": { "id": "{localPrId}" } }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

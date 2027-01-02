@@ -1,0 +1,93 @@
+{
+  "projects.register": {
+    "level": "human",
+    "about": "プロジェクトを 1 つのテストと一緒に登録する",
+    "route": "POST /api/repositories",
+    "input": {
+      "repository": "text",
+      "root_path": "text:1000",
+      "base_ref": "text",
+      "test_name": "text:100",
+      "test_command": "text:260",
+      "test_args": "text",
+      "test_timeout_sec": "integer"
+    },
+    "output": { "repository": { "repository": "text" } },
+    "errors": [],
+    "why": "今の口は、テストを組の並び (JSON) で受ける。今の画面は JSON の文をそのまま書かせている。平らな欄で 1 つ登録できる受け方が要る。"
+  },
+  "projects.add-test": {
+    "level": "human",
+    "about": "登録したプロジェクトにテストを足す",
+    "route": "POST /api/repositories/:repository/test-cases",
+    "input": { "repository": "text", "test_name": "text:100", "test_command": "text:260", "test_args": "text", "test_timeout_sec": "integer" },
+    "output": { "repository": { "repository": "text" } },
+    "errors": [],
+    "why": "今は登録をまるごと出し直す口しか無い。"
+  },
+  "settings.add-host": {
+    "level": "human",
+    "about": "画面を開いてよいホスト名を 1 つ足す",
+    "route": "POST /api/settings/allowed-hosts",
+    "input": { "host": "text" },
+    "output": { "allowedHosts": ["text"] },
+    "errors": [],
+    "why": "今の口は全部をまるごと書き直すので、1 つ足すのを宣言では組み立てられない。"
+  },
+  "quizzes.questions": {
+    "level": "read",
+    "about": "クイズの問題を、選択肢に番号を付けて読む",
+    "route": "GET /api/quizzes/:id/questions",
+    "input": { "id": "text" },
+    "output": {
+      "questions": [
+        {
+          "number": "integer",
+          "category": "=design|implementation",
+          "prompt": "text",
+          "choices": [{ "index": "integer", "text": "text" }],
+          "chosen?": "integer"
+        }
+      ]
+    },
+    "errors": [],
+    "why": "今の答えは選択肢が文の並びで、番号を渡せない。自分が今どれを選んでいるかも返らない。"
+  },
+  "quizzes.choose": {
+    "level": "write",
+    "about": "クイズの 1 問に答えを選ぶ",
+    "route": "PUT /api/quizzes/:id/draft/:number",
+    "input": { "id": "text", "respondent": "text:80", "number": "integer", "choice": "integer" },
+    "output": {},
+    "errors": [],
+    "why": "今の口 `POST /api/quizzes/:id/attempts` は、全部の問題の答えを番号の並びで 1 度に受ける。1 問ずつ選ぶ形が無い。"
+  },
+  "quizzes.grade": {
+    "level": "write",
+    "about": "選んだ答えを採点する",
+    "route": "POST /api/quizzes/:id/draft/grade",
+    "input": { "id": "text", "respondent": "text:80" },
+    "output": {
+      "result": {
+        "attemptId": "text",
+        "retake": "flag",
+        "correct": "integer",
+        "total": "integer",
+        "byCategory": { "design": { "correct": "integer", "total": "integer" }, "implementation": { "correct": "integer", "total": "integer" } },
+        "results": [
+          {
+            "number": "integer",
+            "category": "=design|implementation",
+            "correct": "flag",
+            "chosen_text": "text",
+            "answer_text": "text",
+            "explanation": "text",
+            "evidence": ["text"]
+          }
+        ]
+      }
+    },
+    "errors": [],
+    "why": "今の採点 (`POST /api/quizzes/:id/attempts`) は、選んだ物と正解を番号だけで返す。選択肢の文も一緒に要る。"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "work-jobs",
+  "title": "審査の順番待ち",
+  "emits": { "open": ["id"] },
+  "state": { "status": "" },
+  "reads": { "now": { "op": "work.jobs" } },
+  "words": {
+    "st": { "queued": "待っています", "running": "審査中", "completed": "終わりました", "failed": "失敗しました" },
+    "tone": { "queued": "soft", "running": "warn", "completed": "good", "failed": "bad" }
+  },
+  "body": [
+    {
+      "type": "grid",
+      "columns": 4,
+      "body": [
+        { "type": "stat", "label": "待っている審査", "value": "{$reads.now.queued} 件" },
+        { "type": "stat", "label": "動いている審査", "value": "{$reads.now.running} 件" },
+        { "type": "stat", "label": "普通の枠", "value": "{$reads.now.lanes.standard} 件" },
+        { "type": "stat", "label": "優先の枠", "value": "{$reads.now.lanes.fast} 件" }
+      ]
+    },
+    {
+      "type": "filter",
+      "state": "status",
+      "label": "出す物",
+      "as": "buttons",
+      "all": "すべて",
+      "options": [
+        { "value": "running", "label": "審査中" },
+        { "value": "queued", "label": "待ち" },
+        { "value": "failed", "label": "失敗" },
+        { "value": "completed", "label": "終わり" }
+      ]
+    },
+    {
+      "type": "list",
+      "from": "$reads.now.jobs",
+      "key": "id",
+      "where": { "path": "status", "is": "{$state.status}" },
+      "limit": 50,
+      "empty": "審査はありません。",
+      "title": "{request.repository|or:プロジェクトが分かりません} の {request.number|or:?} 番",
+      "badges": [
+        { "value": "{status|words:st}", "tone": "{status|words:tone}" },
+        { "value": "優先", "tone": "accent", "when": { "path": "reviewLane", "is": "fast" } }
+      ],
+      "lines": [{ "value": "{updatedAt|ago}前に変わりました" }, { "value": "{error}", "tone": "bad", "when": { "path": "error", "empty": false } }],
+      "body": [
+        {
+          "type": "link",
+          "when": { "path": "localPrId", "empty": false },
+          "label": "PR を開く",
+          "emit": { "event": "open", "with": { "id": "{localPrId}" } }
+        }
+      ]
+    }
+  ]
+}

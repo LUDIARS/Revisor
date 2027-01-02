@@ -1,0 +1,1 @@
+{ "service": "revisor", "code": "Rv", "name": "Revisor", "backend": "C++", "contract": "rv-front/1" }

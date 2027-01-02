@@ -1,0 +1,12 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "pr-new",
+  "title": "PR を出す",
+  "own": true,
+  "needs": [{ "part": "pr-new", "why": "手元の枝を、審査に出します。" }],
+  "body": [
+    { "type": "link", "label": "PR の判断へ戻る", "go": "prs" },
+    { "type": "part", "part": "pr-new", "on": { "made": { "go": "pr", "with": { "id": "{$event.id}" } } } }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-files",
+  "title": "変わったファイル",
+  "props": { "id": { "type": "text" } },
+  "emits": { "open": ["path"] },
+  "reads": { "list": { "op": "prs.files", "input": { "id": "{$props.id}" } } },
+  "words": { "st": { "added": "足した", "deleted": "消した", "renamed": "名前を変えた", "copied": "写した", "modified": "直した" } },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.list.files",
+      "key": "path",
+      "empty": "変わったファイルはありません。",
+      "title": "{path}",
+      "badges": [{ "value": "{status|words:st}" }],
+      "lines": [{ "value": "前の名前: {previousPath}", "tone": "soft", "when": { "path": "previousPath", "empty": false } }],
+      "body": [{ "type": "link", "label": "差分を見る", "emit": { "event": "open", "with": { "path": "{path}" } } }]
+    }
+  ]
+}

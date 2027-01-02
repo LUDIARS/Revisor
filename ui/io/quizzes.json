@@ -1,0 +1,51 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "quizzes",
+ "title": "サービスの理解を確かめるクイズ",
+ "address": "#quizzes",
+ "menu": true,
+ "own": false,
+ "state": {},
+ "needs": [{"part":"quiz-list","why":"今日のクイズと、まだ答えていないクイズを選びます。"}],
+ "parts": ["quiz-list"],
+ "reads": [
+  {
+   "op": "quizzes.list",
+   "level": "read",
+   "about": "サービスの理解を確かめるクイズの一覧",
+   "route": "GET /api/quizzes",
+   "input": {},
+   "output": {
+    "quizzes[].failure": {"type":["object","null"],"text":"組 (空あり)","required":true},
+    "quizzes[].failure.code": {"type":"string","text":"文字","required":false},
+    "quizzes[].failure.detail": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "quizzes[].id": {"type":"string","text":"文字","required":true},
+    "quizzes[].kind": {"type":"string","enum":["daily","merge"],"text":"`daily` `merge`","required":true},
+    "quizzes[].repository": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "quizzes[].results.averageCorrect": {"type":["number","null"],"text":"数 (空あり)","required":true},
+    "quizzes[].results.respondents": {"type":"integer","text":"整数","required":true},
+    "quizzes[].status": {"type":"string","enum":["pending","generating","ready","failed"],"text":"`pending` `generating` `ready` `failed`","required":true},
+    "quizzes[].title": {"type":"string","text":"文字","required":true}
+   },
+   "empty": ["クイズはまだありません。"],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["quiz-list"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "quizzes.retry",
+   "level": "write",
+   "about": "作れなかったクイズを、作り直す",
+   "route": "POST /api/quizzes/:id/retry",
+   "input": {"id":{"type":"string","required":true,"from":["{id}"]}},
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "作れなかった物だけ。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["quiz-list"]
+  }
+ ],
+ "links": ["#quiz"]
+}

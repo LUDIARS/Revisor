@@ -1,0 +1,72 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "release",
+ "title": "プロジェクト 1 つの公開",
+ "address": "#release",
+ "menu": false,
+ "own": true,
+ "state": {"project":""},
+ "needs": [{"part":"release-publish","why":"新しい版を、説明を付けて公開します。"},{"part":"release-start","why":"まだ版の無いプロジェクトに、初めの版を付けます。"}],
+ "parts": ["release-publish","release-start"],
+ "reads": [
+  {
+   "op": "releases.list",
+   "level": "read",
+   "about": "プロジェクトごとの版と、GitHub へ送っていないマージ",
+   "route": "GET /api/releases",
+   "input": {},
+   "output": {
+    "projects[].baseRef": {"type":"string","text":"文字","required":true},
+    "projects[].githubReleaseAvailable": {"type":"boolean","text":"真偽","required":true},
+    "projects[].nextMajor": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "projects[].nextMinor": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "projects[].repository": {"type":"string","text":"文字","required":true},
+    "projects[].version.status": {"type":"string","enum":["missing","uninitialized","invalid","ready"],"text":"`missing` `uninitialized` `invalid` `ready`","required":true},
+    "projects[].version.version": {"type":["string","null"],"text":"文字 (空あり)","required":false}
+   },
+   "empty": [],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["release-publish","release-start"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "releases.initialize",
+   "level": "human",
+   "about": "プロジェクトに初めの版を付ける",
+   "route": "POST /api/releases/:repository/initialize",
+   "input": {
+    "version": {"type":"string","required":true,"from":["入力欄「初めの版」"]},
+    "repository": {"type":"string","required":true,"from":["{repository}"]},
+    "confirm": {"type":"boolean","required":true,"from":["true"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "土台の枝に、版を書いた変更を 1 つ足す。`confirm` は真でなければ断る。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["release-start"]
+  },
+  {
+   "op": "releases.publish",
+   "level": "human",
+   "about": "今の土台を、新しい版として GitHub に公開する",
+   "route": "POST /api/releases/:repository/publish",
+   "input": {
+    "title": {"type":"string","maxLength":256,"required":true,"from":["入力欄「公開の題」"]},
+    "notes": {"type":"string","maxLength":60000,"required":true,"from":["入力欄「公開の説明」"]},
+    "githubRelease": {"type":"boolean","required":true,"from":["入力欄「GitHub に公開のページも作る」"]},
+    "repository": {"type":"string","required":true,"from":["{repository}"]},
+    "kind": {"type":"string","enum":["major","minor"],"required":true,"from":["minor","major"]},
+    "expectedVersion": {"type":"string","required":true,"from":["{nextMinor}","{nextMajor}"]},
+    "confirm": {"type":"boolean","required":true,"from":["true"]}
+   },
+   "confirm": true,
+   "output": {"release.tag":{"type":"string","text":"文字","required":true}},
+   "errors": {},
+   "note": "`expectedVersion` が今の次の版と違うと断る。`confirm` は真でなければ断る。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["release-publish"]
+  }
+ ],
+ "links": ["#releases"]
+}

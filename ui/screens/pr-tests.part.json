@@ -1,0 +1,36 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-tests",
+  "title": "テストの結果",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "words": { "st": { "passed": "通った", "failed": "失敗した", "skipped": "省いた" }, "tone": { "passed": "good", "failed": "bad", "skipped": "soft" } },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.one.pullRequest.ci",
+      "key": "name",
+      "sort": [{ "by": "status", "order": ["failed", "passed", "skipped"] }],
+      "empty": "テストの結果はまだありません。",
+      "title": "{name}",
+      "badges": [{ "value": "{status|words:st}", "tone": "{status|words:tone}" }],
+      "lines": [
+        { "value": "{durationMs|number} ミリ秒" },
+        { "value": "終わりの番号 {exitCode}", "tone": "soft", "when": { "path": "exitCode", "empty": false } },
+        { "value": "{reason}", "tone": "soft", "when": { "path": "reason", "empty": false } }
+      ],
+      "body": [
+        {
+          "type": "fold",
+          "when": { "path": "output.text", "empty": false },
+          "title": "出力",
+          "body": [
+            { "type": "text", "when": { "path": "output.truncated", "is": true }, "value": "終わりの部分だけです。", "tone": "soft" },
+            { "type": "text", "value": "{output.text}" }
+          ]
+        }
+      ]
+    }
+  ]
+}

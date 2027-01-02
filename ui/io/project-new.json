@@ -1,0 +1,66 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "project-new",
+ "title": "プロジェクトを登録する",
+ "address": "#project-new",
+ "menu": false,
+ "own": true,
+ "state": {},
+ "needs": [{"part":"project-new","why":"新しいプロジェクトを、審査できるようにします。"}],
+ "parts": ["project-new","test-add"],
+ "reads": [
+  {
+   "op": "projects.list",
+   "level": "read",
+   "about": "登録したプロジェクトの一覧",
+   "route": "GET /api/repositories",
+   "input": {},
+   "output": {"repositories":{"type":"array","text":"並び","required":true},"repositories[].repository":{"type":"string","text":"文字","required":true}},
+   "empty": [],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["test-add"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "projects.register",
+   "level": "human",
+   "about": "プロジェクトを 1 つのテストと一緒に登録する",
+   "route": "POST /api/repositories",
+   "planned": {"route":"POST /api/repositories","why":"今の口は、テストを組の並び (JSON) で受ける。今の画面は JSON の文をそのまま書かせている。平らな欄で 1 つ登録できる受け方が要る。"},
+   "input": {
+    "repository": {"type":"string","required":true,"from":["入力欄「プロジェクトの名前 (持ち主/名前)」"]},
+    "root_path": {"type":"string","maxLength":1000,"required":true,"from":["入力欄「置いてある場所 (全部の道)」"]},
+    "base_ref": {"type":"string","required":true,"from":["入力欄「土台の枝」"]},
+    "test_name": {"type":"string","maxLength":100,"required":true,"from":["入力欄「テストの名前」"]},
+    "test_command": {"type":"string","maxLength":260,"required":true,"from":["入力欄「動かすプログラム」"]},
+    "test_args": {"type":"string","required":true,"from":["入力欄「渡す引数 (1 行に 1 つ)」"]},
+    "test_timeout_sec": {"type":"integer","required":true,"from":["入力欄「待つ上限 (秒)」"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "parts": ["project-new"]
+  },
+  {
+   "op": "projects.add-test",
+   "level": "human",
+   "about": "登録したプロジェクトにテストを足す",
+   "route": "POST /api/repositories/:repository/test-cases",
+   "planned": {"route":"POST /api/repositories/:repository/test-cases","why":"今は登録をまるごと出し直す口しか無い。"},
+   "input": {
+    "repository": {"type":"string","required":true,"from":["入力欄「プロジェクト」"]},
+    "test_name": {"type":"string","maxLength":100,"required":true,"from":["入力欄「テストの名前」"]},
+    "test_command": {"type":"string","maxLength":260,"required":true,"from":["入力欄「動かすプログラム」"]},
+    "test_args": {"type":"string","required":true,"from":["入力欄「渡す引数 (1 行に 1 つ)」"]},
+    "test_timeout_sec": {"type":"integer","required":true,"from":["入力欄「待つ上限 (秒)」"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "parts": ["test-add"]
+  }
+ ],
+ "links": ["#projects","/settings"]
+}

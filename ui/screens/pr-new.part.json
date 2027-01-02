@@ -1,0 +1,43 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-new",
+  "title": "PR を出す所",
+  "own": true,
+  "emits": { "made": ["id"] },
+  "reads": { "projects": { "op": "projects.list" } },
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        {
+          "name": "repository",
+          "label": "プロジェクト",
+          "input": "select",
+          "required": true,
+          "optionsFrom": { "from": "$reads.projects.repositories", "value": "{repository}", "label": "{repository}" }
+        },
+        { "name": "title", "label": "題", "input": "text", "required": true, "max": 256, "hint": "日本語で書きます。" },
+        { "name": "head_ref", "label": "審査してほしい枝の名前", "input": "text", "required": true },
+        { "name": "author", "label": "出す人", "input": "text", "required": true, "value": "local", "max": 100 },
+        {
+          "name": "body",
+          "label": "内容",
+          "input": "textarea",
+          "required": true,
+          "value": "## 実装内容\n- \n\n## 受け入れ条件\n- ",
+          "hint": "「## 実装内容」と「## 受け入れ条件」の見出しが要ります。"
+        },
+        { "name": "fast_lane", "label": "優先の枠で審査する", "input": "checkbox", "hint": "すぐ試したい時だけにします。ほかの PR は後になります。" }
+      ],
+      "submit": {
+        "label": "PR を出して審査を始める",
+        "op": "prs.create",
+        "look": "main",
+        "confirm": "{$input.repository} の枝 {$input.head_ref} を「{$input.title}」として出し、審査を始めます。AI の審査が動くので、費用がかかります。",
+        "done": "出しました。",
+        "emit": { "event": "made", "with": { "id": "{$result.pullRequest.id}" } }
+      }
+    }
+  ]
+}

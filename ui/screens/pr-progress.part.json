@@ -1,0 +1,16 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-progress",
+  "title": "動いている審査の進み",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "body": [
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.reviewChain", "empty": false },
+      "title": "審査の進み",
+      "body": [{ "type": "part", "part": "review-steps", "with": { "chain": "{$reads.one.pullRequest.reviewChain}" } }]
+    }
+  ]
+}

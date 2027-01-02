@@ -1,0 +1,11 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "projects",
+  "title": "プロジェクト",
+  "needs": [{ "part": "project-list", "why": "登録してあるプロジェクトの版とテスト、整理の勧めを見ます。" }],
+  "body": [
+    { "type": "part", "part": "project-list", "on": { "open": { "go": "prs", "with": { "project": "{$event.project}", "state": "" } } } },
+    { "type": "link", "label": "プロジェクトを登録する", "go": "project-new" }
+  ]
+}

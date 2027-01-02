@@ -1,0 +1,28 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "test-flow",
+  "title": "テストの流れ",
+  "emits": { "open": ["id"] },
+  "reads": { "flow": { "op": "prs.test-flow" } },
+  "words": {
+    "check": { "queued": "順番待ち", "running": "審査中", "test_ok": "審査に合格", "action_required": "直しが要る", "failed": "審査の失敗" },
+    "mode": { "approved": "合格した物", "early": "審査の前に試せる物" }
+  },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.flow.products",
+      "key": "pullRequestId",
+      "empty": "テストを待っている物はありません。",
+      "group": { "by": "{qaMode}", "title": "{group|words:mode} ({size} 件)", "order": ["approved", "early"] },
+      "title": "{title}",
+      "badges": [
+        { "value": "{checkStatus|words:check}", "tone": "good", "when": { "path": "checkStatus", "is": "test_ok" } },
+        { "value": "{checkStatus|words:check}", "tone": "warn", "when": { "path": "checkStatus", "not": "test_ok" } }
+      ],
+      "lines": ["{repository} の {number} 番", "{updatedAt|ago}前に変わりました"],
+      "body": [{ "type": "link", "label": "開く", "emit": { "event": "open", "with": { "id": "{pullRequestId}" } } }]
+    }
+  ]
+}

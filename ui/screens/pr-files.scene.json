@@ -1,0 +1,29 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "pr-files",
+  "title": "PR で変わったファイル",
+  "state": { "id": "" },
+  "needs": [{ "part": "pr-files", "why": "どこが変わったかを見て、差分を読む所を選びます。" }],
+  "body": [
+    { "type": "link", "label": "PR の判断へ戻る", "go": "prs" },
+    { "type": "part", "part": "pr-head", "with": { "id": "{$state.id}" } },
+    {
+      "type": "row",
+      "body": [
+        { "type": "link", "label": "判断", "go": "pr", "with": { "id": "{$state.id}" } },
+        { "type": "link", "label": "審査の結果", "go": "pr-review", "with": { "id": "{$state.id}" } },
+        { "type": "link", "label": "テスト", "go": "pr-tests", "with": { "id": "{$state.id}" } },
+        { "type": "link", "label": "作りの解析", "go": "pr-analysis", "with": { "id": "{$state.id}" } },
+        { "type": "link", "label": "変わったファイル", "go": "pr-files", "with": { "id": "{$state.id}" } },
+        { "type": "link", "label": "記録", "go": "pr-log", "with": { "id": "{$state.id}" } }
+      ]
+    },
+    {
+      "type": "part",
+      "part": "pr-files",
+      "with": { "id": "{$state.id}" },
+      "on": { "open": { "go": "pr-diff", "with": { "id": "{$state.id}", "path": "{$event.path}" } } }
+    }
+  ]
+}

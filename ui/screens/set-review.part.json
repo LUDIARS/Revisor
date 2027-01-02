@@ -1,0 +1,120 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "set-review",
+  "title": "審査のしかた",
+  "own": true,
+  "reads": { "now": { "op": "settings.get" } },
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        {
+          "name": "anatomiaFolder",
+          "label": "作りの解析 (Anatomia) の場所",
+          "input": "text",
+          "value": "{$reads.now.settings.anatomiaFolder}",
+          "required": true
+        },
+        {
+          "name": "reviewScratchRoot",
+          "label": "審査で使う作業場所",
+          "input": "text",
+          "value": "{$reads.now.settings.reviewScratchRoot}",
+          "blank": "",
+          "hint": "空にすると、決まった場所を使います。"
+        },
+        {
+          "name": "fallbackReviewer",
+          "label": "会話の文脈が無い時に審査する AI",
+          "input": "select",
+          "value": "{$reads.now.settings.fallbackReviewer}",
+          "required": true,
+          "options": [{ "value": "codex-sol", "label": "Codex" }, { "value": "claude-opus", "label": "Claude" }]
+        },
+        {
+          "name": "oppositeModelReviewEnabled",
+          "label": "作った AI とは別の AI に審査させる",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.oppositeModelReviewEnabled}",
+          "required": true
+        },
+        {
+          "name": "forcedReviewModel",
+          "label": "審査する AI を固定する",
+          "input": "select",
+          "value": "{$reads.now.settings.forcedReviewModel}",
+          "blank": "",
+          "options": [{ "value": "opus", "label": "Claude Opus" }, { "value": "sol", "label": "Codex Sol" }],
+          "hint": "空なら固定しません。"
+        },
+        {
+          "name": "forcedReviewEffort",
+          "label": "考える深さを固定する",
+          "input": "select",
+          "value": "{$reads.now.settings.forcedReviewEffort}",
+          "blank": "",
+          "options": [{ "value": "low", "label": "浅く" }, { "value": "medium", "label": "ふつう" }, { "value": "high", "label": "深く" }],
+          "hint": "空なら、変わった量から決めます。"
+        },
+        {
+          "name": "anatomiaReviewGateEnabled",
+          "label": "作りの解析に通らない物は、審査の前に止める",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.anatomiaReviewGateEnabled}",
+          "required": true
+        },
+        {
+          "name": "largeReviewLineThreshold",
+          "label": "調べる AI と決める AI を分ける、変わった行の数",
+          "input": "number",
+          "value": "{$reads.now.settings.largeReviewLineThreshold}",
+          "required": true
+        },
+        {
+          "name": "multiDomainReviewThreshold",
+          "label": "深く考えさせる、またがる領域の数",
+          "input": "number",
+          "value": "{$reads.now.settings.multiDomainReviewThreshold}",
+          "required": true
+        },
+        {
+          "name": "planAdvisor",
+          "label": "審査の決め方",
+          "input": "select",
+          "value": "{$reads.now.settings.planAdvisor}",
+          "required": true,
+          "options": [{ "value": "none", "label": "決まりだけで決める" }, { "value": "augur", "label": "Augur に相談する" }, { "value": "reviewer", "label": "審査する AI に相談する" }]
+        },
+        {
+          "name": "augurFolder",
+          "label": "Augur の場所",
+          "input": "text",
+          "value": "{$reads.now.settings.augurFolder}",
+          "blank": "",
+          "hint": "Augur に相談する時に要ります。"
+        },
+        {
+          "name": "concordiaContextEnabled",
+          "label": "Concordia の会話を、審査の参考にする",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.concordiaContextEnabled}",
+          "required": true
+        }
+      ],
+      "submit": {
+        "label": "保存する",
+        "op": "settings.save",
+        "input": {
+          "workerCount": "{$reads.now.settings.workerCount}",
+          "securityScanEnabled": "{$reads.now.settings.securityScanEnabled}",
+          "securityFailOnSeverity": "{$reads.now.settings.securityFailOnSeverity}",
+          "securityMaxCostUsd": "{$reads.now.settings.securityMaxCostUsd}"
+        },
+        "look": "main",
+        "confirm": "審査のしかたを、入れた値に変えます。これから始まる全部の審査に効きます。",
+        "done": "保存しました。"
+      }
+    }
+  ]
+}

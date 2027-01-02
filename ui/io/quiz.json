@@ -1,0 +1,96 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "quiz",
+ "title": "クイズに答える",
+ "address": "#quiz",
+ "menu": false,
+ "own": true,
+ "state": {"id":""},
+ "needs": [{"part":"quiz-questions","why":"問題を読みます。"}],
+ "parts": ["quiz-answer","quiz-questions"],
+ "reads": [
+  {
+   "op": "quizzes.get",
+   "level": "read",
+   "about": "クイズ 1 つの問題",
+   "route": "GET /api/quizzes/:id",
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]}},
+   "output": {
+    "quiz.questions[].category": {"type":"string","enum":["design","implementation"],"text":"`design` `implementation`","required":false},
+    "quiz.questions[].choices": {"type":"array","text":"文字の並び","required":false},
+    "quiz.questions[].number": {"type":"integer","text":"整数","required":false},
+    "quiz.questions[].prompt": {"type":"string","text":"文字","required":false},
+    "quiz.title": {"type":"string","text":"文字","required":true}
+   },
+   "empty": ["問題がまだできていません。"],
+   "errors": {},
+   "note": "答えは返らない。問題ができていない時は `questions` が付かない。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["quiz-questions"]
+  },
+  {
+   "op": "quizzes.questions",
+   "level": "read",
+   "about": "クイズの問題を、選択肢に番号を付けて読む",
+   "route": "GET /api/quizzes/:id/questions",
+   "planned": {"route":"GET /api/quizzes/:id/questions","why":"今の答えは選択肢が文の並びで、番号を渡せない。自分が今どれを選んでいるかも返らない。"},
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]}},
+   "output": {
+    "questions[].category": {"type":"string","enum":["design","implementation"],"text":"`design` `implementation`","required":true},
+    "questions[].choices[].index": {"type":"integer","text":"整数","required":true},
+    "questions[].choices[].text": {"type":"string","text":"文字","required":true},
+    "questions[].chosen": {"type":"integer","text":"整数","required":false},
+    "questions[].number": {"type":"integer","text":"整数","required":true},
+    "questions[].prompt": {"type":"string","text":"文字","required":true}
+   },
+   "empty": [],
+   "errors": {},
+   "parts": ["quiz-answer"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "quizzes.choose",
+   "level": "write",
+   "about": "クイズの 1 問に答えを選ぶ",
+   "route": "PUT /api/quizzes/:id/draft/:number",
+   "planned": {"route":"PUT /api/quizzes/:id/draft/:number","why":"今の口 `POST /api/quizzes/:id/attempts` は、全部の問題の答えを番号の並びで 1 度に受ける。1 問ずつ選ぶ形が無い。"},
+   "input": {
+    "id": {"type":"string","required":true,"from":["{$props.id}"]},
+    "respondent": {"type":"string","maxLength":80,"required":true,"from":["{$state.who}"]},
+    "number": {"type":"integer","required":true,"from":["{$up.number}"]},
+    "choice": {"type":"integer","required":true,"from":["{index}"]}
+   },
+   "confirm": false,
+   "output": {},
+   "errors": {},
+   "parts": ["quiz-answer"]
+  },
+  {
+   "op": "quizzes.grade",
+   "level": "write",
+   "about": "選んだ答えを採点する",
+   "route": "POST /api/quizzes/:id/draft/grade",
+   "planned": {"route":"POST /api/quizzes/:id/draft/grade","why":"今の採点 (`POST /api/quizzes/:id/attempts`) は、選んだ物と正解を番号だけで返す。選択肢の文も一緒に要る。"},
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]},"respondent":{"type":"string","maxLength":80,"required":true,"from":["{$state.who}"]}},
+   "confirm": true,
+   "output": {
+    "result.byCategory.design.correct": {"type":"integer","text":"整数","required":true},
+    "result.byCategory.design.total": {"type":"integer","text":"整数","required":true},
+    "result.byCategory.implementation.correct": {"type":"integer","text":"整数","required":true},
+    "result.byCategory.implementation.total": {"type":"integer","text":"整数","required":true},
+    "result.correct": {"type":"integer","text":"整数","required":true},
+    "result.results[].answer_text": {"type":"string","text":"文字","required":true},
+    "result.results[].chosen_text": {"type":"string","text":"文字","required":true},
+    "result.results[].correct": {"type":"boolean","text":"真偽","required":true},
+    "result.results[].evidence": {"type":"array","text":"文字の並び","required":true},
+    "result.results[].explanation": {"type":"string","text":"文字","required":true},
+    "result.results[].number": {"type":"integer","text":"整数","required":true},
+    "result.retake": {"type":"boolean","text":"真偽","required":true},
+    "result.total": {"type":"integer","text":"整数","required":true}
+   },
+   "errors": {},
+   "parts": ["quiz-answer"]
+  }
+ ],
+ "links": ["#quizzes","/quizzes"]
+}

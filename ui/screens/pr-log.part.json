@@ -1,0 +1,35 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-log",
+  "title": "PR の記録",
+  "props": { "id": { "type": "text" } },
+  "state": { "event": "" },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "words": { "tone": { "bad": "bad", "warn": "warn", "ok": "good", "idle": "soft" } },
+  "body": [
+    {
+      "type": "filter",
+      "state": "event",
+      "label": "出す物",
+      "as": "buttons",
+      "all": "すべて",
+      "options": [
+        { "value": "review_passed", "label": "合格" },
+        { "value": "review_failed", "label": "失敗" },
+        { "value": "review_queued", "label": "やり直し" },
+        { "value": "merged", "label": "マージ" }
+      ]
+    },
+    {
+      "type": "list",
+      "from": "$reads.one.pullRequest.lifecycleEvents",
+      "key": "at",
+      "where": { "path": "event", "is": "{$state.event}" },
+      "sort": [{ "by": "at", "down": true }],
+      "empty": "当てはまる記録はありません。",
+      "title": "{message}",
+      "lines": [{ "value": "{at|datetime}", "tone": "{tone|words:tone}" }]
+    }
+  ]
+}

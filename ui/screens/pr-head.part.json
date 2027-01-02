@@ -1,0 +1,36 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-head",
+  "title": "PR の題と、今の判定",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "words": {
+    "tone": { "bad": "bad", "warn": "warn", "ok": "good", "idle": "soft" },
+    "check": { "queued": "順番待ち", "running": "審査中", "test_ok": "審査に合格", "action_required": "直しが要る", "failed": "審査の失敗" },
+    "state": { "open": "開いている", "merged": "マージ済み", "closed": "取り下げた" }
+  },
+  "body": [
+    {
+      "type": "section",
+      "title": "{$reads.one.pullRequest.title}",
+      "body": [
+        {
+          "type": "row",
+          "body": [
+            { "type": "text", "value": "{$reads.one.pullRequest.decision.label}", "tone": "{$reads.one.pullRequest.decision.tone|words:tone}" },
+            { "type": "text", "value": "{$reads.one.pullRequest.status|words:state}", "tone": "soft" },
+            { "type": "text", "value": "{$reads.one.pullRequest.checkStatus|words:check}", "tone": "soft" }
+          ]
+        },
+        { "type": "text", "value": "{$reads.one.pullRequest.repository} の {$reads.one.pullRequest.number} 番", "tone": "soft" },
+        {
+          "type": "text",
+          "when": { "path": "$reads.one.pullRequest.mergeError", "empty": false },
+          "value": "マージできませんでした: {$reads.one.pullRequest.mergeError}",
+          "tone": "bad"
+        }
+      ]
+    }
+  ]
+}

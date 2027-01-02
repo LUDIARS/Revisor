@@ -1,0 +1,52 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "pr-files",
+ "title": "PR で変わったファイル",
+ "address": "#pr-files",
+ "menu": false,
+ "own": false,
+ "state": {"id":""},
+ "needs": [{"part":"pr-files","why":"どこが変わったかを見て、差分を読む所を選びます。"}],
+ "parts": ["pr-files","pr-head"],
+ "reads": [
+  {
+   "op": "prs.get",
+   "level": "read",
+   "about": "PR 1 件の、判定と審査の結果の全部",
+   "route": "GET /api/local-prs/:id",
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]}},
+   "output": {
+    "pullRequest.checkStatus": {"type":"string","enum":["queued","running","test_ok","action_required","failed"],"text":"`queued` `running` `test_ok` `action_required` `failed`","required":true},
+    "pullRequest.decision.label": {"type":"string","text":"文字","required":true},
+    "pullRequest.decision.tone": {"type":"string","enum":["bad","warn","ok","idle"],"text":"`bad` `warn` `ok` `idle`","required":true},
+    "pullRequest.mergeError": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "pullRequest.number": {"type":"integer","text":"整数","required":true},
+    "pullRequest.repository": {"type":"string","text":"文字","required":true},
+    "pullRequest.status": {"type":"string","enum":["open","merged","closed"],"text":"`open` `merged` `closed`","required":true},
+    "pullRequest.title": {"type":"string","text":"文字","required":true}
+   },
+   "empty": [],
+   "errors": {},
+   "note": "`reviewChain` は C++ 版だけが、審査が動いている間だけ返す。審査が終わるまでは、結果の多くが空。見つからない時は 404。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-head"]
+  },
+  {
+   "op": "prs.files",
+   "level": "read",
+   "about": "PR で変わったファイルの一覧",
+   "route": "GET /api/local-prs/:id/files",
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]}},
+   "output": {
+    "files[].path": {"type":"string","text":"文字","required":true},
+    "files[].previousPath": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "files[].status": {"type":"string","enum":["added","deleted","renamed","copied","modified"],"text":"`added` `deleted` `renamed` `copied` `modified`","required":true}
+   },
+   "empty": ["変わったファイルはありません。"],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-files"]
+  }
+ ],
+ "acts": [],
+ "links": ["#pr","#pr-analysis","#pr-diff","#pr-files","#pr-log","#pr-review","#pr-tests","#prs"]
+}

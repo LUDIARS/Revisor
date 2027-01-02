@@ -1,0 +1,37 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "set-keys",
+  "title": "鍵の様子",
+  "own": true,
+  "reads": { "now": { "op": "settings.get" } },
+  "body": [
+    {
+      "type": "detail",
+      "rows": [
+        { "label": "手元の道具が使う鍵", "value": [{ "when": { "path": "$reads.now.workflowTokenConfigured", "is": true }, "value": "入っています" }, "まだ入っていません"] },
+        { "label": "GitHub につなぐ鍵", "value": [{ "when": { "path": "$reads.now.githubAppConfigured", "is": true }, "value": "入っています" }, "まだ入っていません"] }
+      ]
+    },
+    { "type": "link", "label": "今の画面で鍵を入れる", "screen": "/settings" },
+    {
+      "type": "action",
+      "when": { "path": "$reads.now.githubAppConfigured", "is": true },
+      "label": "GitHub につなぐ鍵を消す",
+      "op": "settings.remove-github",
+      "input": {
+        "anatomiaFolder": "{$reads.now.settings.anatomiaFolder}",
+        "fallbackReviewer": "{$reads.now.settings.fallbackReviewer}",
+        "workerCount": "{$reads.now.settings.workerCount}",
+        "concordiaContextEnabled": "{$reads.now.settings.concordiaContextEnabled}",
+        "securityScanEnabled": "{$reads.now.settings.securityScanEnabled}",
+        "securityFailOnSeverity": "{$reads.now.settings.securityFailOnSeverity}",
+        "securityMaxCostUsd": "{$reads.now.settings.securityMaxCostUsd}",
+        "removeGitHubApp": true
+      },
+      "look": "danger",
+      "confirm": "GitHub につなぐ鍵を消します。入れ直すまで、GitHub へ公開できません。",
+      "done": "消しました。"
+    }
+  ]
+}

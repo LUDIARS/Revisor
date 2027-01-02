@@ -1,0 +1,74 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "settings-review",
+ "title": "審査のしかたの設定",
+ "address": "#settings-review",
+ "menu": false,
+ "own": true,
+ "state": {},
+ "needs": [{"part":"set-review","why":"どの AI が、どう審査するかを決めます。"}],
+ "parts": ["set-review"],
+ "reads": [
+  {
+   "op": "settings.get",
+   "level": "read",
+   "about": "審査の設定",
+   "route": "GET /api/settings",
+   "input": {},
+   "output": {
+    "settings.anatomiaFolder": {"type":"string","text":"文字","required":true},
+    "settings.anatomiaReviewGateEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.augurFolder": {"type":"string","text":"文字","required":true},
+    "settings.concordiaContextEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"text":"`codex-sol` `claude-opus`","required":true},
+    "settings.forcedReviewEffort": {"type":"string","enum":["","low","medium","high"],"text":"`` `low` `medium` `high`","required":true},
+    "settings.forcedReviewModel": {"type":"string","enum":["","opus","sol"],"text":"`` `opus` `sol`","required":true},
+    "settings.largeReviewLineThreshold": {"type":"integer","text":"整数","required":true},
+    "settings.multiDomainReviewThreshold": {"type":"integer","text":"整数","required":true},
+    "settings.oppositeModelReviewEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.planAdvisor": {"type":"string","enum":["none","augur","reviewer"],"text":"`none` `augur` `reviewer`","required":true},
+    "settings.reviewScratchRoot": {"type":"string","text":"文字","required":true},
+    "settings.securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"text":"`critical` `high` `medium` `low`","required":true},
+    "settings.securityMaxCostUsd": {"type":"number","text":"数","required":true},
+    "settings.securityScanEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.workerCount": {"type":"integer","text":"整数","required":true}
+   },
+   "empty": [],
+   "errors": {},
+   "note": "鍵は値を返さず、入っているかだけを返す。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-review"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "settings.save",
+   "level": "human",
+   "about": "審査の設定を変える",
+   "route": "PUT /api/settings",
+   "input": {
+    "anatomiaFolder": {"type":"string","required":true,"from":["入力欄「作りの解析 (Anatomia) の場所」"]},
+    "reviewScratchRoot": {"type":"string","required":false,"from":["入力欄「審査で使う作業場所」"]},
+    "fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"required":true,"from":["入力欄「会話の文脈が無い時に審査する AI」"]},
+    "oppositeModelReviewEnabled": {"type":"boolean","required":false,"from":["入力欄「作った AI とは別の AI に審査させる」"]},
+    "forcedReviewModel": {"type":"string","enum":["","opus","sol"],"required":false,"from":["入力欄「審査する AI を固定する」"]},
+    "forcedReviewEffort": {"type":"string","enum":["","low","medium","high"],"required":false,"from":["入力欄「考える深さを固定する」"]},
+    "anatomiaReviewGateEnabled": {"type":"boolean","required":false,"from":["入力欄「作りの解析に通らない物は、審査の前に止める」"]},
+    "largeReviewLineThreshold": {"type":"integer","required":false,"from":["入力欄「調べる AI と決める AI を分ける、変わった行の数」"]},
+    "multiDomainReviewThreshold": {"type":"integer","required":false,"from":["入力欄「深く考えさせる、またがる領域の数」"]},
+    "planAdvisor": {"type":"string","enum":["none","augur","reviewer"],"required":false,"from":["入力欄「審査の決め方」"]},
+    "augurFolder": {"type":"string","required":false,"from":["入力欄「Augur の場所」"]},
+    "concordiaContextEnabled": {"type":"boolean","required":false,"from":["入力欄「Concordia の会話を、審査の参考にする」"]},
+    "workerCount": {"type":"integer","required":true,"from":["{$reads.now.settings.workerCount}"]},
+    "securityScanEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.securityScanEnabled}"]},
+    "securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"required":false,"from":["{$reads.now.settings.securityFailOnSeverity}"]},
+    "securityMaxCostUsd": {"type":"number","required":false,"from":["{$reads.now.settings.securityMaxCostUsd}"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "送らない項目は今のまま。ただし `concordiaContextEnabled` `securityScanEnabled` `securityFailOnSeverity` `securityMaxCostUsd` は、送らないと初めの値に戻る。だから宣言は、画面に出さない時もこの 4 つの今の値を一緒に送る。`anatomiaFolder` `fallbackReviewer` `workerCount` は必ず要る。鍵の項目も同じ口が受けるが、ここには書かない。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-review"]
+  }
+ ],
+ "links": ["#settings"]
+}

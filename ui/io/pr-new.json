@@ -1,0 +1,47 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "pr-new",
+ "title": "PR を出す",
+ "address": "#pr-new",
+ "menu": false,
+ "own": true,
+ "state": {},
+ "needs": [{"part":"pr-new","why":"手元の枝を、審査に出します。"}],
+ "parts": ["pr-new"],
+ "reads": [
+  {
+   "op": "projects.list",
+   "level": "read",
+   "about": "登録したプロジェクトの一覧",
+   "route": "GET /api/repositories",
+   "input": {},
+   "output": {"repositories":{"type":"array","text":"並び","required":true},"repositories[].repository":{"type":"string","text":"文字","required":true}},
+   "empty": [],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-new"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "prs.create",
+   "level": "human",
+   "about": "PR を登録し、審査を始める",
+   "route": "POST /api/local-prs",
+   "input": {
+    "repository": {"type":"string","required":true,"from":["入力欄「プロジェクト」"]},
+    "title": {"type":"string","maxLength":256,"required":true,"from":["入力欄「題」"]},
+    "head_ref": {"type":"string","required":true,"from":["入力欄「審査してほしい枝の名前」"]},
+    "author": {"type":"string","maxLength":100,"required":false,"from":["入力欄「出す人」"]},
+    "body": {"type":"string","maxLength":65536,"required":true,"from":["入力欄「内容」"]},
+    "fast_lane": {"type":"boolean","required":false,"from":["入力欄「優先の枠で審査する」"]}
+   },
+   "confirm": true,
+   "output": {"pullRequest.id":{"type":"string","text":"文字","required":true}},
+   "errors": {},
+   "note": "題と本文は日本語が要る。本文には「## 実装内容」と「## 受け入れ条件」の見出しが要る。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-new"]
+  }
+ ],
+ "links": ["#pr","#prs"]
+}

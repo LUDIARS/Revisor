@@ -1,0 +1,12 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "pr-diff",
+  "title": "PR の差分",
+  "state": { "id": "", "path": "" },
+  "needs": [{ "part": "file-diff", "why": "変わった行を、前と後で見比べます。" }],
+  "body": [
+    { "type": "link", "label": "ファイルの一覧へ戻る", "go": "pr-files", "with": { "id": "{$state.id}" } },
+    { "type": "part", "part": "file-diff", "with": { "id": "{$state.id}", "path": "{$state.path}" } }
+  ]
+}

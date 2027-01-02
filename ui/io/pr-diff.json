@@ -1,0 +1,27 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "pr-diff",
+ "title": "PR の差分",
+ "address": "#pr-diff",
+ "menu": false,
+ "own": false,
+ "state": {"id":"","path":""},
+ "needs": [{"part":"file-diff","why":"変わった行を、前と後で見比べます。"}],
+ "parts": ["file-diff"],
+ "reads": [
+  {
+   "op": "prs.diff",
+   "level": "read",
+   "about": "変わったファイル 1 つの差分",
+   "route": "GET /api/local-prs/:id/diff",
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]},"path":{"type":"string","required":true,"from":["{$props.path}"]}},
+   "output": {"diff":{"type":"string","text":"文字","required":true}},
+   "empty": [],
+   "errors": {},
+   "note": "一覧に無い道は断る。長さの上限は無い。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["file-diff"]
+  }
+ ],
+ "acts": [],
+ "links": ["#pr-files"]
+}

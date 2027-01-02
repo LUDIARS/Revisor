@@ -1,0 +1,43 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "pr-tests",
+ "title": "PR のテスト",
+ "address": "#pr-tests",
+ "menu": false,
+ "own": false,
+ "state": {"id":""},
+ "needs": [{"part":"pr-tests","why":"失敗したテストと、その出力を読みます。"}],
+ "parts": ["pr-head","pr-tests"],
+ "reads": [
+  {
+   "op": "prs.get",
+   "level": "read",
+   "about": "PR 1 件の、判定と審査の結果の全部",
+   "route": "GET /api/local-prs/:id",
+   "input": {"id":{"type":"string","required":true,"from":["{$props.id}"]}},
+   "output": {
+    "pullRequest.checkStatus": {"type":"string","enum":["queued","running","test_ok","action_required","failed"],"text":"`queued` `running` `test_ok` `action_required` `failed`","required":true},
+    "pullRequest.ci[].durationMs": {"type":"number","text":"数","required":false},
+    "pullRequest.ci[].exitCode": {"type":["integer","null"],"text":"整数 (空あり)","required":false},
+    "pullRequest.ci[].name": {"type":"string","text":"文字","required":false},
+    "pullRequest.ci[].output.text": {"type":"string","text":"文字","required":false},
+    "pullRequest.ci[].output.truncated": {"type":"boolean","text":"真偽","required":false},
+    "pullRequest.ci[].reason": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "pullRequest.ci[].status": {"type":"string","enum":["passed","failed","skipped"],"text":"`passed` `failed` `skipped`","required":false},
+    "pullRequest.decision.label": {"type":"string","text":"文字","required":true},
+    "pullRequest.decision.tone": {"type":"string","enum":["bad","warn","ok","idle"],"text":"`bad` `warn` `ok` `idle`","required":true},
+    "pullRequest.mergeError": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "pullRequest.number": {"type":"integer","text":"整数","required":true},
+    "pullRequest.repository": {"type":"string","text":"文字","required":true},
+    "pullRequest.status": {"type":"string","enum":["open","merged","closed"],"text":"`open` `merged` `closed`","required":true},
+    "pullRequest.title": {"type":"string","text":"文字","required":true}
+   },
+   "empty": ["テストの結果はまだありません。"],
+   "errors": {},
+   "note": "`reviewChain` は C++ 版だけが、審査が動いている間だけ返す。審査が終わるまでは、結果の多くが空。見つからない時は 404。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-head","pr-tests"]
+  }
+ ],
+ "acts": [],
+ "links": ["#pr","#pr-analysis","#pr-files","#pr-log","#pr-review","#pr-tests","#prs"]
+}

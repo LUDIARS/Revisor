@@ -1,0 +1,27 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "test-add",
+  "title": "テストを足す所",
+  "own": true,
+  "reads": { "list": { "op": "projects.list" } },
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        {
+          "name": "repository",
+          "label": "プロジェクト",
+          "input": "select",
+          "required": true,
+          "optionsFrom": { "from": "$reads.list.repositories", "value": "{repository}", "label": "{repository}" }
+        },
+        { "name": "test_name", "label": "テストの名前", "input": "text", "required": true, "max": 100 },
+        { "name": "test_command", "label": "動かすプログラム", "input": "text", "required": true, "max": 260 },
+        { "name": "test_args", "label": "渡す引数 (1 行に 1 つ)", "input": "textarea", "required": true },
+        { "name": "test_timeout_sec", "label": "待つ上限 (秒)", "input": "number", "required": true, "value": 600 }
+      ],
+      "submit": { "label": "足す", "op": "projects.add-test", "confirm": "{$input.repository} の審査で、これから {$input.test_command} も動かします。", "done": "足しました。" }
+    }
+  ]
+}

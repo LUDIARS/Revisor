@@ -1,0 +1,11 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "test-flow",
+  "title": "テストの流れ",
+  "needs": [{ "part": "test-flow", "why": "今、手で試せる物を選びます。" }],
+  "body": [
+    { "type": "link", "label": "PR の判断へ戻る", "go": "prs" },
+    { "type": "part", "part": "test-flow", "on": { "open": { "go": "pr", "with": { "id": "{$event.id}" } } } }
+  ]
+}

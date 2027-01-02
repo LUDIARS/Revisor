@@ -1,0 +1,30 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "prs",
+  "title": "PR の判断",
+  "state": { "project": "", "state": "needs_human" },
+  "needs": [{ "part": "pr-list", "why": "自分が判断しないと進まない PR を、先に見つけます。" }],
+  "body": [
+    {
+      "type": "part",
+      "part": "pr-filter",
+      "with": { "project": "{$state.project}", "state": "{$state.state}" },
+      "on": { "changed": { "go": "prs", "with": { "project": "{$event.project}", "state": "{$event.state}" } } }
+    },
+    {
+      "type": "part",
+      "part": "pr-list",
+      "with": { "project": "{$state.project}", "state": "{$state.state}", "status": "open" },
+      "on": { "open": { "go": "pr", "with": { "id": "{$event.id}" } } }
+    },
+    {
+      "type": "row",
+      "body": [
+        { "type": "link", "label": "PR を出す", "go": "pr-new" },
+        { "type": "link", "label": "テストの流れ", "go": "test-flow" },
+        { "type": "link", "label": "終わった PR", "go": "prs-done" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "work",
+ "title": "審査の待ち行列",
+ "address": "#work",
+ "menu": true,
+ "own": false,
+ "state": {},
+ "needs": [{"part":"work-pools","why":"審査が進んでいるか、どの工程で詰まっているかを見ます。"},{"part":"work-jobs","why":"自分の PR が何番目かを見ます。"}],
+ "parts": ["work-jobs","work-pools"],
+ "reads": [
+  {
+   "op": "work.state",
+   "level": "read",
+   "about": "審査を受け持つ働き手の、工程ごとの様子",
+   "route": "GET /api/review-work",
+   "input": {},
+   "output": {
+    "workers.queues[].id": {"type":"string","text":"文字","required":true},
+    "workers.queues[].label": {"type":"string","text":"文字","required":true},
+    "workers.queues[].queued": {"type":"array","text":"並び","required":false},
+    "workers.queues[].queuedCount": {"type":"integer","text":"整数","required":false},
+    "workers.queues[].queued[].id": {"type":"string","text":"文字","required":false},
+    "workers.queues[].queued[].localPrId": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "workers.queues[].queued[].number": {"type":["integer","null"],"text":"整数 (空あり)","required":false},
+    "workers.queues[].queued[].repository": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "workers.queues[].queued[].reviewLane": {"type":"string","enum":["standard","fast"],"text":"`standard` `fast`","required":false},
+    "workers.queues[].running": {"type":"array","text":"並び","required":false},
+    "workers.queues[].running[].id": {"type":"string","text":"文字","required":false},
+    "workers.queues[].running[].localPrId": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "workers.queues[].running[].number": {"type":["integer","null"],"text":"整数 (空あり)","required":false},
+    "workers.queues[].running[].repository": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "workers.queues[].workers.idle": {"type":"integer","text":"整数","required":true},
+    "workers.queues[].workers.running": {"type":"integer","text":"整数","required":true}
+   },
+   "empty": ["働き手はまだ動いていません。"],
+   "errors": {},
+   "note": "`progress` は、C++ 版ではいつも空。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["work-pools"]
+  },
+  {
+   "op": "work.jobs",
+   "level": "read",
+   "about": "審査の順番待ちと、済んだ審査の記録",
+   "route": "GET /api/jobs",
+   "input": {},
+   "output": {
+    "jobs[].error": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "jobs[].id": {"type":"string","text":"文字","required":true},
+    "jobs[].localPrId": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "jobs[].request.number": {"type":["integer","null"],"text":"整数 (空あり)","required":false},
+    "jobs[].request.repository": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "jobs[].reviewLane": {"type":["string","null"],"enum":["standard","fast",null],"text":"`standard` `fast` (空あり)","required":true},
+    "jobs[].status": {"type":"string","enum":["queued","running","completed","failed"],"text":"`queued` `running` `completed` `failed`","required":true},
+    "jobs[].updatedAt": {"type":"string","text":"ISO 8601 の時刻","required":true},
+    "lanes.fast": {"type":"integer","text":"整数","required":true},
+    "lanes.standard": {"type":"integer","text":"整数","required":true},
+    "queued": {"type":"integer","text":"整数","required":true},
+    "running": {"type":"integer","text":"整数","required":true}
+   },
+   "empty": ["審査はありません。"],
+   "errors": {},
+   "note": "済んだ物も返り、件数の上限は無い。新しい順。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["work-jobs"]
+  }
+ ],
+ "acts": [],
+ "links": ["#pr"]
+}

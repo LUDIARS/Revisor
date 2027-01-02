@@ -1,0 +1,566 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/LUDIARS/AIFormat/blob/main/examples/screen/declarative-ui.schema.json",
+  "title": "宣言的UI (ludiars-ui/1)",
+  "description": "1 つのファイルの形。正本は FORMAT_SCREEN.md。宣言どうしと操作の一覧との食い違いは check.mjs が見る。",
+  "oneOf": [{ "$ref": "#/$defs/app" }, { "$ref": "#/$defs/scene" }, { "$ref": "#/$defs/part" }, { "$ref": "#/$defs/operations" }],
+  "$defs": {
+    "text": {
+      "description": "文字か、場合分けの並び。{道|変換} の印を使える",
+      "anyOf": [
+        { "type": "string" },
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["when", "value"],
+                "properties": { "when": { "$ref": "#/$defs/when" }, "value": { "$ref": "#/$defs/text" } }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "when": {
+      "description": "条件。並びは全部、any はどれか",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+            "is": { "type": ["string", "number", "boolean", "null"] },
+            "not": { "type": ["string", "number", "boolean", "null"] },
+            "in": { "type": "array", "items": {} },
+            "notIn": { "type": "array", "items": {} },
+            "has": { "type": "string" },
+            "empty": { "type": "boolean" }
+          },
+          "oneOf": [
+            { "required": ["is"] },
+            { "required": ["not"] },
+            { "required": ["in"] },
+            { "required": ["notIn"] },
+            { "required": ["has"] },
+            { "required": ["empty"] }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["any"],
+          "properties": { "any": { "type": "array", "items": { "$ref": "#/$defs/when" }, "minItems": 1 } }
+        },
+        { "type": "array", "items": { "$ref": "#/$defs/when" } }
+      ]
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": { "value": { "$ref": "#/$defs/text" }, "tone": { "$ref": "#/$defs/text" }, "when": { "$ref": "#/$defs/when" } }
+    },
+    "sort": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["by"],
+        "properties": {
+          "by": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+          "order": { "type": "array", "items": {} },
+          "down": { "type": "boolean" }
+        }
+      }
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["value", "label"],
+        "properties": { "value": { "type": "string" }, "label": { "type": "string" } }
+      }
+    },
+    "optionsFrom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "value"],
+      "properties": {
+        "from": {
+          "anyOf": [
+            { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+            { "type": "array", "items": { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" }, "minItems": 1 }
+          ]
+        },
+        "value": { "type": "string" },
+        "label": { "type": "string" }
+      }
+    },
+    "emit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event"],
+      "properties": { "event": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" }, "with": { "type": "object" } }
+    },
+    "on": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "set": { "type": "object", "additionalProperties": false, "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "type": "string" } } },
+        "go": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "with": { "type": "object" },
+        "emit": { "$ref": "#/$defs/emit" }
+      },
+      "anyOf": [{ "required": ["set"] }, { "required": ["go"] }, { "required": ["emit"] }]
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "input"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "label": { "$ref": "#/$defs/text" },
+        "input": { "enum": ["text", "textarea", "number", "select", "checks", "checkbox", "datetime", "date"] },
+        "required": { "type": "boolean" },
+        "max": { "type": "integer", "minimum": 1 },
+        "value": {},
+        "options": { "$ref": "#/$defs/options" },
+        "optionsFrom": { "$ref": "#/$defs/optionsFrom" },
+        "hint": { "$ref": "#/$defs/text" },
+        "when": { "$ref": "#/$defs/when" },
+        "blank": {}
+      }
+    },
+    "body": { "type": "array", "items": { "$ref": "#/$defs/element" } },
+    "element": {
+      "description": "パーツの中身。シーンに直に置けるのは part section grid row fold text link だけ (検査が見る)",
+      "anyOf": [
+        { "$ref": "#/$defs/element-text" },
+        { "$ref": "#/$defs/element-stat" },
+        { "$ref": "#/$defs/element-list" },
+        { "$ref": "#/$defs/element-table" },
+        { "$ref": "#/$defs/element-detail" },
+        { "$ref": "#/$defs/element-steps" },
+        { "$ref": "#/$defs/element-section" },
+        { "$ref": "#/$defs/element-grid" },
+        { "$ref": "#/$defs/element-row" },
+        { "$ref": "#/$defs/element-fold" },
+        { "$ref": "#/$defs/element-filter" },
+        { "$ref": "#/$defs/element-action" },
+        { "$ref": "#/$defs/element-form" },
+        { "$ref": "#/$defs/element-link" },
+        { "$ref": "#/$defs/element-part" },
+        { "$ref": "#/$defs/element-custom" }
+      ]
+    },
+    "element-text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "value"],
+      "properties": { "type": { "const": "text" }, "when": { "$ref": "#/$defs/when" }, "value": { "$ref": "#/$defs/text" }, "tone": { "$ref": "#/$defs/text" } }
+    },
+    "element-stat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "label", "value"],
+      "properties": {
+        "type": { "const": "stat" },
+        "when": { "$ref": "#/$defs/when" },
+        "label": { "$ref": "#/$defs/text" },
+        "value": { "$ref": "#/$defs/text" },
+        "tone": { "$ref": "#/$defs/text" }
+      }
+    },
+    "element-list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "key", "title"],
+      "properties": {
+        "type": { "const": "list" },
+        "when": { "$ref": "#/$defs/when" },
+        "from": {
+          "anyOf": [
+            { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+            { "type": "array", "items": { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" }, "minItems": 1 }
+          ]
+        },
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+        "where": { "$ref": "#/$defs/when" },
+        "sort": { "$ref": "#/$defs/sort" },
+        "group": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["by", "title"],
+          "properties": { "by": { "type": "string" }, "title": { "$ref": "#/$defs/text" }, "order": { "type": "array", "items": { "type": "string" } } }
+        },
+        "limit": { "type": "integer", "minimum": 1 },
+        "empty": { "$ref": "#/$defs/text" },
+        "title": { "$ref": "#/$defs/text" },
+        "badges": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+        "lines": { "type": "array", "items": { "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/line" }] } },
+        "body": { "$ref": "#/$defs/body" }
+      }
+    },
+    "element-table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "key", "columns"],
+      "properties": {
+        "type": { "const": "table" },
+        "when": { "$ref": "#/$defs/when" },
+        "from": {
+          "anyOf": [
+            { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+            { "type": "array", "items": { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" }, "minItems": 1 }
+          ]
+        },
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+        "where": { "$ref": "#/$defs/when" },
+        "sort": { "$ref": "#/$defs/sort" },
+        "limit": { "type": "integer", "minimum": 1 },
+        "empty": { "$ref": "#/$defs/text" },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": { "label": { "$ref": "#/$defs/text" }, "value": { "$ref": "#/$defs/text" } }
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "element-detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "rows"],
+      "properties": {
+        "type": { "const": "detail" },
+        "when": { "$ref": "#/$defs/when" },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": { "label": { "$ref": "#/$defs/text" }, "value": { "$ref": "#/$defs/text" }, "when": { "$ref": "#/$defs/when" } }
+          }
+        }
+      }
+    },
+    "element-steps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "label", "at"],
+      "properties": {
+        "type": { "const": "steps" },
+        "when": { "$ref": "#/$defs/when" },
+        "from": {
+          "anyOf": [
+            { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" },
+            { "type": "array", "items": { "type": "string", "pattern": "^\\$?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" }, "minItems": 1 }
+          ]
+        },
+        "label": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/text" }
+      }
+    },
+    "element-section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "body"],
+      "properties": { "type": { "const": "section" }, "when": { "$ref": "#/$defs/when" }, "title": { "$ref": "#/$defs/text" }, "body": { "$ref": "#/$defs/body" } }
+    },
+    "element-grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "columns", "body"],
+      "properties": {
+        "type": { "const": "grid" },
+        "when": { "$ref": "#/$defs/when" },
+        "columns": { "type": "integer", "minimum": 1 },
+        "body": { "$ref": "#/$defs/body" }
+      }
+    },
+    "element-row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "body"],
+      "properties": { "type": { "const": "row" }, "when": { "$ref": "#/$defs/when" }, "body": { "$ref": "#/$defs/body" } }
+    },
+    "element-fold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title", "body"],
+      "properties": { "type": { "const": "fold" }, "when": { "$ref": "#/$defs/when" }, "title": { "$ref": "#/$defs/text" }, "body": { "$ref": "#/$defs/body" } }
+    },
+    "element-filter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "state", "label"],
+      "properties": {
+        "type": { "const": "filter" },
+        "when": { "$ref": "#/$defs/when" },
+        "state": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+        "label": { "$ref": "#/$defs/text" },
+        "as": { "enum": ["buttons", "select", "text"] },
+        "options": { "$ref": "#/$defs/options" },
+        "optionsFrom": { "$ref": "#/$defs/optionsFrom" },
+        "all": { "$ref": "#/$defs/text" },
+        "emit": { "$ref": "#/$defs/emit" }
+      }
+    },
+    "element-action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "label", "op"],
+      "properties": {
+        "type": { "const": "action" },
+        "when": { "$ref": "#/$defs/when" },
+        "label": { "$ref": "#/$defs/text" },
+        "op": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$" },
+        "input": { "type": "object" },
+        "look": { "enum": ["plain", "main", "danger"] },
+        "confirm": { "$ref": "#/$defs/text" },
+        "done": { "$ref": "#/$defs/text" },
+        "show": { "$ref": "#/$defs/body" },
+        "screen": { "type": "string", "pattern": "^/(?!/)" },
+        "emit": { "$ref": "#/$defs/emit" }
+      }
+    },
+    "element-form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "fields", "submit"],
+      "properties": {
+        "type": { "const": "form" },
+        "when": { "$ref": "#/$defs/when" },
+        "title": { "$ref": "#/$defs/text" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" }, "minItems": 1 },
+        "submit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "op"],
+          "properties": {
+            "label": { "$ref": "#/$defs/text" },
+            "op": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$" },
+            "input": { "type": "object" },
+            "look": { "enum": ["plain", "main", "danger"] },
+            "confirm": { "$ref": "#/$defs/text" },
+            "done": { "$ref": "#/$defs/text" },
+            "show": { "$ref": "#/$defs/body" },
+            "screen": { "type": "string", "pattern": "^/(?!/)" },
+            "emit": { "$ref": "#/$defs/emit" }
+          }
+        }
+      }
+    },
+    "element-link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "label"],
+      "properties": {
+        "type": { "const": "link" },
+        "when": { "$ref": "#/$defs/when" },
+        "label": { "$ref": "#/$defs/text" },
+        "go": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "with": { "type": "object" },
+        "emit": { "$ref": "#/$defs/emit" },
+        "screen": { "type": "string", "pattern": "^/(?!/)" },
+        "to": { "type": "string" }
+      },
+      "oneOf": [{ "required": ["go"] }, { "required": ["emit"] }, { "required": ["screen"] }, { "required": ["to"] }]
+    },
+    "element-part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "part"],
+      "properties": {
+        "type": { "const": "part" },
+        "when": { "$ref": "#/$defs/when" },
+        "part": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "with": { "type": "object" },
+        "on": { "type": "object", "additionalProperties": false, "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "$ref": "#/$defs/on" } } }
+      }
+    },
+    "element-custom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "draw"],
+      "properties": {
+        "type": { "const": "custom" },
+        "when": { "$ref": "#/$defs/when" },
+        "draw": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "with": { "type": "object" }
+      }
+    },
+    "state": {
+      "description": "値の名前と、初めの値 (文字)。パーツでは {$props.名前} を使える",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "type": "string" } }
+    },
+    "prop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "enum": ["text", "number", "flag", "object", "list"] }, "default": {}, "about": { "type": "string" } }
+    },
+    "read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$" },
+        "input": { "type": "object" },
+        "follow": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["items", "id", "send", "next", "continued"],
+          "properties": {
+            "items": { "type": "string", "minLength": 1 },
+            "id": { "type": "string", "minLength": 1 },
+            "send": { "type": "string", "minLength": 1 },
+            "next": { "type": "string", "minLength": 1 },
+            "continued": { "type": "string", "minLength": 1 },
+            "more": { "type": "string", "minLength": 1 },
+            "keep": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "words": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "type": "object", "additionalProperties": { "type": "string" } } }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "about", "input"],
+      "properties": {
+        "level": { "enum": ["read", "write", "human"] },
+        "about": { "type": "string", "minLength": 1 },
+        "input": { "$ref": "#/$defs/shape" },
+        "output": { "$ref": "#/$defs/shape" }
+      }
+    },
+    "shape": {
+      "description": "操作の入力と答え。JSON Schema のうち、ここに書いた語だけを使う",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["object", "array", "string", "integer", "number", "boolean", ["array", "null"], ["string", "null"], ["integer", "null"], ["number", "null"], ["boolean", "null"]] },
+        "description": { "type": "string" },
+        "properties": { "type": "object", "additionalProperties": { "$ref": "#/$defs/shape" } },
+        "required": { "type": "array", "items": { "type": "string" } },
+        "additionalProperties": { "type": "boolean" },
+        "enum": { "type": "array", "items": {}, "minItems": 1 },
+        "items": { "$ref": "#/$defs/shape" },
+        "minLength": { "type": "integer", "minimum": 0 },
+        "maxLength": { "type": "integer", "minimum": 0 },
+        "minItems": { "type": "integer", "minimum": 0 },
+        "maxItems": { "type": "integer", "minimum": 0 },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "kind", "name", "service", "contract", "title", "scenes"],
+      "properties": {
+        "format": { "const": "ludiars-ui/1" },
+        "kind": { "const": "app" },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "service": { "type": "string", "minLength": 1 },
+        "contract": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "scenes": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "minItems": 1 },
+        "swap": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[a-z][a-z0-9-]*$": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } }
+        },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^(bg|bg-surface|bg-surface-2|text|text-muted|border|accent|accent-hover|on-accent|green|orange|red|radius|radius-sm)$": { "type": "string", "pattern": "^(#[0-9a-fA-F]{3,8}|[0-9.]+(px|rem)|light-dark\\(#[0-9a-fA-F]{3,8}, ?#[0-9a-fA-F]{3,8}\\))$" }
+          }
+        },
+        "words": { "$ref": "#/$defs/words" }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "kind", "name", "title", "body"],
+      "properties": {
+        "format": { "const": "ludiars-ui/1" },
+        "kind": { "const": "scene" },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "title": { "type": "string", "minLength": 1 },
+        "about": { "type": "string" },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["part", "why"],
+            "properties": { "part": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "why": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "own": { "type": "boolean" },
+        "state": { "$ref": "#/$defs/state" },
+        "body": { "$ref": "#/$defs/body" }
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "kind", "name", "title", "body"],
+      "properties": {
+        "format": { "const": "ludiars-ui/1" },
+        "kind": { "const": "part" },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "title": { "type": "string", "minLength": 1 },
+        "about": { "type": "string" },
+        "own": { "type": "boolean" },
+        "props": { "type": "object", "additionalProperties": false, "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "$ref": "#/$defs/prop" } } },
+        "emits": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" } } }
+        },
+        "reads": { "type": "object", "additionalProperties": false, "patternProperties": { "^[A-Za-z][A-Za-z0-9_]*$": { "$ref": "#/$defs/read" } } },
+        "state": { "$ref": "#/$defs/state" },
+        "words": { "$ref": "#/$defs/words" },
+        "body": { "$ref": "#/$defs/body" }
+      }
+    },
+    "operations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "kind", "name", "contract", "operations"],
+      "properties": {
+        "format": { "const": "ludiars-ui/1" },
+        "kind": { "const": "operations" },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "contract": { "type": "string", "minLength": 1 },
+        "operations": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$": { "$ref": "#/$defs/operation" } }
+        }
+      }
+    }
+  }
+}

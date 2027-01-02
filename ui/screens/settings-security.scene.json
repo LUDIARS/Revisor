@@ -1,0 +1,9 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "settings-security",
+  "title": "安全の確かめの設定",
+  "own": true,
+  "needs": [{ "part": "set-security", "why": "どの重さで止め、いくらまで使うかを決めます。" }],
+  "body": [{ "type": "link", "label": "設定へ戻る", "go": "settings" }, { "type": "part", "part": "set-security" }]
+}

@@ -1,0 +1,91 @@
+{
+  "projects.list": {
+    "level": "read",
+    "about": "登録したプロジェクトの一覧",
+    "route": "GET /api/repositories",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {},
+    "output": {
+      "repositories": [
+        {
+          "id?": "text",
+          "repository": "text",
+          "rootPath": "text",
+          "baseRef": "text",
+          "testCases": [
+            {
+              "name": "text",
+              "command": "text",
+              "args": ["text"],
+              "cwd": "text",
+              "timeoutMs": "number",
+              "kinds?": ["text"],
+              "runtime": "flag",
+              "always": "flag",
+              "database?": "flag"
+            }
+          ],
+          "refactoringProposal?": {
+            "status": "=suggested|clear|unmeasured",
+            "advisory?": "text?",
+            "projectOrphanCount?": "integer?",
+            "sourcePrNumber?": "integer?",
+            "?": true
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "note": "断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "releases.list": {
+    "level": "read",
+    "about": "プロジェクトごとの版と、GitHub へ送っていないマージ",
+    "route": "GET /api/releases",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {},
+    "output": {
+      "projects": [
+        {
+          "repository": "text",
+          "baseRef": "text",
+          "version": { "version?": "text?", "status": "=missing|uninitialized|invalid|ready", "error?": "text?" },
+          "nextMajor?": "text?",
+          "nextMinor?": "text?",
+          "githubReleaseAvailable": "flag"
+        }
+      ],
+      "pendingPublishes": [{ "repository": "text", "number?": "integer", "title": "text", "mergeCommitSha?": "text?", "reason?": "text?", "mergedAt?": "iso?" }]
+    },
+    "errors": [],
+    "note": "断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "releases.initialize": {
+    "level": "human",
+    "about": "プロジェクトに初めの版を付ける",
+    "route": "POST /api/releases/:repository/initialize",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "repository": "text", "version": "text", "confirm": "flag" },
+    "output": { "project": { "repository": "text", "version": "text" } },
+    "errors": [],
+    "note": "土台の枝に、版を書いた変更を 1 つ足す。`confirm` は真でなければ断る。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "releases.publish": {
+    "level": "human",
+    "about": "今の土台を、新しい版として GitHub に公開する",
+    "route": "POST /api/releases/:repository/publish",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {
+      "repository": "text",
+      "kind": "=major|minor",
+      "expectedVersion": "text",
+      "title": "text:256",
+      "notes": "text:60000",
+      "githubRelease": "flag",
+      "confirm": "flag"
+    },
+    "output": { "release": { "tag": "text", "releaseUrl?": "text?", "githubRelease": "flag" } },
+    "errors": [],
+    "note": "`expectedVersion` が今の次の版と違うと断る。`confirm` は真でなければ断る。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  }
+}

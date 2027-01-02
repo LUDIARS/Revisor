@@ -1,0 +1,304 @@
+{
+  "prs.list": {
+    "level": "read",
+    "about": "審査に出した PR の一覧。判断の要る物から並ぶ",
+    "route": "GET /api/local-prs",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "view?": "=full|summary", "state?": "=open|merged|closed|all" },
+    "output": {
+      "pullRequests": [
+        {
+          "id": "text",
+          "number": "integer",
+          "repository": "text",
+          "title": "text",
+          "status": "=open|merged|closed",
+          "checkStatus": "=queued|running|test_ok|action_required|failed",
+          "reviewLane?": "=standard|fast?",
+          "headSha?": "text",
+          "createdAt": "iso",
+          "updatedAt": "iso",
+          "decision": {
+            "state": "=needs_human|failed|in_review|auto_ok|merged|closed",
+            "label": "text",
+            "tone": "=bad|warn|ok|idle",
+            "order": "integer",
+            "riskScore?": "number?",
+            "riskBandLabel?": "text?",
+            "riskThreshold": "number",
+            "runtimeVerificationRequired": "flag",
+            "externalVerification?": { "by?": "text", "at?": "iso", "current": "flag", "?": true },
+            "autoMergeEnabled": "flag",
+            "autoMergeEligible": "flag",
+            "humanOverrideMergeable": "flag",
+            "mergeable": "flag"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "note": "並びはサーバが決めた順 (`decision.order`)。画面で並べ直さない。件数の上限は無い。`x-revisor-session` の頭書き (画面に埋めた、起動ごとの合言葉) が要る。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.get": {
+    "level": "read",
+    "about": "PR 1 件の、判定と審査の結果の全部",
+    "route": "GET /api/local-prs/:id",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text" },
+    "output": {
+      "pullRequest": {
+        "id": "text",
+        "number": "integer",
+        "repository": "text",
+        "title": "text",
+        "status": "=open|merged|closed",
+        "checkStatus": "=queued|running|test_ok|action_required|failed",
+        "reviewLane?": "=standard|fast?",
+        "headSha?": "text",
+        "createdAt": "iso",
+        "updatedAt": "iso",
+        "decision": {
+          "state": "=needs_human|failed|in_review|auto_ok|merged|closed",
+          "label": "text",
+          "tone": "=bad|warn|ok|idle",
+          "order": "integer",
+          "riskScore?": "number?",
+          "riskBandLabel?": "text?",
+          "riskThreshold": "number",
+          "runtimeVerificationRequired": "flag",
+          "externalVerification?": { "by?": "text", "at?": "iso", "current": "flag", "?": true },
+          "autoMergeEnabled": "flag",
+          "autoMergeEligible": "flag",
+          "humanOverrideMergeable": "flag",
+          "mergeable": "flag"
+        },
+        "author?": "text?",
+        "headRef?": "text",
+        "baseRef?": "text",
+        "baseSha?": "text",
+        "reviewedHeadSha?": "text?",
+        "labels?": ["text"],
+        "body?": "text?",
+        "sourceLinks?": [{ "platform": "=discord|slack", "label": "text", "url": "text" }],
+        "reusedStages?": ["text"],
+        "error?": "text?",
+        "mergeError?": "text?",
+        "autoMerge?": { "attempted": "flag", "merged": "flag", "reason": "text", "at": "iso", "?": true },
+        "mergeRisk?": { "score": "number", "factors": [{ "code": "text", "points": "number", "detail": "text" }], "?": true },
+        "runtimeVerification?": {
+          "required": "flag",
+          "score": "number",
+          "evidence": ["text"],
+          "factors": [{ "code": "text", "points": "number", "detail": "text" }],
+          "?": true
+        },
+        "reviewPlan?": {
+          "source": "=deterministic|advised",
+          "advisor?": "text?",
+          "advisorError?": "text?",
+          "changeProfile": { "kinds": ["text"], "changedFiles": "integer", "changedLines": "integer", "runtimeSurfaces?": ["text"] },
+          "review?": { "label": "text", "tier": "text" },
+          "stages": [{ "id": "text", "run": "flag", "reason": "text" }],
+          "testSelection?": { "skipped": [{ "name?": "text", "reason": "text" }] },
+          "?": true
+        },
+        "ci?": [
+          {
+            "name": "text",
+            "status": "=passed|failed|skipped",
+            "exitCode?": "integer?",
+            "durationMs": "number",
+            "reason?": "text?",
+            "output?": { "text": "text", "truncated": "flag", "?": true }
+          }
+        ],
+        "lifecycleEvents?": [{ "at": "iso", "event": "text", "message": "text", "tone": "text" }],
+        "reviewer?": "text?",
+        "anatomiaGate?": { "status": "text", "message": "text", "?": true },
+        "leakage?": {
+          "totalFindings": "integer",
+          "scannedAddedLines?": "integer",
+          "findings": [{ "rule": "text", "path": "text", "line?": "integer?" }],
+          "?": true
+        },
+        "security?": {
+          "status": "=passed|findings|skipped|error",
+          "reason?": "text?",
+          "totalFindings": "integer",
+          "failOnSeverity?": "text?",
+          "findings": [{ "severity": "text", "rule": "text", "file": "text", "line?": "integer?" }],
+          "?": true
+        },
+        "humanQuestion?": "text?",
+        "reasons?": ["text"],
+        "advisories?": ["text"],
+        "geniusGuidance?": { "cards?": [{ "judgment": "text", "rationale": "text", "situation": "text" }], "?": true },
+        "anatomia?": {
+          "source?": "text",
+          "quality?": { "complexity?": { "score": "number" }, "changedOrphans?": [{ "name": "text", "file?": "text", "line?": "integer" }] },
+          "complexityComparison?": {
+            "mode": "text",
+            "reason?": "text?",
+            "compared?": "integer",
+            "added?": "integer",
+            "removed?": "integer",
+            "addedMaximum?": "number",
+            "graphContextChanges?": "integer",
+            "?": true
+          },
+          "baselineComplexityScore?": "number?",
+          "complexityScoreDelta?": "number?",
+          "domain?": { "hasTargetDomain": "flag" },
+          "architecture?": { "changedViolations?": [{ "severity": "text", "message?": "text", "rule?": "text" }] },
+          "?": true
+        },
+        "externalVerification?": {
+          "by": "text",
+          "headSha": "text",
+          "summary?": { "contracts?": { "covered": "integer", "violated": "integer", "uncovered": "integer" } },
+          "?": true
+        },
+        "reviewChain?": "text"
+      }
+    },
+    "errors": [],
+    "note": "`reviewChain` は C++ 版だけが、審査が動いている間だけ返す。審査が終わるまでは、結果の多くが空。見つからない時は 404。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.files": {
+    "level": "read",
+    "about": "PR で変わったファイルの一覧",
+    "route": "GET /api/local-prs/:id/files",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text" },
+    "output": {
+      "pullRequestId": "text",
+      "baseSha": "text",
+      "headSha": "text",
+      "files": [{ "path": "text", "status": "=added|deleted|renamed|copied|modified", "previousPath?": "text?" }]
+    },
+    "errors": [],
+    "note": "断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.diff": {
+    "level": "read",
+    "about": "変わったファイル 1 つの差分",
+    "route": "GET /api/local-prs/:id/diff",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text", "path": "text" },
+    "output": {
+      "pullRequestId": "text",
+      "file": { "path": "text", "status": "=added|deleted|renamed|copied|modified", "previousPath?": "text?" },
+      "diff": "text"
+    },
+    "errors": [],
+    "note": "一覧に無い道は断る。長さの上限は無い。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.create": {
+    "level": "human",
+    "about": "PR を登録し、審査を始める",
+    "route": "POST /api/local-prs",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {
+      "repository": "text",
+      "title": "text:256",
+      "body": "text:65536",
+      "author?": "text:100",
+      "head_ref": "text",
+      "labels?": ["text"],
+      "fast_lane?": "flag"
+    },
+    "output": { "pullRequest": { "id": "text", "status?": "=open|merged|closed", "checkStatus?": "=queued|running|test_ok|action_required|failed" } },
+    "errors": [],
+    "note": "題と本文は日本語が要る。本文には「## 実装内容」と「## 受け入れ条件」の見出しが要る。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.merge": {
+    "level": "human",
+    "about": "PR をマージする",
+    "route": "POST /api/local-prs/:id/merge",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text" },
+    "output": { "pullRequest": { "id": "text", "status?": "=open|merged|closed", "checkStatus?": "=queued|running|test_ok|action_required|failed" } },
+    "errors": [],
+    "note": "人が押した時は、`decision.mergeable` が真の物だけ通る。マージの後の公開は、できなければ後回しになる。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.close": {
+    "level": "human",
+    "about": "PR をマージせずに取り下げる",
+    "route": "POST /api/local-prs/:id/close",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text", "reason": "text" },
+    "output": { "pullRequest": { "id": "text", "status?": "=open|merged|closed", "checkStatus?": "=queued|running|test_ok|action_required|failed" } },
+    "errors": [],
+    "note": "理由が空だと断る。審査中とマージ中は断る。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.retry": {
+    "level": "human",
+    "about": "審査をはじめからやり直す",
+    "route": "POST /api/local-prs/:id/retry",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text", "fast_lane?": "flag" },
+    "output": { "pullRequest": { "id": "text", "status?": "=open|merged|closed", "checkStatus?": "=queued|running|test_ok|action_required|failed" } },
+    "errors": [],
+    "note": "C++ 版は、`ctx` を付けるとチェーンの封筒で答える。付けなければ、前と同じ形で答える。ここでは付けない形を書く。続きは `prs.get` の `reviewChain` で分かる。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.fast-lane": {
+    "level": "human",
+    "about": "順番を待っている審査を、優先の枠へ移す",
+    "route": "POST /api/local-prs/:id/fast-lane",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text" },
+    "output": { "pullRequest": { "id": "text", "status?": "=open|merged|closed", "checkStatus?": "=queued|running|test_ok|action_required|failed" } },
+    "errors": [],
+    "note": "審査を待っている物だけ。ほかの人の審査が後ろへ下がる。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "prs.test-flow": {
+    "level": "read",
+    "about": "テストを待っている物と、通った物の一覧",
+    "route": "GET /api/test-workflow",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {},
+    "output": {
+      "products": [
+        {
+          "repository": "text",
+          "pullRequestId": "text",
+          "number": "integer",
+          "title": "text",
+          "status": "=Open / Test OK|Open / In Review",
+          "checkStatus": "=queued|running|test_ok|action_required|failed",
+          "qaMode": "=approved|early",
+          "headSha?": "text",
+          "updatedAt": "iso"
+        }
+      ]
+    },
+    "errors": [],
+    "note": "断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "reviews.progress": {
+    "level": "read",
+    "about": "動いている審査の、段ごとの進み",
+    "route": "GET /api/chains/:chain/:call",
+    "at": "native/src/server/ui_api.cpp",
+    "find": "/api/chains/",
+    "input": { "chain": "text", "call": "text", "afterSeq?": "integer" },
+    "output": {
+      "chain": "text",
+      "seq": "integer",
+      "chainState": "text",
+      "trace": [
+        {
+          "unit": "text",
+          "name": "text",
+          "status": "=accepted|running|succeeded|failed|skipped|cancelled|timed_out",
+          "key?": "text",
+          "error?": { "kind": "text", "?": true },
+          "startedAt?": "iso?",
+          "finishedAt?": "iso?"
+        }
+      ]
+    },
+    "errors": [],
+    "note": "C++ 版だけにある。Node 版は 404。`afterSeq` を渡すと、その後に変わった段だけが返る。同じ中身が WebSocket `/v1/pr-events` の `chain.read` の答え (`chain.response` `chain.push`) でも届く。断りの語は `error` ではなく `code` に入る (`CHAIN_NOT_FOUND` など)。"
+  }
+}

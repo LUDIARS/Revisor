@@ -1,0 +1,60 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "set-capacity",
+  "title": "審査の数と、費用を減らす設定",
+  "own": true,
+  "reads": { "now": { "op": "settings.get" } },
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        {
+          "name": "workerCount",
+          "label": "工程ごとに同時に進める数 (1 から 8)",
+          "input": "number",
+          "value": "{$reads.now.settings.workerCount}",
+          "required": true,
+          "hint": "次に起動した時から効きます。"
+        },
+        { "name": "fastLaneSlots", "label": "優先の枠の数 (0 から 2)", "input": "number", "value": "{$reads.now.settings.fastLaneSlots}", "required": true },
+        {
+          "name": "costValidationSkipReview",
+          "label": "AI の審査と自動の直しを省く",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.costValidationSkipReview}",
+          "required": true
+        },
+        {
+          "name": "costValidationSkipGenius",
+          "label": "前に決めた事からの助言を省く",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.costValidationSkipGenius}",
+          "required": true
+        },
+        {
+          "name": "costValidationSkipAnatomiaDomain",
+          "label": "領域ごとの審査を省く",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.costValidationSkipAnatomiaDomain}",
+          "required": true
+        }
+      ],
+      "submit": {
+        "label": "保存する",
+        "op": "settings.save",
+        "input": {
+          "anatomiaFolder": "{$reads.now.settings.anatomiaFolder}",
+          "fallbackReviewer": "{$reads.now.settings.fallbackReviewer}",
+          "concordiaContextEnabled": "{$reads.now.settings.concordiaContextEnabled}",
+          "securityScanEnabled": "{$reads.now.settings.securityScanEnabled}",
+          "securityFailOnSeverity": "{$reads.now.settings.securityFailOnSeverity}",
+          "securityMaxCostUsd": "{$reads.now.settings.securityMaxCostUsd}"
+        },
+        "look": "main",
+        "confirm": "審査の数と、省く物を変えます。省いた物は確かめられずに進みます。",
+        "done": "保存しました。"
+      }
+    }
+  ]
+}

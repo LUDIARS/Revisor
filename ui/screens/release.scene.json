@@ -1,0 +1,14 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "release",
+  "title": "プロジェクト 1 つの公開",
+  "own": true,
+  "state": { "project": "" },
+  "needs": [{ "part": "release-publish", "why": "新しい版を、説明を付けて公開します。" }, { "part": "release-start", "why": "まだ版の無いプロジェクトに、初めの版を付けます。" }],
+  "body": [
+    { "type": "link", "label": "版の公開へ戻る", "go": "releases" },
+    { "type": "part", "part": "release-start", "with": { "project": "{$state.project}" } },
+    { "type": "part", "part": "release-publish", "with": { "project": "{$state.project}" } }
+  ]
+}

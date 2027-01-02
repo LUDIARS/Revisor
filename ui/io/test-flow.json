@@ -1,0 +1,37 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "test-flow",
+ "title": "テストの流れ",
+ "address": "#test-flow",
+ "menu": false,
+ "own": false,
+ "state": {},
+ "needs": [{"part":"test-flow","why":"今、手で試せる物を選びます。"}],
+ "parts": ["test-flow"],
+ "reads": [
+  {
+   "op": "prs.test-flow",
+   "level": "read",
+   "about": "テストを待っている物と、通った物の一覧",
+   "route": "GET /api/test-workflow",
+   "input": {},
+   "output": {
+    "products[].checkStatus": {"type":"string","enum":["queued","running","test_ok","action_required","failed"],"text":"`queued` `running` `test_ok` `action_required` `failed`","required":true},
+    "products[].group": {"type":"any","text":"形の決まらない値","required":false},
+    "products[].number": {"type":"integer","text":"整数","required":true},
+    "products[].pullRequestId": {"type":"string","text":"文字","required":true},
+    "products[].qaMode": {"type":"string","enum":["approved","early"],"text":"`approved` `early`","required":true},
+    "products[].repository": {"type":"string","text":"文字","required":true},
+    "products[].size": {"type":"any","text":"形の決まらない値","required":false},
+    "products[].title": {"type":"string","text":"文字","required":true},
+    "products[].updatedAt": {"type":"string","text":"ISO 8601 の時刻","required":true}
+   },
+   "empty": ["テストを待っている物はありません。"],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["test-flow"]
+  }
+ ],
+ "acts": [],
+ "links": ["#pr","#prs"]
+}
