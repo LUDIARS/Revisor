@@ -1,0 +1,9 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "settings-review",
+  "title": "審査のしかたの設定",
+  "own": true,
+  "needs": [{ "part": "set-review", "why": "どの AI が、どう審査するかを決めます。" }],
+  "body": [{ "type": "link", "label": "設定へ戻る", "go": "settings" }, { "type": "part", "part": "set-review" }]
+}

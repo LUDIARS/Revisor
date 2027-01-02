@@ -1,0 +1,47 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-overview",
+  "title": "PR の内容",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "words": { "platform": { "discord": "Discord", "slack": "Slack" } },
+  "body": [
+    { "type": "text", "value": "{$reads.one.pullRequest.body|or:内容は書かれていません。}" },
+    {
+      "type": "detail",
+      "rows": [
+        { "label": "出した人", "value": "{$reads.one.pullRequest.author}", "when": { "path": "$reads.one.pullRequest.author", "empty": false } },
+        { "label": "枝", "value": "{$reads.one.pullRequest.headRef} から {$reads.one.pullRequest.baseRef} へ" },
+        { "label": "今の版", "value": "{$reads.one.pullRequest.headSha|truncate:12}" },
+        {
+          "label": "審査した版",
+          "value": "{$reads.one.pullRequest.reviewedHeadSha|truncate:12}",
+          "when": { "path": "$reads.one.pullRequest.reviewedHeadSha", "empty": false }
+        },
+        { "label": "印", "value": "{$reads.one.pullRequest.labels|join}", "when": { "path": "$reads.one.pullRequest.labels", "empty": false } },
+        {
+          "label": "前の審査から引き継いだ段",
+          "value": "{$reads.one.pullRequest.reusedStages|join}",
+          "when": { "path": "$reads.one.pullRequest.reusedStages", "empty": false }
+        },
+        { "label": "変わった時刻", "value": "{$reads.one.pullRequest.updatedAt|datetime}" }
+      ]
+    },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.sourceLinks", "empty": false },
+      "title": "元になった会話",
+      "body": [
+        {
+          "type": "list",
+          "from": "$reads.one.pullRequest.sourceLinks",
+          "key": "url",
+          "title": "{label}",
+          "badges": [{ "value": "{platform|words:platform}" }],
+          "body": [{ "type": "link", "label": "会話を開く", "to": "{url}" }]
+        }
+      ]
+    }
+  ]
+}

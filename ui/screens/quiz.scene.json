@@ -1,0 +1,15 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "quiz",
+  "title": "クイズに答える",
+  "own": true,
+  "state": { "id": "" },
+  "needs": [{ "part": "quiz-questions", "why": "問題を読みます。" }],
+  "body": [
+    { "type": "link", "label": "クイズの一覧へ戻る", "go": "quizzes" },
+    { "type": "part", "part": "quiz-questions", "with": { "id": "{$state.id}" } },
+    { "type": "link", "label": "今の画面で答える", "screen": "/quizzes" },
+    { "type": "fold", "title": "この画面で答える (まだ動きません)", "body": [{ "type": "part", "part": "quiz-answer", "with": { "id": "{$state.id}" } }] }
+  ]
+}

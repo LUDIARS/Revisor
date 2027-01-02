@@ -1,0 +1,21 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "settings",
+  "title": "設定",
+  "own": true,
+  "needs": [{ "part": "set-merge", "why": "どこまでを人に聞かずに進めるかを決めます。" }, { "part": "set-keys", "why": "公開に要る鍵が入っているかを確かめます。" }],
+  "body": [
+    {
+      "type": "row",
+      "body": [
+        { "type": "link", "label": "審査のしかた", "go": "settings-review" },
+        { "type": "link", "label": "安全の確かめ", "go": "settings-security" },
+        { "type": "link", "label": "数と費用", "go": "settings-capacity" },
+        { "type": "link", "label": "開いてよいホスト名", "go": "settings-hosts" }
+      ]
+    },
+    { "type": "section", "title": "自動のマージ", "body": [{ "type": "part", "part": "set-merge" }] },
+    { "type": "section", "title": "鍵", "body": [{ "type": "part", "part": "set-keys" }] }
+  ]
+}

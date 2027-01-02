@@ -1,0 +1,91 @@
+{
+  "work.jobs": {
+    "level": "read",
+    "about": "審査の順番待ちと、済んだ審査の記録",
+    "route": "GET /api/jobs",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {},
+    "output": {
+      "queued": "integer",
+      "running": "integer",
+      "lanes": { "standard": "integer", "fast": "integer" },
+      "jobs": [
+        {
+          "id": "text",
+          "status": "=queued|running|completed|failed",
+          "reviewLane": "=standard|fast?",
+          "localPrId?": "text?",
+          "error?": "text?",
+          "createdAt": "iso",
+          "updatedAt": "iso",
+          "request": { "repository?": "text?", "number?": "integer?" }
+        }
+      ]
+    },
+    "errors": [],
+    "note": "済んだ物も返り、件数の上限は無い。新しい順。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "work.state": {
+    "level": "read",
+    "about": "審査を受け持つ働き手の、工程ごとの様子",
+    "route": "GET /api/review-work",
+    "at": "native/src/server/ui_api.cpp",
+    "input": {},
+    "output": {
+      "reviewQueue": {
+        "queued": "integer",
+        "running": "integer",
+        "lanes": { "standard": "integer", "fast": "integer" },
+        "jobs": [
+          {
+            "id": "text",
+            "status": "=queued|running|completed|failed",
+            "reviewLane": "=standard|fast?",
+            "localPrId?": "text?",
+            "error?": "text?",
+            "createdAt": "iso",
+            "updatedAt": "iso",
+            "request": { "repository?": "text?", "number?": "integer?" }
+          }
+        ]
+      },
+      "workers": {
+        "queues": [
+          {
+            "id": "text",
+            "label": "text",
+            "workers": { "configured": "integer", "running": "integer", "idle": "integer" },
+            "running?": [
+              {
+                "id": "text",
+                "stage?": "text",
+                "repository?": "text?",
+                "number?": "integer?",
+                "localPrId?": "text?",
+                "reviewLane?": "=standard|fast",
+                "createdAt?": "iso?",
+                "startedAt?": "iso?"
+              }
+            ],
+            "queued?": [
+              {
+                "id": "text",
+                "stage?": "text",
+                "repository?": "text?",
+                "number?": "integer?",
+                "localPrId?": "text?",
+                "reviewLane?": "=standard|fast",
+                "createdAt?": "iso?",
+                "startedAt?": "iso?"
+              }
+            ],
+            "queuedCount?": "integer"
+          }
+        ]
+      },
+      "progress": { "*": { "stage": "text", "phase": "text" } }
+    },
+    "errors": [],
+    "note": "`progress` は、C++ 版ではいつも空。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  }
+}

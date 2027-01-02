@@ -1,0 +1,9 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "settings-capacity",
+  "title": "審査の数と費用の設定",
+  "own": true,
+  "needs": [{ "part": "set-capacity", "why": "待ち時間と費用の釣り合いを決めます。" }],
+  "body": [{ "type": "link", "label": "設定へ戻る", "go": "settings" }, { "type": "part", "part": "set-capacity" }]
+}

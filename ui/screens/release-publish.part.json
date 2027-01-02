@@ -1,0 +1,80 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "release-publish",
+  "title": "新しい版を公開する所",
+  "own": true,
+  "props": { "project": { "type": "text" } },
+  "reads": { "all": { "op": "releases.list" } },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.all.projects",
+      "key": "repository",
+      "where": { "path": "repository", "is": "{$props.project}" },
+      "title": "今の版 {version.version|or:なし}",
+      "body": [
+        {
+          "type": "fold",
+          "when": { "path": "version.status", "is": "ready" },
+          "title": "小さい更新 {nextMinor} を公開する",
+          "body": [
+            {
+              "type": "form",
+              "fields": [
+                { "name": "title", "label": "公開の題", "input": "text", "required": true, "max": 256 },
+                { "name": "notes", "label": "公開の説明", "input": "textarea", "required": true, "max": 60000 },
+                {
+                  "name": "githubRelease",
+                  "label": "GitHub に公開のページも作る",
+                  "input": "checkbox",
+                  "required": true,
+                  "value": "{githubReleaseAvailable}",
+                  "hint": "作れないプロジェクトでは、外してください。"
+                }
+              ],
+              "submit": {
+                "label": "公開する",
+                "op": "releases.publish",
+                "input": { "repository": "{repository}", "kind": "minor", "expectedVersion": "{nextMinor}", "confirm": true },
+                "look": "danger",
+                "confirm": "{repository} の枝 {baseRef} の今の中身を、版 {nextMinor} として、すぐ GitHub に公開します。取り消せません。\n題: {$input.title}",
+                "done": "{$result.release.tag} を公開しました。"
+              }
+            }
+          ]
+        },
+        {
+          "type": "fold",
+          "when": { "path": "version.status", "is": "ready" },
+          "title": "大きい更新 {nextMajor} を公開する",
+          "body": [
+            {
+              "type": "form",
+              "fields": [
+                { "name": "title", "label": "公開の題", "input": "text", "required": true, "max": 256 },
+                { "name": "notes", "label": "公開の説明", "input": "textarea", "required": true, "max": 60000 },
+                {
+                  "name": "githubRelease",
+                  "label": "GitHub に公開のページも作る",
+                  "input": "checkbox",
+                  "required": true,
+                  "value": "{githubReleaseAvailable}",
+                  "hint": "作れないプロジェクトでは、外してください。"
+                }
+              ],
+              "submit": {
+                "label": "公開する",
+                "op": "releases.publish",
+                "input": { "repository": "{repository}", "kind": "major", "expectedVersion": "{nextMajor}", "confirm": true },
+                "look": "danger",
+                "confirm": "{repository} の枝 {baseRef} の今の中身を、版 {nextMajor} として、すぐ GitHub に公開します。取り消せません。\n題: {$input.title}",
+                "done": "{$result.release.tag} を公開しました。"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

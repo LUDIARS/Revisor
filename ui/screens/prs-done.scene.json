@@ -1,0 +1,20 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "prs-done",
+  "title": "終わった PR",
+  "needs": [{ "part": "pr-list", "why": "マージした物と、取り下げた物の結果を読み直します。" }],
+  "body": [
+    { "type": "link", "label": "PR の判断へ戻る", "go": "prs" },
+    {
+      "type": "section",
+      "title": "マージした物",
+      "body": [{ "type": "part", "part": "pr-list", "with": { "status": "merged" }, "on": { "open": { "go": "pr", "with": { "id": "{$event.id}" } } } }]
+    },
+    {
+      "type": "fold",
+      "title": "取り下げた物",
+      "body": [{ "type": "part", "part": "pr-list", "with": { "status": "closed" }, "on": { "open": { "go": "pr", "with": { "id": "{$event.id}" } } } }]
+    }
+  ]
+}

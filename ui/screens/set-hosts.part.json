@@ -1,0 +1,40 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "set-hosts",
+  "title": "画面を開いてよいホスト名",
+  "own": true,
+  "reads": { "now": { "op": "settings.get" } },
+  "body": [
+    { "type": "text", "value": "今のホスト名: {$reads.now.allowedHosts|join|or:決めていません}" },
+    {
+      "type": "form",
+      "when": { "path": "$reads.now.allowedHosts", "empty": false },
+      "title": "使わないホスト名を外す",
+      "fields": [
+        {
+          "name": "allowedHosts",
+          "label": "残すホスト名",
+          "input": "checks",
+          "required": true,
+          "value": "{$reads.now.allowedHosts}",
+          "optionsFrom": { "from": "$reads.now.allowedHosts", "value": "{value}", "label": "{value}" }
+        }
+      ],
+      "submit": {
+        "label": "選んだ物だけを残す",
+        "op": "settings.hosts",
+        "look": "danger",
+        "confirm": "次のホスト名だけを残します。外したホスト名からは、すぐに開けなくなります。\n{$input.allowedHosts|join}",
+        "done": "保存しました。すぐに効きます。"
+      }
+    },
+    {
+      "type": "form",
+      "title": "ホスト名を足す",
+      "fields": [{ "name": "host", "label": "足すホスト名", "input": "text", "required": true }],
+      "submit": { "label": "足す", "op": "settings.add-host", "confirm": "{$input.host} から、この画面を開けるようにします。", "done": "足しました。" }
+    },
+    { "type": "link", "label": "今の画面で足す", "screen": "/settings" }
+  ]
+}

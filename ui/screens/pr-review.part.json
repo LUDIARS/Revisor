@@ -1,0 +1,94 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-review",
+  "title": "審査の結果",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "words": { "sec": { "passed": "問題なし", "findings": "見つかった物がある", "skipped": "省いた", "error": "調べられなかった" } },
+  "body": [
+    {
+      "type": "text",
+      "when": { "path": "$reads.one.pullRequest.checkStatus", "in": ["queued", "running"] },
+      "value": "審査はまだ終わっていません。",
+      "tone": "soft"
+    },
+    {
+      "type": "detail",
+      "rows": [
+        { "label": "審査した AI", "value": "{$reads.one.pullRequest.reviewer|or:まだ審査していません}" },
+        {
+          "label": "作りの解析の関所",
+          "value": "{$reads.one.pullRequest.anatomiaGate.message}",
+          "when": { "path": "$reads.one.pullRequest.anatomiaGate", "empty": false }
+        },
+        {
+          "label": "情報のもれ",
+          "value": "{$reads.one.pullRequest.leakage.totalFindings} 件。足した {$reads.one.pullRequest.leakage.scannedAddedLines} 行を見ました",
+          "when": { "path": "$reads.one.pullRequest.leakage", "empty": false }
+        },
+        {
+          "label": "安全の確かめ",
+          "value": "{$reads.one.pullRequest.security.status|words:sec}、{$reads.one.pullRequest.security.totalFindings} 件",
+          "when": { "path": "$reads.one.pullRequest.security", "empty": false }
+        },
+        {
+          "label": "安全の確かめの訳",
+          "value": "{$reads.one.pullRequest.security.reason}",
+          "when": { "path": "$reads.one.pullRequest.security.reason", "empty": false }
+        }
+      ]
+    },
+    { "type": "section", "title": "止める理由", "body": [{ "type": "text", "value": "{$reads.one.pullRequest.reasons|join: ／ |or:ありません。}" }] },
+    {
+      "type": "section",
+      "title": "気になる所 (マージは止めません)",
+      "body": [{ "type": "text", "value": "{$reads.one.pullRequest.advisories|join: ／ |or:ありません。}" }]
+    },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.leakage.findings", "empty": false },
+      "title": "もれているかもしれない情報",
+      "body": [
+        {
+          "type": "table",
+          "from": "$reads.one.pullRequest.leakage.findings",
+          "key": "path",
+          "columns": [{ "label": "決まり", "value": "{rule}" }, { "label": "ファイル", "value": "{path}" }, { "label": "行", "value": "{line}" }]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.security.findings", "empty": false },
+      "title": "安全の確かめで見つかった物",
+      "body": [
+        {
+          "type": "table",
+          "from": "$reads.one.pullRequest.security.findings",
+          "key": "file",
+          "columns": [
+            { "label": "重さ", "value": "{severity}" },
+            { "label": "決まり", "value": "{rule}" },
+            { "label": "ファイル", "value": "{file}" },
+            { "label": "行", "value": "{line|or:分かりません}" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.geniusGuidance.cards", "empty": false },
+      "title": "前に決めた事から出た助言",
+      "body": [
+        {
+          "type": "list",
+          "from": "$reads.one.pullRequest.geniusGuidance.cards",
+          "key": "judgment",
+          "title": "{judgment}",
+          "lines": ["{rationale}", "{situation}"]
+        }
+      ]
+    }
+  ]
+}

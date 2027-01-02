@@ -1,0 +1,120 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-decision",
+  "title": "判断に要る事",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "body": [
+    {
+      "type": "detail",
+      "rows": [
+        {
+          "label": "マージの危なさ",
+          "value": [
+            {
+              "when": { "path": "$reads.one.pullRequest.decision.riskScore", "empty": false },
+              "value": "{$reads.one.pullRequest.decision.riskScore} 点 ({$reads.one.pullRequest.decision.riskBandLabel})。{$reads.one.pullRequest.decision.riskThreshold} 点までは自動で進みます"
+            },
+            "まだ出ていません"
+          ]
+        },
+        {
+          "label": "自動のマージ",
+          "value": [
+            { "when": { "path": "$reads.one.pullRequest.decision.autoMergeEnabled", "is": false }, "value": "使っていません" },
+            { "when": { "path": "$reads.one.pullRequest.decision.autoMergeEligible", "is": true }, "value": "対象です" },
+            "対象ではありません"
+          ]
+        },
+        {
+          "label": "自動のマージの結果",
+          "value": [
+            {
+              "when": { "path": "$reads.one.pullRequest.autoMerge.merged", "is": true },
+              "value": "マージしました。{$reads.one.pullRequest.autoMerge.reason}"
+            },
+            "見送りました。{$reads.one.pullRequest.autoMerge.reason}"
+          ],
+          "when": { "path": "$reads.one.pullRequest.autoMerge", "empty": false }
+        },
+        {
+          "label": "動作の確かめ",
+          "value": [
+            { "when": { "path": "$reads.one.pullRequest.decision.runtimeVerificationRequired", "is": true }, "value": "人が動かして確かめる必要があります" },
+            "登録したテストで足ります"
+          ]
+        },
+        {
+          "label": "通った動作テスト",
+          "value": "{$reads.one.pullRequest.runtimeVerification.evidence|join|or:ありません}",
+          "when": { "path": "$reads.one.pullRequest.runtimeVerification", "empty": false }
+        },
+        {
+          "label": "Augur の保証",
+          "value": [
+            {
+              "when": { "path": "$reads.one.pullRequest.decision.externalVerification.current", "is": true },
+              "value": "{$reads.one.pullRequest.externalVerification.by} が保証しました"
+            },
+            "前の版への保証です。今の版には効きません"
+          ],
+          "when": { "path": "$reads.one.pullRequest.externalVerification", "empty": false }
+        },
+        {
+          "label": "契約",
+          "value": "確かめた {$reads.one.pullRequest.externalVerification.summary.contracts.covered} 件、破れた {$reads.one.pullRequest.externalVerification.summary.contracts.violated} 件、未確認 {$reads.one.pullRequest.externalVerification.summary.contracts.uncovered} 件",
+          "when": { "path": "$reads.one.pullRequest.externalVerification.summary.contracts", "empty": false }
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.humanQuestion", "empty": false },
+      "title": "あなたへの確かめ",
+      "body": [{ "type": "text", "value": "{$reads.one.pullRequest.humanQuestion}", "tone": "accent" }]
+    },
+    {
+      "type": "section",
+      "when": { "path": "$reads.one.pullRequest.reasons", "empty": false },
+      "title": "止まっている理由",
+      "body": [{ "type": "text", "value": "{$reads.one.pullRequest.reasons|join: ／ }", "tone": "warn" }]
+    },
+    {
+      "type": "text",
+      "when": { "path": "$reads.one.pullRequest.error", "empty": false },
+      "value": "審査の失敗: {$reads.one.pullRequest.error}",
+      "tone": "bad"
+    },
+    {
+      "type": "fold",
+      "when": { "path": "$reads.one.pullRequest.mergeRisk", "empty": false },
+      "title": "マージの危なさの内訳",
+      "body": [
+        {
+          "type": "list",
+          "from": "$reads.one.pullRequest.mergeRisk.factors",
+          "key": "code",
+          "empty": "足された点はありません。",
+          "title": "{detail}",
+          "badges": [{ "value": "{points} 点" }]
+        }
+      ]
+    },
+    {
+      "type": "fold",
+      "when": { "path": "$reads.one.pullRequest.runtimeVerification", "empty": false },
+      "title": "動作の確かめが要ると見た訳",
+      "body": [
+        {
+          "type": "list",
+          "from": "$reads.one.pullRequest.runtimeVerification.factors",
+          "key": "code",
+          "empty": "足された点はありません。",
+          "title": "{detail}",
+          "badges": [{ "value": "{points} 点" }]
+        }
+      ]
+    }
+  ]
+}

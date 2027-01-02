@@ -1,0 +1,19 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "work",
+  "title": "審査の待ち行列",
+  "needs": [{ "part": "work-pools", "why": "審査が進んでいるか、どの工程で詰まっているかを見ます。" }, { "part": "work-jobs", "why": "自分の PR が何番目かを見ます。" }],
+  "body": [
+    {
+      "type": "section",
+      "title": "工程ごとの働き手",
+      "body": [{ "type": "part", "part": "work-pools", "on": { "open": { "go": "pr", "with": { "id": "{$event.id}" } } } }]
+    },
+    {
+      "type": "section",
+      "title": "審査の順番待ち",
+      "body": [{ "type": "part", "part": "work-jobs", "on": { "open": { "go": "pr", "with": { "id": "{$event.id}" } } } }]
+    }
+  ]
+}

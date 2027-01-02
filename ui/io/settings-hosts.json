@@ -1,0 +1,52 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "settings-hosts",
+ "title": "開いてよいホスト名の設定",
+ "address": "#settings-hosts",
+ "menu": false,
+ "own": true,
+ "state": {},
+ "needs": [{"part":"set-hosts","why":"外からこの画面を開ける名前を決めます。"}],
+ "parts": ["set-hosts"],
+ "reads": [
+  {
+   "op": "settings.get",
+   "level": "read",
+   "about": "審査の設定",
+   "route": "GET /api/settings",
+   "input": {},
+   "output": {"allowedHosts":{"type":"array","text":"文字の並び","required":true}},
+   "empty": [],
+   "errors": {},
+   "note": "鍵は値を返さず、入っているかだけを返す。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-hosts"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "settings.hosts",
+   "level": "human",
+   "about": "画面を開いてよいホスト名を決める",
+   "route": "PUT /api/settings/allowed-hosts",
+   "input": {"allowedHosts":{"type":"array","items":{"type":"string"},"required":true,"from":["入力欄「残すホスト名」"]}},
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "渡した並びが、そのまま全部になる。すぐ効く。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-hosts"]
+  },
+  {
+   "op": "settings.add-host",
+   "level": "human",
+   "about": "画面を開いてよいホスト名を 1 つ足す",
+   "route": "POST /api/settings/allowed-hosts",
+   "planned": {"route":"POST /api/settings/allowed-hosts","why":"今の口は全部をまるごと書き直すので、1 つ足すのを宣言では組み立てられない。"},
+   "input": {"host":{"type":"string","required":true,"from":["入力欄「足すホスト名」"]}},
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "parts": ["set-hosts"]
+  }
+ ],
+ "links": ["#settings","/settings"]
+}

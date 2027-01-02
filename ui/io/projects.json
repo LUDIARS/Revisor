@@ -1,0 +1,52 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "projects",
+ "title": "プロジェクト",
+ "address": "#projects",
+ "menu": true,
+ "own": false,
+ "state": {},
+ "needs": [{"part":"project-list","why":"登録してあるプロジェクトの版とテスト、整理の勧めを見ます。"}],
+ "parts": ["project-list"],
+ "reads": [
+  {
+   "op": "projects.list",
+   "level": "read",
+   "about": "登録したプロジェクトの一覧",
+   "route": "GET /api/repositories",
+   "input": {},
+   "output": {
+    "repositories[].baseRef": {"type":"string","text":"文字","required":true},
+    "repositories[].refactoringProposal": {"type":["object","null"],"text":"組 (空あり)","required":false},
+    "repositories[].refactoringProposal.advisory": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "repositories[].refactoringProposal.status": {"type":"string","enum":["suggested","clear","unmeasured"],"text":"`suggested` `clear` `unmeasured`","required":false},
+    "repositories[].repository": {"type":"string","text":"文字","required":true},
+    "repositories[].rootPath": {"type":"string","text":"文字","required":true},
+    "repositories[].testCases": {"type":"array","text":"並び","required":true},
+    "repositories[].testCases[].always": {"type":"boolean","text":"真偽","required":true},
+    "repositories[].testCases[].args": {"type":"array","text":"文字の並び","required":true},
+    "repositories[].testCases[].command": {"type":"string","text":"文字","required":true},
+    "repositories[].testCases[].name": {"type":"string","text":"文字","required":true},
+    "repositories[].testCases[].runtime": {"type":"boolean","text":"真偽","required":true}
+   },
+   "empty": ["登録したプロジェクトはありません。"],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["project-list"]
+  },
+  {
+   "op": "releases.list",
+   "level": "read",
+   "about": "プロジェクトごとの版と、GitHub へ送っていないマージ",
+   "route": "GET /api/releases",
+   "input": {},
+   "output": {"projects[].repository":{"type":"string","text":"文字","required":true},"projects[].version.version":{"type":["string","null"],"text":"文字 (空あり)","required":false}},
+   "empty": [],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["project-list"]
+  }
+ ],
+ "acts": [],
+ "links": ["#project-new","#prs"]
+}

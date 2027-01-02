@@ -1,0 +1,64 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "settings-capacity",
+ "title": "審査の数と費用の設定",
+ "address": "#settings-capacity",
+ "menu": false,
+ "own": true,
+ "state": {},
+ "needs": [{"part":"set-capacity","why":"待ち時間と費用の釣り合いを決めます。"}],
+ "parts": ["set-capacity"],
+ "reads": [
+  {
+   "op": "settings.get",
+   "level": "read",
+   "about": "審査の設定",
+   "route": "GET /api/settings",
+   "input": {},
+   "output": {
+    "settings.anatomiaFolder": {"type":"string","text":"文字","required":true},
+    "settings.concordiaContextEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.costValidationSkipAnatomiaDomain": {"type":"boolean","text":"真偽","required":true},
+    "settings.costValidationSkipGenius": {"type":"boolean","text":"真偽","required":true},
+    "settings.costValidationSkipReview": {"type":"boolean","text":"真偽","required":true},
+    "settings.fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"text":"`codex-sol` `claude-opus`","required":true},
+    "settings.fastLaneSlots": {"type":"integer","text":"整数","required":true},
+    "settings.securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"text":"`critical` `high` `medium` `low`","required":true},
+    "settings.securityMaxCostUsd": {"type":"number","text":"数","required":true},
+    "settings.securityScanEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.workerCount": {"type":"integer","text":"整数","required":true}
+   },
+   "empty": [],
+   "errors": {},
+   "note": "鍵は値を返さず、入っているかだけを返す。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-capacity"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "settings.save",
+   "level": "human",
+   "about": "審査の設定を変える",
+   "route": "PUT /api/settings",
+   "input": {
+    "workerCount": {"type":"integer","required":true,"from":["入力欄「工程ごとに同時に進める数 (1 から 8)」"]},
+    "fastLaneSlots": {"type":"integer","required":false,"from":["入力欄「優先の枠の数 (0 から 2)」"]},
+    "costValidationSkipReview": {"type":"boolean","required":false,"from":["入力欄「AI の審査と自動の直しを省く」"]},
+    "costValidationSkipGenius": {"type":"boolean","required":false,"from":["入力欄「前に決めた事からの助言を省く」"]},
+    "costValidationSkipAnatomiaDomain": {"type":"boolean","required":false,"from":["入力欄「領域ごとの審査を省く」"]},
+    "anatomiaFolder": {"type":"string","required":true,"from":["{$reads.now.settings.anatomiaFolder}"]},
+    "fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"required":true,"from":["{$reads.now.settings.fallbackReviewer}"]},
+    "concordiaContextEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.concordiaContextEnabled}"]},
+    "securityScanEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.securityScanEnabled}"]},
+    "securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"required":false,"from":["{$reads.now.settings.securityFailOnSeverity}"]},
+    "securityMaxCostUsd": {"type":"number","required":false,"from":["{$reads.now.settings.securityMaxCostUsd}"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "送らない項目は今のまま。ただし `concordiaContextEnabled` `securityScanEnabled` `securityFailOnSeverity` `securityMaxCostUsd` は、送らないと初めの値に戻る。だから宣言は、画面に出さない時もこの 4 つの今の値を一緒に送る。`anatomiaFolder` `fallbackReviewer` `workerCount` は必ず要る。鍵の項目も同じ口が受けるが、ここには書かない。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-capacity"]
+  }
+ ],
+ "links": ["#settings"]
+}

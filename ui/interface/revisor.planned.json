@@ -1,0 +1,53 @@
+{
+ "format": "ludiars-ui/1",
+ "kind": "operations",
+ "name": "revisor",
+ "contract": "rv-front/1",
+ "operations": {
+  "projects.add-test": {
+   "level": "human",
+   "about": "登録したプロジェクトにテストを足す",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {"repository":{"type":"string"},"test_name":{"type":"string","maxLength":100},"test_command":{"type":"string","maxLength":260},"test_args":{"type":"string"},"test_timeout_sec":{"type":"integer"}},
+    "required": ["repository","test_name","test_command","test_args","test_timeout_sec"]
+   }
+  },
+  "projects.register": {
+   "level": "human",
+   "about": "プロジェクトを 1 つのテストと一緒に登録する",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "repository": {"type":"string"},
+     "root_path": {"type":"string","maxLength":1000},
+     "base_ref": {"type":"string"},
+     "test_name": {"type":"string","maxLength":100},
+     "test_command": {"type":"string","maxLength":260},
+     "test_args": {"type":"string"},
+     "test_timeout_sec": {"type":"integer"}
+    },
+    "required": ["repository","root_path","base_ref","test_name","test_command","test_args","test_timeout_sec"]
+   }
+  },
+  "quizzes.choose": {
+   "level": "write",
+   "about": "クイズの 1 問に答えを選ぶ",
+   "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {"id":{"type":"string"},"respondent":{"type":"string","maxLength":80},"number":{"type":"integer"},"choice":{"type":"integer"}},
+    "required": ["id","respondent","number","choice"]
+   }
+  },
+  "quizzes.grade": {
+   "level": "write",
+   "about": "選んだ答えを採点する",
+   "input": {"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"respondent":{"type":"string","maxLength":80}},"required":["id","respondent"]}
+  },
+  "quizzes.questions": {"level":"read","about":"クイズの問題を、選択肢に番号を付けて読む","input":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"]}},
+  "settings.add-host": {"level":"human","about":"画面を開いてよいホスト名を 1 つ足す","input":{"type":"object","additionalProperties":false,"properties":{"host":{"type":"string"}},"required":["host"]}}
+ }
+}

@@ -1,0 +1,9 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "file-diff",
+  "title": "ファイル 1 つの差分",
+  "props": { "id": { "type": "text" }, "path": { "type": "text" } },
+  "reads": { "one": { "op": "prs.diff", "input": { "id": "{$props.id}", "path": "{$props.path}" } } },
+  "body": [{ "type": "section", "title": "{$props.path}", "body": [{ "type": "custom", "draw": "diff-lines", "with": { "diff": "{$reads.one.diff}" } }] }]
+}

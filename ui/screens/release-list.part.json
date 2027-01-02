@@ -1,0 +1,41 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "release-list",
+  "title": "プロジェクトごとの版",
+  "emits": { "open": ["project"] },
+  "reads": { "all": { "op": "releases.list" } },
+  "words": {
+    "st": { "missing": "版のファイルがありません", "uninitialized": "初めの版がまだです", "invalid": "版のファイルが壊れています", "ready": "公開できます" },
+    "tone": { "missing": "warn", "uninitialized": "warn", "invalid": "bad", "ready": "good" }
+  },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.all.projects",
+      "key": "repository",
+      "empty": "登録したプロジェクトはありません。",
+      "title": "{repository}",
+      "badges": [{ "value": "{version.status|words:st}", "tone": "{version.status|words:tone}" }],
+      "lines": [
+        { "value": "今の版 {version.version|or:なし}" },
+        { "value": "次の版 {nextMinor} か {nextMajor}", "tone": "soft", "when": { "path": "nextMinor", "empty": false } },
+        { "value": "{version.error}", "tone": "bad", "when": { "path": "version.error", "empty": false } }
+      ],
+      "body": [
+        {
+          "type": "link",
+          "when": { "path": "version.status", "is": "ready" },
+          "label": "公開する",
+          "emit": { "event": "open", "with": { "project": "{repository}" } }
+        },
+        {
+          "type": "link",
+          "when": { "path": "version.status", "in": ["missing", "uninitialized"] },
+          "label": "初めの版を付ける",
+          "emit": { "event": "open", "with": { "project": "{repository}" } }
+        }
+      ]
+    }
+  ]
+}

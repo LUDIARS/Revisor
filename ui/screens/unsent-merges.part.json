@@ -1,0 +1,21 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "unsent-merges",
+  "title": "GitHub へ送っていないマージ",
+  "reads": { "all": { "op": "releases.list" } },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.all.pendingPublishes",
+      "key": "mergeCommitSha",
+      "empty": "送っていないマージはありません。",
+      "title": "{title}",
+      "lines": [
+        { "value": "{repository} の {number|or:?} 番" },
+        { "value": "送れなかった訳: {reason}", "tone": "warn", "when": { "path": "reason", "empty": false } },
+        { "value": "{mergedAt|datetime} にマージ", "tone": "soft", "when": { "path": "mergedAt", "empty": false } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-actions",
+  "title": "PR を進める所",
+  "own": true,
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "prs.get", "input": { "id": "{$props.id}" } } },
+  "body": [
+    {
+      "type": "row",
+      "when": { "path": "$reads.one.pullRequest.status", "is": "open" },
+      "body": [
+        {
+          "type": "action",
+          "when": { "path": "$reads.one.pullRequest.decision.mergeable", "is": true },
+          "label": "マージする",
+          "op": "prs.merge",
+          "input": { "id": "{$props.id}" },
+          "look": "main",
+          "confirm": [
+            {
+              "when": { "path": "$reads.one.pullRequest.decision.humanOverrideMergeable", "is": true },
+              "value": "{$reads.one.pullRequest.repository} の {$reads.one.pullRequest.number} 番「{$reads.one.pullRequest.title}」は、審査に合格していません。人の判断として {$reads.one.pullRequest.baseRef} へマージします。取り消せません。"
+            },
+            "{$reads.one.pullRequest.repository} の {$reads.one.pullRequest.number} 番「{$reads.one.pullRequest.title}」を {$reads.one.pullRequest.baseRef} へマージします。取り消せません。"
+          ],
+          "done": "マージしました。"
+        },
+        {
+          "type": "action",
+          "when": { "path": "$reads.one.pullRequest.checkStatus", "notIn": ["queued", "running"] },
+          "label": "審査をやり直す",
+          "op": "prs.retry",
+          "input": { "id": "{$props.id}" },
+          "confirm": "{$reads.one.pullRequest.repository} の {$reads.one.pullRequest.number} 番「{$reads.one.pullRequest.title}」の審査をやり直します。AI の審査が動くので、費用がかかります。",
+          "done": "審査を始めました。"
+        },
+        {
+          "type": "action",
+          "when": [{ "path": "$reads.one.pullRequest.checkStatus", "is": "queued" }, { "path": "$reads.one.pullRequest.reviewLane", "not": "fast" }],
+          "label": "優先の枠へ移す",
+          "op": "prs.fast-lane",
+          "input": { "id": "{$props.id}" },
+          "confirm": "{$reads.one.pullRequest.repository} の {$reads.one.pullRequest.number} 番「{$reads.one.pullRequest.title}」を優先の枠へ移します。ほかの PR の審査は後になります。",
+          "done": "移しました。"
+        }
+      ]
+    },
+    {
+      "type": "fold",
+      "when": [{ "path": "$reads.one.pullRequest.status", "is": "open" }, { "path": "$reads.one.pullRequest.checkStatus", "notIn": ["queued", "running"] }],
+      "title": "取り下げる",
+      "body": [
+        {
+          "type": "form",
+          "fields": [{ "name": "reason", "label": "取り下げる理由", "input": "textarea", "required": true }],
+          "submit": {
+            "label": "取り下げる",
+            "op": "prs.close",
+            "input": { "id": "{$props.id}" },
+            "look": "danger",
+            "confirm": "{$reads.one.pullRequest.repository} の {$reads.one.pullRequest.number} 番「{$reads.one.pullRequest.title}」を、マージせずに取り下げます。\n理由: {$input.reason}",
+            "done": "取り下げました。"
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "when": [{ "path": "$reads.one.pullRequest.status", "is": "open" }, { "path": "$reads.one.pullRequest.checkStatus", "in": ["queued", "running"] }],
+      "value": "審査が終わるまで、マージと取り下げはできません。",
+      "tone": "soft"
+    }
+  ]
+}

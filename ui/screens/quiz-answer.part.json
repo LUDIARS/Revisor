@@ -1,0 +1,71 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "quiz-answer",
+  "title": "クイズに答える所",
+  "own": true,
+  "props": { "id": { "type": "text" } },
+  "state": { "who": "" },
+  "reads": { "one": { "op": "quizzes.questions", "input": { "id": "{$props.id}" } } },
+  "words": { "cat": { "design": "設計", "implementation": "実装" } },
+  "body": [
+    { "type": "filter", "state": "who", "label": "答える人の名前", "as": "text" },
+    {
+      "type": "list",
+      "from": "$reads.one.questions",
+      "key": "number",
+      "title": "{number}. {prompt}",
+      "badges": [{ "value": "{category|words:cat}" }, { "value": "答えた", "tone": "good", "when": { "path": "chosen", "empty": false } }],
+      "body": [
+        {
+          "type": "list",
+          "from": "choices",
+          "key": "index",
+          "title": "{text}",
+          "body": [
+            {
+              "type": "action",
+              "when": { "path": "$state.who", "empty": false },
+              "label": "これにする",
+              "op": "quizzes.choose",
+              "input": { "id": "{$props.id}", "respondent": "{$state.who}", "number": "{$up.number}", "choice": "{index}" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "action",
+      "when": { "path": "$state.who", "empty": false },
+      "label": "採点する",
+      "op": "quizzes.grade",
+      "input": { "id": "{$props.id}", "respondent": "{$state.who}" },
+      "look": "main",
+      "confirm": "{$state.who} の答えとして採点します。平均に入るのは、初めの 1 回だけです。",
+      "show": [
+        { "type": "stat", "label": "正解", "value": "{$result.result.correct} / {$result.result.total}" },
+        {
+          "type": "text",
+          "value": "設計 {$result.result.byCategory.design.correct} / {$result.result.byCategory.design.total}、実装 {$result.result.byCategory.implementation.correct} / {$result.result.byCategory.implementation.total}"
+        },
+        { "type": "text", "when": { "path": "$result.result.retake", "is": true }, "value": "2 回目からは、平均に入りません。", "tone": "soft" },
+        {
+          "type": "list",
+          "from": "$result.result.results",
+          "key": "number",
+          "title": "{number} 問目",
+          "badges": [
+            { "value": "正解", "tone": "good", "when": { "path": "correct", "is": true } },
+            { "value": "違います", "tone": "bad", "when": { "path": "correct", "is": false } }
+          ],
+          "lines": [
+            { "value": "選んだ物: {chosen_text}" },
+            { "value": "正解: {answer_text}" },
+            { "value": "{explanation}" },
+            { "value": "元の資料: {evidence|join}", "tone": "soft" }
+          ]
+        }
+      ]
+    }
+  ]
+}

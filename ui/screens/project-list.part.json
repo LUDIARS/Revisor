@@ -1,0 +1,61 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "project-list",
+  "title": "登録したプロジェクト",
+  "emits": { "open": ["project"] },
+  "reads": { "list": { "op": "projects.list" }, "rel": { "op": "releases.list" } },
+  "words": {
+    "ref": { "suggested": "整理を勧めます", "clear": "整理は要りません", "unmeasured": "まだ測っていません" },
+    "rt": { "suggested": "warn", "clear": "good", "unmeasured": "soft" }
+  },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.list.repositories",
+      "key": "repository",
+      "empty": "登録したプロジェクトはありません。",
+      "title": "{repository}",
+      "badges": [
+        {
+          "value": "{refactoringProposal.status|words:ref}",
+          "tone": "{refactoringProposal.status|words:rt}",
+          "when": { "path": "refactoringProposal", "empty": false }
+        }
+      ],
+      "lines": [
+        { "value": "{rootPath}", "tone": "soft" },
+        { "value": "土台の枝 {baseRef}" },
+        { "value": "テスト {testCases|count} 個" },
+        { "value": "{refactoringProposal.advisory}", "tone": "soft", "when": { "path": "refactoringProposal.advisory", "empty": false } }
+      ],
+      "body": [
+        {
+          "type": "list",
+          "from": "$reads.rel.projects",
+          "key": "repository",
+          "where": { "path": "repository", "is": "{$up.repository}" },
+          "title": [{ "when": { "path": "version.version", "empty": false }, "value": "版 {version.version}" }, "版はまだありません"]
+        },
+        {
+          "type": "fold",
+          "title": "テスト",
+          "body": [
+            {
+              "type": "list",
+              "from": "testCases",
+              "key": "name",
+              "title": "{name}",
+              "badges": [
+                { "value": "動作テスト", "tone": "accent", "when": { "path": "runtime", "is": true } },
+                { "value": "いつも動かす", "tone": "soft", "when": { "path": "always", "is": true } }
+              ],
+              "lines": ["{command} {args|join: }"]
+            }
+          ]
+        },
+        { "type": "link", "label": "開いている PR を見る", "emit": { "event": "open", "with": { "project": "{repository}" } } }
+      ]
+    }
+  ]
+}

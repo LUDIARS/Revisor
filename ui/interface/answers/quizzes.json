@@ -1,0 +1,61 @@
+{
+  "quizzes.list": {
+    "level": "read",
+    "about": "サービスの理解を確かめるクイズの一覧",
+    "route": "GET /api/quizzes",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "kind?": "=daily|merge", "limit?": "integer" },
+    "output": {
+      "quizzes": [
+        {
+          "id": "text",
+          "kind": "=daily|merge",
+          "status": "=pending|generating|ready|failed",
+          "title": "text",
+          "repository?": "text?",
+          "date": "text?",
+          "createdAt": "iso",
+          "readyAt": "iso?",
+          "failure": { "code": "text", "detail": "text?", "?": true },
+          "results": { "respondents": "integer", "averageCorrect": "number?" }
+        }
+      ]
+    },
+    "errors": [],
+    "note": "断りは `error` に英語の文で返り、分けられる語が無い。"
+  },
+  "quizzes.get": {
+    "level": "read",
+    "about": "クイズ 1 つの問題",
+    "route": "GET /api/quizzes/:id",
+    "at": "native/src/server/ui_api.cpp",
+    "input": { "id": "text" },
+    "output": {
+      "quiz": {
+        "id": "text",
+        "kind": "=daily|merge",
+        "status": "=pending|generating|ready|failed",
+        "title": "text",
+        "repository?": "text?",
+        "date": "text?",
+        "createdAt": "iso",
+        "readyAt": "iso?",
+        "failure": { "code": "text", "detail": "text?", "?": true },
+        "questions?": [{ "number": "integer", "category": "=design|implementation", "prompt": "text", "choices": ["text"] }]
+      }
+    },
+    "errors": [],
+    "note": "答えは返らない。問題ができていない時は `questions` が付かない。 断りは `error` に英語の文で返り、分けられる語が無い。",
+    "find": "/api/quizzes"
+  },
+  "quizzes.retry": {
+    "level": "write",
+    "about": "作れなかったクイズを、作り直す",
+    "route": "POST /api/quizzes/:id/retry",
+    "at": "native/src/server/cli_api.cpp",
+    "input": { "id": "text" },
+    "output": {},
+    "errors": [],
+    "note": "作れなかった物だけ。 断りは `error` に英語の文で返り、分けられる語が無い。"
+  }
+}

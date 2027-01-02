@@ -1,0 +1,10 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "app",
+  "name": "revisor",
+  "service": "revisor",
+  "contract": "rv-front/1",
+  "title": "Revisor",
+  "scenes": ["prs", "work", "projects", "releases", "quizzes", "settings"],
+  "words": { "errors": {} }
+}

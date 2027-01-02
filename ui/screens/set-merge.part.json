@@ -1,0 +1,55 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "set-merge",
+  "title": "自動のマージ",
+  "own": true,
+  "reads": { "now": { "op": "settings.get" } },
+  "body": [
+    {
+      "type": "form",
+      "fields": [
+        {
+          "name": "autoMergeEnabled",
+          "label": "審査に合格した PR を、自動でマージする",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.autoMergeEnabled}",
+          "required": true
+        },
+        {
+          "name": "autoMergeRiskThreshold",
+          "label": "自動で進めてよい危なさの上限 (0 から 100)",
+          "input": "number",
+          "value": "{$reads.now.settings.autoMergeRiskThreshold}",
+          "required": true
+        },
+        {
+          "name": "autoMergeRequiresRuntimeVerificationClear",
+          "label": "人の動作の確かめが要る物は、自動で進めない",
+          "input": "checkbox",
+          "value": "{$reads.now.settings.autoMergeRequiresRuntimeVerificationClear}",
+          "required": true
+        }
+      ],
+      "submit": {
+        "label": "保存する",
+        "op": "settings.save",
+        "input": {
+          "anatomiaFolder": "{$reads.now.settings.anatomiaFolder}",
+          "fallbackReviewer": "{$reads.now.settings.fallbackReviewer}",
+          "workerCount": "{$reads.now.settings.workerCount}",
+          "concordiaContextEnabled": "{$reads.now.settings.concordiaContextEnabled}",
+          "securityScanEnabled": "{$reads.now.settings.securityScanEnabled}",
+          "securityFailOnSeverity": "{$reads.now.settings.securityFailOnSeverity}",
+          "securityMaxCostUsd": "{$reads.now.settings.securityMaxCostUsd}"
+        },
+        "look": "main",
+        "confirm": [
+          { "when": { "path": "$input.autoMergeEnabled", "is": true }, "value": "危なさが {$input.autoMergeRiskThreshold} 点までの PR を、人に聞かずにマージします。" },
+          "自動のマージを止めます。"
+        ],
+        "done": "保存しました。"
+      }
+    }
+  ]
+}

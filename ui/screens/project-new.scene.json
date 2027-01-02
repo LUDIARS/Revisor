@@ -1,0 +1,13 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "project-new",
+  "title": "プロジェクトを登録する",
+  "own": true,
+  "needs": [{ "part": "project-new", "why": "新しいプロジェクトを、審査できるようにします。" }],
+  "body": [
+    { "type": "link", "label": "プロジェクトへ戻る", "go": "projects" },
+    { "type": "part", "part": "project-new" },
+    { "type": "fold", "title": "登録したプロジェクトにテストを足す", "body": [{ "type": "part", "part": "test-add" }] }
+  ]
+}

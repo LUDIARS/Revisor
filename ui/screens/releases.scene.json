@@ -1,0 +1,11 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "scene",
+  "name": "releases",
+  "title": "版の公開",
+  "needs": [{ "part": "release-list", "why": "どのプロジェクトを、次にどの版で公開できるかを見ます。" }, { "part": "unsent-merges", "why": "GitHub に出ていない変更が残っていないかを確かめます。" }],
+  "body": [
+    { "type": "part", "part": "release-list", "on": { "open": { "go": "release", "with": { "project": "{$event.project}" } } } },
+    { "type": "section", "title": "GitHub へ送っていないマージ", "body": [{ "type": "part", "part": "unsent-merges" }] }
+  ]
+}

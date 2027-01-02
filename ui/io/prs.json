@@ -1,0 +1,56 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "prs",
+ "title": "PR の判断",
+ "address": "#prs",
+ "menu": true,
+ "own": false,
+ "state": {"project":"","state":"needs_human"},
+ "needs": [{"part":"pr-list","why":"自分が判断しないと進まない PR を、先に見つけます。"}],
+ "parts": ["pr-filter","pr-list"],
+ "reads": [
+  {
+   "op": "projects.list",
+   "level": "read",
+   "about": "登録したプロジェクトの一覧",
+   "route": "GET /api/repositories",
+   "input": {},
+   "output": {"repositories":{"type":"array","text":"並び","required":true},"repositories[].repository":{"type":"string","text":"文字","required":true}},
+   "empty": [],
+   "errors": {},
+   "note": "断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-filter"]
+  },
+  {
+   "op": "prs.list",
+   "level": "read",
+   "about": "審査に出した PR の一覧。判断の要る物から並ぶ",
+   "route": "GET /api/local-prs",
+   "input": {
+    "view": {"type":"string","enum":["full","summary"],"required":false,"from":["summary"]},
+    "state": {"type":"string","enum":["open","merged","closed","all"],"required":false,"from":["{$props.status}"]}
+   },
+   "output": {
+    "pullRequests[].checkStatus": {"type":"string","enum":["queued","running","test_ok","action_required","failed"],"text":"`queued` `running` `test_ok` `action_required` `failed`","required":true},
+    "pullRequests[].decision.externalVerification.current": {"type":"boolean","text":"真偽","required":false},
+    "pullRequests[].decision.label": {"type":"string","text":"文字","required":true},
+    "pullRequests[].decision.riskBandLabel": {"type":["string","null"],"text":"文字 (空あり)","required":false},
+    "pullRequests[].decision.riskScore": {"type":["number","null"],"text":"数 (空あり)","required":false},
+    "pullRequests[].decision.state": {"type":"string","enum":["needs_human","failed","in_review","auto_ok","merged","closed"],"text":"`needs_human` `failed` `in_review` `auto_ok` `merged` `closed`","required":true},
+    "pullRequests[].decision.tone": {"type":"string","enum":["bad","warn","ok","idle"],"text":"`bad` `warn` `ok` `idle`","required":true},
+    "pullRequests[].id": {"type":"string","text":"文字","required":true},
+    "pullRequests[].number": {"type":"integer","text":"整数","required":true},
+    "pullRequests[].repository": {"type":"string","text":"文字","required":true},
+    "pullRequests[].reviewLane": {"type":["string","null"],"enum":["standard","fast",null],"text":"`standard` `fast` (空あり)","required":false},
+    "pullRequests[].title": {"type":"string","text":"文字","required":true},
+    "pullRequests[].updatedAt": {"type":"string","text":"ISO 8601 の時刻","required":true}
+   },
+   "empty": ["当てはまる PR はありません。"],
+   "errors": {},
+   "note": "並びはサーバが決めた順 (`decision.order`)。画面で並べ直さない。件数の上限は無い。`x-revisor-session` の頭書き (画面に埋めた、起動ごとの合言葉) が要る。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["pr-list"]
+  }
+ ],
+ "acts": [],
+ "links": ["#pr","#pr-new","#prs","#prs-done","#test-flow"]
+}

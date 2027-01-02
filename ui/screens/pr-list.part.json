@@ -1,0 +1,39 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "pr-list",
+  "title": "PR の一覧",
+  "props": { "project": { "type": "text", "default": "" }, "state": { "type": "text", "default": "" }, "status": { "type": "text", "default": "open" } },
+  "emits": { "open": ["id"] },
+  "reads": { "prs": { "op": "prs.list", "input": { "view": "summary", "state": "{$props.status}" } } },
+  "words": {
+    "tone": { "bad": "bad", "warn": "warn", "ok": "good", "idle": "soft" },
+    "check": { "queued": "順番待ち", "running": "審査中", "test_ok": "審査に合格", "action_required": "直しが要る", "failed": "審査の失敗" }
+  },
+  "body": [
+    {
+      "type": "list",
+      "from": "$reads.prs.pullRequests",
+      "key": "id",
+      "where": [{ "path": "repository", "is": "{$props.project}" }, { "path": "decision.state", "is": "{$props.state}" }],
+      "empty": "当てはまる PR はありません。",
+      "title": "{title}",
+      "badges": [
+        { "value": "{decision.label}", "tone": "{decision.tone|words:tone}" },
+        { "value": "優先", "tone": "accent", "when": { "path": "reviewLane", "is": "fast" } },
+        { "value": "Augur が保証", "tone": "good", "when": { "path": "decision.externalVerification.current", "is": true } }
+      ],
+      "lines": [
+        { "value": "{repository} の {number} 番" },
+        {
+          "value": [
+            { "when": { "path": "decision.riskScore", "empty": false }, "value": "マージの危なさ {decision.riskScore} ({decision.riskBandLabel})" },
+            "{checkStatus|words:check}"
+          ]
+        },
+        { "value": "{updatedAt|ago}前に変わりました" }
+      ],
+      "body": [{ "type": "link", "label": "開く", "emit": { "event": "open", "with": { "id": "{id}" } } }]
+    }
+  ]
+}

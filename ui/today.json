@@ -1,0 +1,39 @@
+{
+  "screens": [
+    {
+      "title": "PR",
+      "route": "/",
+      "file": "src/ui-pr-board-page.mjs",
+      "scenes": ["prs", "prs-done", "test-flow", "pr", "pr-review", "pr-tests", "pr-analysis", "pr-files", "pr-diff", "pr-log", "work"],
+      "note": "1 枚に並んでいた物を、一覧、PR 1 件、待ち行列に分けた。プロジェクトは 1 つだけ選ぶ形にした (今は複数選べる。宣言の絞り込みは 1 つずつ)。受け持ちの領域は、名前が文の時と組の時があるので、決まっているかだけを出す。働き手の合計は画面の足し算だったので、工程ごとの数だけにした。審査の段は答えに入っている順に出す (今の画面は流れの順に並べ直す)。段ごとの件数と、テストのまとまりの名前は出さない。"
+    },
+    {
+      "title": "ダッシュボード",
+      "route": "/dashboard",
+      "file": "src/ui-dashboard-page.mjs",
+      "scenes": ["projects", "pr-new", "work"],
+      "note": "開いている PR の数は画面の数え上げだったので、PR の一覧への入口にした。PR を出す所の印 (labels) は、区切った文を並びに直す書き方が無いので入れていない。"
+    },
+    {
+      "title": "リリース",
+      "route": "/releases",
+      "file": "src/ui-release-page.mjs",
+      "scenes": ["releases", "release"],
+      "note": "確かめのチェックは、押した後の確かめの文に替えた。"
+    },
+    {
+      "title": "クイズ",
+      "route": "/quizzes",
+      "file": "src/ui-quiz-page.mjs",
+      "scenes": ["quizzes", "quiz"],
+      "note": "今の口は、答えを番号の並びでまとめて受ける。宣言では組み立てられないので、答える所は今の画面へのリンクを残した。"
+    },
+    {
+      "title": "設定",
+      "route": "/settings",
+      "file": "src/ui-settings-page.mjs",
+      "scenes": ["settings", "settings-review", "settings-security", "settings-capacity", "settings-hosts", "project-new", "projects"],
+      "note": "目的ごとに分けた。鍵を入れる欄は作らず、今の画面へのリンクにした。プロジェクトの登録は、テストを JSON で書かせる形なので、平らな欄の口ができるまで今の画面で行う。"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+ "format": "revisor-ui-io/1",
+ "scene": "settings",
+ "title": "設定",
+ "address": "#settings",
+ "menu": true,
+ "own": true,
+ "state": {},
+ "needs": [{"part":"set-merge","why":"どこまでを人に聞かずに進めるかを決めます。"},{"part":"set-keys","why":"公開に要る鍵が入っているかを確かめます。"}],
+ "parts": ["set-keys","set-merge"],
+ "reads": [
+  {
+   "op": "settings.get",
+   "level": "read",
+   "about": "審査の設定",
+   "route": "GET /api/settings",
+   "input": {},
+   "output": {
+    "githubAppConfigured": {"type":"boolean","text":"真偽","required":true},
+    "settings.anatomiaFolder": {"type":"string","text":"文字","required":true},
+    "settings.autoMergeEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.autoMergeRequiresRuntimeVerificationClear": {"type":"boolean","text":"真偽","required":true},
+    "settings.autoMergeRiskThreshold": {"type":"integer","text":"整数","required":true},
+    "settings.concordiaContextEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"text":"`codex-sol` `claude-opus`","required":true},
+    "settings.securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"text":"`critical` `high` `medium` `low`","required":true},
+    "settings.securityMaxCostUsd": {"type":"number","text":"数","required":true},
+    "settings.securityScanEnabled": {"type":"boolean","text":"真偽","required":true},
+    "settings.workerCount": {"type":"integer","text":"整数","required":true},
+    "workflowTokenConfigured": {"type":"boolean","text":"真偽","required":true}
+   },
+   "empty": [],
+   "errors": {},
+   "note": "鍵は値を返さず、入っているかだけを返す。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-keys","set-merge"]
+  }
+ ],
+ "acts": [
+  {
+   "op": "settings.save",
+   "level": "human",
+   "about": "審査の設定を変える",
+   "route": "PUT /api/settings",
+   "input": {
+    "autoMergeEnabled": {"type":"boolean","required":false,"from":["入力欄「審査に合格した PR を、自動でマージする」"]},
+    "autoMergeRiskThreshold": {"type":"integer","required":false,"from":["入力欄「自動で進めてよい危なさの上限 (0 から 100)」"]},
+    "autoMergeRequiresRuntimeVerificationClear": {"type":"boolean","required":false,"from":["入力欄「人の動作の確かめが要る物は、自動で進めない」"]},
+    "anatomiaFolder": {"type":"string","required":true,"from":["{$reads.now.settings.anatomiaFolder}"]},
+    "fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"required":true,"from":["{$reads.now.settings.fallbackReviewer}"]},
+    "workerCount": {"type":"integer","required":true,"from":["{$reads.now.settings.workerCount}"]},
+    "concordiaContextEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.concordiaContextEnabled}"]},
+    "securityScanEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.securityScanEnabled}"]},
+    "securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"required":false,"from":["{$reads.now.settings.securityFailOnSeverity}"]},
+    "securityMaxCostUsd": {"type":"number","required":false,"from":["{$reads.now.settings.securityMaxCostUsd}"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "送らない項目は今のまま。ただし `concordiaContextEnabled` `securityScanEnabled` `securityFailOnSeverity` `securityMaxCostUsd` は、送らないと初めの値に戻る。だから宣言は、画面に出さない時もこの 4 つの今の値を一緒に送る。`anatomiaFolder` `fallbackReviewer` `workerCount` は必ず要る。鍵の項目も同じ口が受けるが、ここには書かない。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-merge"]
+  },
+  {
+   "op": "settings.remove-github",
+   "level": "human",
+   "about": "GitHub につなぐ鍵を消す",
+   "route": "PUT /api/settings",
+   "input": {
+    "anatomiaFolder": {"type":"string","required":true,"from":["{$reads.now.settings.anatomiaFolder}"]},
+    "fallbackReviewer": {"type":"string","enum":["codex-sol","claude-opus"],"required":true,"from":["{$reads.now.settings.fallbackReviewer}"]},
+    "workerCount": {"type":"integer","required":true,"from":["{$reads.now.settings.workerCount}"]},
+    "concordiaContextEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.concordiaContextEnabled}"]},
+    "securityScanEnabled": {"type":"boolean","required":false,"from":["{$reads.now.settings.securityScanEnabled}"]},
+    "securityFailOnSeverity": {"type":"string","enum":["critical","high","medium","low"],"required":false,"from":["{$reads.now.settings.securityFailOnSeverity}"]},
+    "securityMaxCostUsd": {"type":"number","required":false,"from":["{$reads.now.settings.securityMaxCostUsd}"]},
+    "removeGitHubApp": {"type":"boolean","required":true,"from":["true"]}
+   },
+   "confirm": true,
+   "output": {},
+   "errors": {},
+   "note": "設定を保存するのと同じ口。 断りは `error` に英語の文で返り、分けられる語が無い。",
+   "parts": ["set-keys"]
+  }
+ ],
+ "links": ["#settings-capacity","#settings-hosts","#settings-review","#settings-security","/settings"]
+}

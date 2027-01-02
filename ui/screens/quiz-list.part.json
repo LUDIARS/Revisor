@@ -1,0 +1,51 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "quiz-list",
+  "title": "クイズの一覧",
+  "emits": { "open": ["id"] },
+  "state": { "kind": "" },
+  "reads": { "all": { "op": "quizzes.list" } },
+  "words": {
+    "kind": { "daily": "毎日のクイズ", "merge": "マージした変更のクイズ" },
+    "st": { "pending": "作る前", "generating": "作っています", "ready": "答えられます", "failed": "作れませんでした" },
+    "tone": { "pending": "soft", "generating": "warn", "ready": "good", "failed": "bad" }
+  },
+  "body": [
+    {
+      "type": "filter",
+      "state": "kind",
+      "label": "種類",
+      "as": "buttons",
+      "all": "すべて",
+      "options": [{ "value": "daily", "label": "毎日のクイズ" }, { "value": "merge", "label": "マージした変更のクイズ" }]
+    },
+    {
+      "type": "list",
+      "from": "$reads.all.quizzes",
+      "key": "id",
+      "where": { "path": "kind", "is": "{$state.kind}" },
+      "empty": "クイズはまだありません。",
+      "title": "{title}",
+      "badges": [{ "value": "{kind|words:kind}" }, { "value": "{status|words:st}", "tone": "{status|words:tone}" }],
+      "lines": [
+        { "value": "{repository}", "tone": "soft", "when": { "path": "repository", "empty": false } },
+        { "value": "答えた人 {results.respondents} 人" },
+        { "value": "正解の平均 {results.averageCorrect} 問", "tone": "plain", "when": { "path": "results.averageCorrect", "empty": false } },
+        { "value": "作れなかった訳: {failure.detail??failure.code}", "tone": "bad", "when": { "path": "failure", "empty": false } }
+      ],
+      "body": [
+        { "type": "link", "when": { "path": "status", "is": "ready" }, "label": "答える", "emit": { "event": "open", "with": { "id": "{id}" } } },
+        {
+          "type": "action",
+          "when": { "path": "status", "is": "failed" },
+          "label": "作り直す",
+          "op": "quizzes.retry",
+          "input": { "id": "{id}" },
+          "confirm": "「{title}」を作り直します。AI が動くので、費用がかかります。",
+          "done": "作り直しを頼みました。"
+        }
+      ]
+    }
+  ]
+}

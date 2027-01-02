@@ -1,0 +1,26 @@
+{
+  "format": "ludiars-ui/1",
+  "kind": "part",
+  "name": "quiz-questions",
+  "title": "クイズの問題",
+  "props": { "id": { "type": "text" } },
+  "reads": { "one": { "op": "quizzes.get", "input": { "id": "{$props.id}" } } },
+  "words": { "cat": { "design": "設計", "implementation": "実装" } },
+  "body": [
+    {
+      "type": "section",
+      "title": "{$reads.one.quiz.title}",
+      "body": [
+        {
+          "type": "list",
+          "from": "$reads.one.quiz.questions",
+          "key": "number",
+          "empty": "問題がまだできていません。",
+          "title": "{number}. {prompt}",
+          "badges": [{ "value": "{category|words:cat}" }],
+          "lines": ["選ぶ物: {choices|join: ／ }"]
+        }
+      ]
+    }
+  ]
+}
